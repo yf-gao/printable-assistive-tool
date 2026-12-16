@@ -124,6 +124,13 @@ def test_a_stroke_that_cannot_fit_the_dish_is_an_error_in_the_call():
         assert name in str(caught.value)
 
 
+@pytest.mark.parametrize("key, bad", [("solver.stage_a_regularisation", -1e-3), ("solver.near_bound_deg", -0.5),
+                                      ("solver.release_deg", 0.0)])
+def test_stage_a_weight_and_blocker_thresholds_are_checked(key, bad):
+    with pytest.raises(ConfigError, match=key):
+        solve(**{key: bad})
+
+
 @slow
 def test_unknown_style_and_start_count_are_errors_in_the_call():
     with pytest.raises(ConfigError, match="scoop styles"):

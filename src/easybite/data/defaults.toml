@@ -251,6 +251,9 @@ roll_deg                 = { value = [-90, 90], source = "estimate" }
 # the smooth clearance overstated the exact one. IPOPT stops early once its
 # acceptable_* tests hold for acceptable_iter iterations in a row; mu_init is
 # the barrier parameter stage B starts its warm start with.
+# stage_a_regularisation weights stage A's posture and step terms against its
+# slacks. A blocker is named a joint's range by moving each joint that is
+# within near_bound_deg of a bound (or locked) release_deg past it.
 [solver]
 clearance_softness_mm = { value = 0.5, source = "definition" }
 control_spacing_s     = { value = 0.3, source = "definition" }
@@ -268,3 +271,6 @@ acceptable_iter            = { value = 5, source = "definition" }
 mu_init                    = { value = 1e-4, source = "definition" }
 collision_slots            = { value = 24, source = "definition" }
 slot_buffer_mm             = { value = 5, source = "definition" }
+stage_a_regularisation     = { value = 1e-3, source = "definition" }
+near_bound_deg             = { value = 0.5, source = "definition" }
+release_deg                = { value = 1, source = "definition" }

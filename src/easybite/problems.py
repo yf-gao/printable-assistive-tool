@@ -3,7 +3,8 @@
 **Stage A** works at the key instants of the timeline. Its unknowns are
 the free joints at each key instant, the scoop choice (heading, offset_x,
 offset_y) and one slack ``s_i ≥ 0`` per rule value. It minimises
-``Σ s_i + 10⁻³ (Σ_k Σ_j posture_j(q_k) + Σ_k Σ_j ((q_{k+1,j} − q_{k,j}) / (hi_j − lo_j))²)``
+``Σ s_i + w (Σ_k Σ_j posture_j(q_k) + Σ_k Σ_j ((q_{k+1,j} − q_{k,j}) / (hi_j − lo_j))²)``, with
+``w`` the ``[solver] stage_a_regularisation`` (10⁻³),
 subject to ``value_i ≤ s_i``, so it is always solvable, and the slacks
 say which rule could not be met where.
 
@@ -57,7 +58,6 @@ from easybite.curve import basis, basis_derivative, n_control
 from easybite.model import SimModel
 from easybite.symbolic import Params, SymModel
 
-STAGE_A_REGULARISATION = 1e-3     # weight of the posture and step terms against the slacks
 WARM_PUSH = 1e-8                  # IPOPT's bound and warm-start pushes in stage B
 SLOT_PAIRS: tuple[tuple[str, str], ...] = (*PAIRS, ("utensil", "head"))
 SLOT_OFF_M = -1.0                 # the extra margin that switches a slot's pair off
@@ -164,7 +164,8 @@ def _choice_rules(sym: SymModel, tl: Timeline, choice: cs.MX, p: cs.MX, defaults
 class StageA:
     """The key-instant problem of one variant, built once."""
 
-    def __init__(self, sim: SimModel, sym: SymModel, tl: Timeline, defaults: dict, ipopt: IpoptSettings) -> None:
+    def __init__(self, sim: SimModel, sym: SymModel, tl: Timeline, defaults: dict, regularisation: float,
+                 ipopt: IpoptSettings) -> None:
         self.tl = tl
         self.instants = tuple(tl.key_instants())
         self.joints = j = _Joints(sim)
@@ -179,7 +180,7 @@ class StageA:
         S = cs.MX.sym("s", V.numel())
         posture = sum(cs.sum1(posture_expression(sim, q, defaults)) for q in qs)
         steps = sum(cs.sumsqr((X[:, k + 1] - X[:, k]) / j.span) for k in range(K - 1))
-        objective = cs.sum1(S) + STAGE_A_REGULARISATION * (posture + steps)
+        objective = cs.sum1(S) + regularisation * (posture + steps)
         self.n_q = nf * K
         self.n_slack = int(V.numel())
         x = cs.vertcat(cs.vec(X), choice, S)

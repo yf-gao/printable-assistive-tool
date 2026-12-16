@@ -61,8 +61,6 @@ START_POSTURES: dict[str, dict[str, float]] = {
     "neutral": {},
 }
 START_HEADINGS_DEG: tuple[float, ...] = (0.0, 90.0, 180.0, 270.0)
-NEAR_BOUND_RAD = math.radians(0.5)     # a joint this close to a bound counts as at it
-RELEASE_RAD = math.radians(1.0)        # how far past its bound a joint is moved to see if it blocks
 _NO_ROOM_M = 1e-9                      # a stroke-centre radius this small is no room (rounding of cm sums)
 _PHASE_WORDS = {"load": "loading the food", "carry": "the carry", "mouth": "the approach to the mouth",
                 "return": "the return"}
@@ -116,6 +114,9 @@ class _Settings:
     feasible_below: float
     collision_slots: int
     slot_buffer_m: float
+    stage_a_regularisation: float   # weight of stage A's posture and step terms against its slacks
+    near_bound: float               # radians: a joint this close to a bound counts as at it
+    release: float                  # radians: how far past its bound a joint is moved to see if it blocks
     ipopt: IpoptSettings
 
 
@@ -145,6 +146,9 @@ def _settings(defaults: dict) -> _Settings:
         feasible_below=number(defaults, "solver", "feasible_below", least="zero"),
         collision_slots=_whole(defaults, "collision_slots"),
         slot_buffer_m=number(defaults, "solver", "slot_buffer_mm", least="zero") / 1000.0,
+        stage_a_regularisation=number(defaults, "solver", "stage_a_regularisation", least="zero"),
+        near_bound=math.radians(number(defaults, "solver", "near_bound_deg", least="zero")),
+        release=math.radians(positive("release_deg")),
         ipopt=IpoptSettings(max_iter, positive("ipopt_tol"), positive("acceptable_tol"),
                             positive("acceptable_constr_viol_tol"), positive("acceptable_compl_inf_tol"),
                             positive("acceptable_obj_change_tol"), acceptable_iter, positive("mu_init")))
@@ -195,7 +199,8 @@ def _problem(sim: SimModel, defaults: dict, key: tuple, build: Callable[[], obje
 
 def _stage_a(sim: SimModel, tl: Timeline, defaults: dict, s: _Settings) -> StageA:
     return _problem(sim, defaults, ("A", tl),
-                    lambda: StageA(sim, sym_of(sim, defaults), tl, defaults, s.ipopt))
+                    lambda: StageA(sim, sym_of(sim, defaults), tl, defaults, s.stage_a_regularisation,
+                                   s.ipopt))
 
 
 def _stage_b(sim: SimModel, tl: Timeline, dt: float, defaults: dict, s: _Settings) -> StageB:
@@ -227,11 +232,11 @@ def _pair(subject: str) -> str:
     return subject.replace("-", "–")
 
 
-def _release(sim: SimModel, q: np.ndarray, j: int) -> list[np.ndarray]:
-    """Postures with joint ``j`` moved 1° past each bound it sits at (both ways if locked)."""
+def _release(sim: SimModel, q: np.ndarray, j: int, s: _Settings) -> list[np.ndarray]:
+    """Postures with joint ``j`` moved ``release_deg`` past each bound it sits at (both ways if locked)."""
     out = []
-    for bound, step, near in ((sim.lo[j], -RELEASE_RAD, q[j] - sim.lo[j] <= NEAR_BOUND_RAD),
-                              (sim.hi[j], RELEASE_RAD, sim.hi[j] - q[j] <= NEAR_BOUND_RAD)):
+    for bound, step, near in ((sim.lo[j], -s.release, q[j] - sim.lo[j] <= s.near_bound),
+                              (sim.hi[j], s.release, sim.hi[j] - q[j] <= s.near_bound)):
         if near or not sim.free[j]:
             moved = q.copy()
             moved[j] = bound + step
@@ -247,11 +252,11 @@ def _bound_words(sim: SimModel, q: np.ndarray, j: int) -> str:
 
 
 def _name_blocker(sim: SimModel, tl: Timeline, choice: ScoopChoice, t: float, q: np.ndarray, defaults: dict,
-                  feasible_below: float) -> Blocker:
+                  s: _Settings) -> Blocker:
     """What blocks posture ``q`` at instant ``t``: strength, else a collision, else a joint's range, else unknown."""
     values = rule_values(sim, tl, choice, t, q, defaults)
     phase = tl.segment_at(t).phase
-    over = [v for v in values if v.value > feasible_below]
+    over = [v for v in values if v.value > s.feasible_below]
     strength = [v for v in over if v.group == "strength"]
     if strength:
         worst = max(strength, key=lambda v: v.value)
@@ -265,7 +270,7 @@ def _name_blocker(sim: SimModel, tl: Timeline, choice: ScoopChoice, t: float, q:
     largest = _largest(values)
     best, best_gain = None, 0.0
     for j in range(len(JOINTS)):
-        for moved in _release(sim, q, j):
+        for moved in _release(sim, q, j, s):
             gain = largest - _largest(rule_values(sim, tl, choice, t, moved, defaults))
             if gain > best_gain:
                 best, best_gain = j, gain
@@ -358,7 +363,7 @@ def _stage_a_variant(sim: SimModel, style: str | None, kind: str, defaults: dict
     closest = min(attempts, key=lambda a: a.worst)
     t = next(t for t, v in closest.values if v.value > s.feasible_below)
     q = closest.Q[list(problem.instants).index(t)] if t in problem.instants else closest.Q[1]
-    blocker = _name_blocker(sim, tl, closest.choice, t, q, defaults, s.feasible_below)
+    blocker = _name_blocker(sim, tl, closest.choice, t, q, defaults, s)
     return _Variant(name, tl, "not_found", f"no starting guess met every rule at the key instants: {_sentence(blocker)}",
                     closest.worst, closest, blocker), []
 
@@ -450,7 +455,7 @@ def _refine_variant(sim: SimModel, v: _Variant, defaults: dict, s: _Settings, pa
             dt /= 2
             problem = _stage_b(sim, tl, dt, defaults, s)
     q = curve.at(np.array([t_worst]))[0]
-    blocker = _name_blocker(sim, tl, choice, t_worst, q, defaults, s.feasible_below)
+    blocker = _name_blocker(sim, tl, choice, t_worst, q, defaults, s)
     return dataclasses.replace(
         v, outcome="not_found", worst=worst.value, blocker=blocker, refinements=refinements,
         reason=f"the curve broke a rule on the fine grid after {refinements} refinements: {_sentence(blocker)}")
