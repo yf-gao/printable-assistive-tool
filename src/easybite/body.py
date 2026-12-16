@@ -10,7 +10,8 @@ order). All angles zero is: sitting upright, head level, the right arm
 hanging, elbow straight, thumb forward and palm facing the body, wrist
 straight.
 
-- ``trunk`` at hip height on the midline: ``trunk_lean_forward`` about +y,
+- ``trunk`` at hip height on the midline (its three capsules reach up to,
+  not past, the shoulder line): ``trunk_lean_forward`` about +y,
   ``trunk_lean_side`` about +x (toward the eating arm), ``trunk_twist`` about
   +z (the chest turns away from the eating arm).
 - ``head`` at the shoulder line on the midline: ``neck_bend`` about +y (chin down).
@@ -81,7 +82,11 @@ def _capsule(body: mujoco.MjsBody, name: str, p0, p1, radius: float, rgba) -> No
 
 def add_body(spec: mujoco.MjSpec, dims: BodyDims, settings: Settings, hand: HandShape,
              seat_height_m: float) -> None:
-    """Add the trunk, head, right arm and hand to ``spec``'s world body."""
+    """Add the trunk, head, right arm and hand to ``spec``'s world body.
+
+    Sets ``spec``'s compiler to read angles in radians, the unit of ``settings``.
+    """
+    spec.compiler.degree = False
     TL, UA, FA = dims.trunk_length, dims.upper_arm, dims.forearm
 
     trunk = spec.worldbody.add_body(name="trunk", pos=[0, 0, seat_height_m + dims.hip_above_seat])
@@ -92,7 +97,10 @@ def add_body(spec: mujoco.MjSpec, dims: BodyDims, settings: Settings, hand: Hand
     _joint(trunk, "trunk_lean_side", [1, 0, 0], settings)
     _joint(trunk, "trunk_twist", [0, 0, 1], settings)
     for part, y in (("middle", 0.0), ("left", dims.trunk_side_offset), ("right", -dims.trunk_side_offset)):
-        _capsule(trunk, f"trunk/{part}", [0, y, 0], [0, y, TL], dims.trunk_half_depth, CLOTHES)
+        # The segment stops one radius short of the shoulder line, so the
+        # capsule's dome tops out at the shoulder line and clears the head.
+        _capsule(trunk, f"trunk/{part}", [0, y, 0], [0, y, TL - dims.trunk_half_depth],
+                 dims.trunk_half_depth, CLOTHES)
 
     # The head comes before the arm so the joints are numbered in JOINTS order.
     head = trunk.add_body(name="head", pos=[0, 0, TL])

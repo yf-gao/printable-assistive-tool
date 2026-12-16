@@ -1,4 +1,5 @@
 import math
+import warnings
 
 import numpy as np
 import pytest
@@ -73,3 +74,32 @@ def test_total_mass():
 def test_locked_joint_has_equal_bounds():
     s = build(conditions=["wrist-fixed-straight"]); i = JOINTS.index("wrist_bend")
     assert s.lo[i] == s.hi[i] == 0.0 and not s.free[i]
+
+
+# --- checks added in review ---------------------------------------------------
+
+def test_trunk_tops_out_at_the_shoulder_line():
+    frame = sim.frame(Q())
+    trunk = [g for g in sim.visual_geoms() if g.name.startswith("trunk/")]
+    assert len(trunk) == 3
+    for g in trunk:
+        radius, half_length = g.size
+        pos, R = frame[g.name]
+        top = pos[2] + abs(R[2, 2]) * half_length + radius
+        assert top == pytest.approx(sh[2], abs=1e-9)
+
+
+def test_add_body_reads_radians_on_a_fresh_spec():
+    import mujoco
+
+    from easybite.body import add_body
+    from easybite.condition import apply_conditions
+    from easybite.hand import hand_shape
+
+    defaults = load_defaults()
+    spec = mujoco.MjSpec()
+    add_body(spec, D, apply_conditions(defaults, []), hand_shape(D.hand_length, "relaxed", defaults), 0.45)
+    with warnings.catch_warnings():                      # the hanging arm's gimbal, see build_sim
+        warnings.filterwarnings("ignore", message="Inertia matrix is too close to singular")
+        model = spec.compile()
+    assert model.jnt_range[JOINTS.index("elbow_bend")][1] == pytest.approx(math.radians(150))

@@ -261,11 +261,16 @@ class SimModel:
 
     # --- drawing ------------------------------------------------------------------
 
+    def _drawn(self) -> list[int]:
+        """Every geom except those of the parked dish."""
+        parked = {i for (_, kind), ids in self._dish_geoms.items() if kind != self.active_dish for i in ids}
+        return [i for i in range(self.model.ngeom) if i not in parked]
+
     def visual_geoms(self) -> list[VisualGeom]:
-        """Every geom, with what is needed to draw it in the frame ``frame`` gives."""
+        """Every geom to draw (the parked dish left out), with what is needed to draw it in the frame ``frame`` gives."""
         if self._visual is None:
             self._visual = [self._visual_geom(i) for i in range(self.model.ngeom)]
-        return list(self._visual)
+        return [self._visual[i] for i in self._drawn()]
 
     def _visual_geom(self, i: int) -> VisualGeom:
         m = self.model
@@ -285,10 +290,10 @@ class SimModel:
         return VisualGeom(name, shape, tuple(float(x) for x in size[:count]), None, rgba)
 
     def frame(self, q) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-        """Geom name -> (world position, 3x3 world rotation) at posture ``q``."""
+        """Geom name -> (world position, 3x3 world rotation) at posture ``q``, for the geoms ``visual_geoms`` lists."""
         self.set_q(q)
         return {self.model.geom(i).name: (self.data.geom_xpos[i].copy(), self.data.geom_xmat[i].reshape(3, 3).copy())
-                for i in range(self.model.ngeom)}
+                for i in self._drawn()}
 
 
 def _add_utensil(spec: mujoco.MjSpec, utensil: Utensil) -> None:

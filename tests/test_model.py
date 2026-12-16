@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+import trimesh
 
 from conftest import TEST_POSE, Q, build
 from easybite.condition import JOINTS
@@ -58,3 +59,82 @@ def test_distance_to_table_is_positive_at_rest():
     assert sim.distances(sim.neutral_q(), [("forearm", "table")])[0] > -0.5   # finite, no crash
 def test_frame_has_every_visual_geom():
     assert set(sim.frame(sim.neutral_q())) == {g.name for g in sim.visual_geoms()}
+
+
+# --- checks added in review: each pins a number the brief's tests above leave open ----------
+
+from easybite.model import DISTMAX_M  # noqa: E402
+from easybite.pose import pose_matrix  # noqa: E402
+from easybite.scene import dish as dish_shape  # noqa: E402
+
+TABLE_Z = 0.74
+EDGE_X = D.trunk_half_depth + 0.10
+TUBE = 0.003
+
+
+def utensil_hulls_in_world(q):
+    """The utensil's four hulls placed in world from the working point's frame alone."""
+    p, R = sim.working_point(q)
+    origin = p - R @ sim.utensil.working_point
+    return [h.vertices @ R.T + origin for h in sim.utensil.hulls], [h for h in sim.utensil.hulls]
+
+
+def expected_rim_distance(q, kind, centre_xy):
+    """Smallest distance from the utensil's hulls to a dish's 24 rim spheres, computed here."""
+    d = dish_shape(kind, _D)
+    angles = 2 * np.pi * np.arange(24) / 24
+    centres = np.column_stack([centre_xy[0] + d.radius_m * np.cos(angles), centre_xy[1] + d.radius_m * np.sin(angles),
+                               np.full(24, TABLE_Z + d.rim_height_m - TUBE)])
+    best = np.inf
+    for vertices, hull in zip(*utensil_hulls_in_world(q)):
+        triangles = vertices[hull.faces]
+        for c in centres:            # each centre lies outside the hull, so its distance to the surface is the gap
+            closest = trimesh.triangles.closest_point(triangles, np.tile(c, (len(triangles), 1)))
+            best = min(best, float(np.min(np.linalg.norm(closest - c, axis=1))) - TUBE)
+    return best
+
+
+def test_dish_distances_follow_the_active_dish():
+    q = Q(shoulder_plane=90, shoulder_lift=70, elbow_bend=60)
+    points = np.concatenate(utensil_hulls_in_world(q)[0])
+    low = points[np.argmin(points[:, 2])]
+    # Put the dish centre right under the utensil's lowest point: the gap to the floor is then vertical.
+    from_edge, sideways = low[0] - EDGE_X, -low[1]
+    for kind in ("plate", "bowl"):
+        sim.set_dish(kind, from_edge, sideways)
+        floor_top = TABLE_Z + dish_shape(kind, _D).floor_thickness_m
+        floor, rim = sim.distances(q, [("utensil", "dish_floor"), ("utensil", "rim")])
+        assert floor < DISTMAX_M and floor == pytest.approx(low[2] - floor_top, abs=1e-6)
+        assert rim < DISTMAX_M and rim == pytest.approx(expected_rim_distance(q, kind, low[:2]), abs=1e-5)
+
+
+def test_forearm_to_table_is_the_known_gap():
+    # Arm straight ahead at shoulder height: the forearm lies level over the table.
+    sh_z = 0.45 + (0.045 + 0.288) * 1.70
+    gap = sim.distances(Q(shoulder_plane=90, shoulder_lift=90), [("forearm", "table")])[0]
+    assert gap == pytest.approx(sh_z - D.forearm_radius - TABLE_Z, abs=1e-6)
+
+
+def test_holding_the_arm_up_needs_a_lifting_torque():
+    assert sim.holding_torque(Q(shoulder_plane=90, shoulder_lift=90))[JOINTS.index("shoulder_lift")] > 0
+
+
+def test_palm_wrench_is_in_the_palm_frame():
+    # At elbow 90° with the thumb up, the palm axes are the world axes.
+    g, m_food = 9.81, 0.015
+    T = pose_matrix(TEST_POSE)
+    com = T[:3, :3] @ sim.utensil.com + T[:3, 3]                 # palm frame
+    tip = T[:3, :3] @ sim.utensil.working_point + T[:3, 3]
+    w_utensil, w_food = np.array([0, 0, -g * m_utensil]), np.array([0, 0, -g * m_food])
+    w = sim.palm_wrench(Q(elbow_bend=90), food_mass_kg=m_food)
+    assert w[:3] == pytest.approx(w_utensil + w_food, abs=1e-9)
+    assert w[3:] == pytest.approx(np.cross(com, w_utensil) + np.cross(tip, w_food), abs=1e-9)
+
+
+def test_parked_dish_is_not_drawn():
+    sim.set_dish("bowl", 0.30, 0.0)
+    names = {g.name for g in sim.visual_geoms()}
+    assert "dish_floor/bowl" in names and "dish_floor/plate" not in names
+    assert not any(n.startswith("rim/plate/") for n in names)
+    frame = sim.frame(sim.neutral_q())
+    assert set(frame) == names and min(p[2] for p, _ in frame.values()) > -1.0
