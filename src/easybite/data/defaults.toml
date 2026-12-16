@@ -240,6 +240,31 @@ tilt_up_deg              = { value = [-60, 60], source = "estimate" }
 roll_deg                 = { value = [-90, 90], source = "estimate" }
 
 # The optimiser. clearance_softness_mm is the width over which the smooth
-# smallest distance blends the distances it is taken over.
+# smallest distance blends the distances it is taken over. control_spacing_s
+# sets how many control points each joint curve has; dt_solve_s is the step
+# at which stage B checks the rules and dt_verify_s the finer step of the
+# check that decides whether a movement is found. A rule value at or below
+# feasible_below counts as met in that check. max_refinements is how many
+# times a curve that fails the check is solved again; collision_slots is how
+# many extra instants a refinement may add collision rules at, and
+# slot_buffer_mm the extra margin each failing pair gets there beyond how far
+# the smooth clearance overstated the exact one. IPOPT stops early once its
+# acceptable_* tests hold for acceptable_iter iterations in a row; mu_init is
+# the barrier parameter stage B starts its warm start with.
 [solver]
 clearance_softness_mm = { value = 0.5, source = "definition" }
+control_spacing_s     = { value = 0.3, source = "definition" }
+dt_solve_s            = { value = 0.1, source = "definition" }
+dt_verify_s           = { value = 0.025, source = "definition" }
+max_refinements       = { value = 3, source = "definition" }
+feasible_below        = { value = 0.05, source = "definition" }
+ipopt_max_iter        = { value = 300, source = "definition" }
+ipopt_tol             = { value = 1e-4, source = "definition" }
+acceptable_tol             = { value = 0.3, source = "definition" }
+acceptable_constr_viol_tol = { value = 1e-2, source = "definition" }
+acceptable_compl_inf_tol   = { value = 1e-2, source = "definition" }
+acceptable_obj_change_tol  = { value = 1e-3, source = "definition" }
+acceptable_iter            = { value = 5, source = "definition" }
+mu_init                    = { value = 1e-4, source = "definition" }
+collision_slots            = { value = 24, source = "definition" }
+slot_buffer_mm             = { value = 5, source = "definition" }

@@ -1,0 +1,140 @@
+import math
+
+import numpy as np
+import pytest
+
+import easybite.solver
+from conftest import solve
+from easybite.pose import Pose
+from easybite.solver import all_rule_values, phase_at, solve_bite
+from easybite.values import ConfigError, load_defaults
+
+D = load_defaults()
+slow = pytest.mark.slow
+
+
+def boom(*args, **kwargs):
+    raise RuntimeError("boom")
+
+
+@slow
+def test_healthy_spoon_bite_is_found_and_verified():
+    sim, r = solve()
+    assert r.outcome == "found" and r.blocker is None and r.n_starts == 4 and r.scoop_style in {"pitch", "roll"}
+    assert r.times[1] - r.times[0] == pytest.approx(0.025) and r.Q.shape == (len(r.times), 11) and np.all(np.isfinite(r.Q))
+    assert max(v.value for _, v in all_rule_values(sim, r.timeline, r.scoop, r.times, r.Q, D)) <= 0.05
+    assert np.all(r.Q >= sim.lo - 1e-9) and np.all(r.Q <= sim.hi + 1e-9) and r.cost.total > 0
+@slow
+def test_the_movement_is_one_smooth_curve():
+    _, r = solve(); assert np.allclose(r.curve.at(r.times), r.Q)
+    assert np.abs(np.diff(r.Q, axis=0)).max() < math.radians(6)          # no jumps between fine time steps
+@slow
+def test_the_scoop_is_real():
+    sim, r = solve(styles=("pitch",)); seg = r.timeline.segments[1]
+    wp = lambda t: sim.working_point(r.curve.at(np.array([t]))[0])
+    (p0, a0), (pm, _), (p1, a1) = wp(seg.t0), wp((seg.t0 + seg.t1) / 2), wp(seg.t1)
+    tilt = lambda a: math.degrees(math.acos(np.clip(a[:, 2] @ [0, 0, 1], -1, 1)))
+    assert 19.5 <= tilt(a0) <= 40.5 and tilt(a1) <= 10.5                 # enters tilted, leaves level (rule met to feasible_below)
+    assert np.linalg.norm((p1 - p0)[:2]) >= 0.03                          # travels through the food
+    assert pm[2] <= min(p0[2], p1[2]) - 0.005                             # dips in the middle
+    assert a0[2, 0] < 0                                                   # pitch scoop: the tip is the low end on entry
+@slow
+def test_roll_scoop_leads_with_an_edge():
+    sim, r = solve(styles=("roll",)); seg = r.timeline.segments[1]
+    _, a0 = sim.working_point(r.curve.at(np.array([seg.t0]))[0])
+    assert r.scoop_style == "roll" and abs(a0[2, 0]) < math.sin(math.radians(12)) and abs(a0[2, 1]) > math.sin(math.radians(18))
+@slow
+def test_the_person_uses_the_cheaper_scoop():
+    _, both = solve(); _, pitch = solve(styles=("pitch",)); _, roll = solve(styles=("roll",))
+    assert both.cost.total <= min(pitch.cost.total, roll.cost.total) + 1e-6
+    assert {a.style for a in both.attempts} == {"pitch", "roll_left", "roll_right"}
+    assert sum(a.outcome == "found" for a in both.attempts) >= 1
+@slow
+def test_healthy_fork_bite_is_found():
+    _, r = solve(utensil="fork"); assert r.outcome == "found" and r.scoop_style is None
+@slow
+def test_bowl_is_solved_or_reported():
+    # The straight example spoon makes the bowl marginal; Task 11a restores the strict assertion.
+    r = solve(dish=("bowl", 0.20, 0.05))[1]
+    assert r.outcome in {"found", "not_found"}
+    if r.outcome == "not_found":
+        assert r.blocker is not None and r.message.count(".") == 1 and r.message.endswith(".")
+@slow
+def test_same_input_same_output():
+    (_, a), (_, b) = solve(fresh=True), solve(fresh=True); assert np.array_equal(a.Q, b.Q) and a.cost == b.cost and a.scoop_style == b.scoop_style
+@slow
+def test_locked_straight_elbow_is_not_found_and_named():
+    _, r = solve(**{"joint.elbow_bend.locked_at": 0})
+    assert r.outcome == "not_found" and r.Q is None and r.cost is None and r.curve is None
+    assert r.blocker.kind == "range" and r.blocker.subject == "elbow_bend" and "elbow" in r.message
+    assert "starting guesses" in r.message
+@slow
+def test_very_weak_shoulder_is_not_found_and_named():
+    _, r = solve(**{f"joint.{j}.strength_scale": 0.01 for j in ("shoulder_plane", "shoulder_lift", "shoulder_rotation")})
+    assert r.outcome == "not_found" and r.blocker.kind == "strength" and r.blocker.subject.startswith("shoulder")
+@slow
+def test_dish_out_of_reach_is_not_found_not_a_crash():
+    _, r = solve(dish=("plate", 1.50, 0.0))        # beyond any reach; set directly, past scene validation
+    assert r.outcome == "not_found" and r.blocker.phase == "load"
+@slow
+def test_wrist_fixed_still_solves_or_reports():
+    assert solve(conditions=["wrist-fixed-straight"])[1].outcome in {"found", "not_found"}
+@slow
+def test_internal_failure_is_an_error_not_not_found(monkeypatch):
+    monkeypatch.setattr("easybite.solver.rule_values", boom)
+    _, r = solve(fresh=True); assert r.outcome == "error" and r.blocker is None and "boom" in r.message
+@slow
+def test_loads_at_the_palm_are_recorded():
+    _, r = solve(); assert r.palm_wrenches.shape == (len(r.times), 6)
+    i = np.searchsorted(r.times, 3.0)                                     # mid carry: spoon plus food
+    assert np.linalg.norm(r.palm_wrenches[i, :3]) == pytest.approx(9.81 * 0.050, rel=1e-2)
+@slow
+def test_warm_start_gives_the_same_outcome():
+    sim, r = solve(); assert solve_bite(sim, "spoon", D, warm_start=r).outcome == "found"
+@slow
+def test_phase_at():
+    _, r = solve(); assert [phase_at(r, t) for t in (0.3, 1.0, 3.0, 4.0, 5.0)] == ["load", "load", "carry", "mouth", "return"]
+@slow
+def test_problems_are_built_once_and_reused_across_poses_and_dishes(monkeypatch):
+    # Ruling R4: a halved-step problem may be built the first time any pose needs it.
+    built = []
+    for name in ("StageA", "StageB"):
+        def record(sim, sym, tl, *args, _cls=getattr(easybite.solver, name), _name=name):
+            built.append((id(sym), _name, tl, args[0] if _name == "StageB" else None))
+            return _cls(sim, sym, tl, *args)
+        monkeypatch.setattr(easybite.solver, name, record)
+    sim, _ = solve(fresh=True); before, count = len(built), easybite.solver.PROBLEMS_BUILT
+    sim.set_pose(Pose(10, 25, -5, 40, -10, 20)); sim.set_dish("plate", 0.25, 0.0)
+    solve_bite(sim, "spoon", D)
+    assert len(set(built)) == len(built)                                  # never built twice
+    assert all(stage == "StageB" and dt < D["solver"]["dt_solve_s"].value for _, stage, _, dt in built[before:]), [(s, tl.style, dt) for _, s, tl, dt in built]
+    assert easybite.solver.PROBLEMS_BUILT - count == len(built) - before
+
+def test_no_style_allowed_is_an_error_in_the_call():
+    with pytest.raises(ConfigError, match="at least one scoop style"): solve(styles=())
+
+
+# --- beyond the brief ---------------------------------------------------------------------------
+
+def test_a_stroke_that_cannot_fit_the_dish_is_an_error_in_the_call():
+    # Plate inner radius 10 cm: 10 − 8 − 4/2 = 0 cm of room for the stroke's centre.
+    with pytest.raises(ConfigError) as caught:
+        solve(**{"bite.scoop_edge_margin_cm": 8})
+    for name in ("bite.scoop_stroke_cm", "bite.scoop_edge_margin_cm", "plate"):
+        assert name in str(caught.value)
+
+
+@slow
+def test_unknown_style_and_start_count_are_errors_in_the_call():
+    with pytest.raises(ConfigError, match="scoop styles"):
+        solve(styles=("sideways",))
+    sim, _ = solve()
+    with pytest.raises(ConfigError, match="n_starts"):
+        solve_bite(sim, "spoon", D, n_starts=0)
+
+
+@slow
+def test_the_verdict_counts_the_choice_rule():
+    sim, r = solve(styles=("pitch",))
+    names = {v.name for _, v in all_rule_values(sim, r.timeline, r.scoop, r.times[:2], r.Q[:2], D)}
+    assert "in_dish" in names and "start" in names

@@ -121,6 +121,42 @@ def ik(sim, position, axes=None) -> np.ndarray:
     return q_found
 
 
+_solve_sims: dict = {}
+_solve_results: dict = {}
+
+
+def solve(styles=("pitch", "roll"), fresh=False, **build_args):
+    """``build(**build_args)``, then ``solve_bite`` with the defaults those arguments override.
+
+    Returns ``(sim, result)``. Models are remembered between calls with the
+    same arguments (apart from pose and dish), so their problems are built
+    once; the pose and dish are set on every call. The dish is set directly
+    with ``set_dish``, past scene validation, so a test may put it anywhere.
+    Results are remembered too, so tests share solves; ``fresh=True`` solves
+    again and does not remember the result.
+    """
+    from easybite.solver import solve_bite
+
+    pose = build_args.pop("pose", TEST_POSE)
+    dish = build_args.pop("dish", ("plate", 0.20, 0.05))
+    key = repr(sorted(build_args.items()))
+    if key not in _solve_sims:
+        _solve_sims[key] = build(**build_args)
+    sim = _solve_sims[key]
+    sim.set_pose(pose)
+    sim.set_dish(*dish)
+    named = {"conditions", "utensil", "person"}
+    overrides = {k: v for k, v in build_args.items()
+                 if k not in named and not k.startswith("joint.") and k != "hand_posture"}
+    defaults = with_overrides(load_defaults(), overrides)
+    result_key = (key, repr(pose), repr(dish), tuple(styles))
+    if fresh:
+        return sim, solve_bite(sim, build_args.get("utensil", "spoon"), defaults, styles=styles)
+    if result_key not in _solve_results:
+        _solve_results[result_key] = solve_bite(sim, build_args.get("utensil", "spoon"), defaults, styles=styles)
+    return sim, _solve_results[result_key]
+
+
 def _toml_value(v) -> str:
     if isinstance(v, str):
         return f'"{v}"'

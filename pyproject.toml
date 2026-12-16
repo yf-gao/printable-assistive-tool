@@ -31,3 +31,4 @@ packages = ["src/easybite"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["slow: solves whole bites (minutes each)"]

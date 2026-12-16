@@ -350,11 +350,23 @@ def build_sim(person: Person, settings: Settings, setup: SceneSetup, utensil: Ut
 
 
 def view(sim: SimModel, q) -> None:
-    """Open MuJoCo's viewer on ``sim`` at posture ``q`` until the window is closed."""
+    """Open MuJoCo's viewer on ``sim`` until the window is closed.
+
+    ``q`` is a posture, or a solved bite (a ``solver.BiteResult`` that was
+    found), which is played in real time over and over.
+    """
     import mujoco.viewer
 
-    sim.set_q(q)
+    times, postures = getattr(q, "times", None), getattr(q, "Q", None)
+    if times is None or postures is None:
+        if hasattr(q, "outcome"):
+            raise ValueError(f"only a found bite can be played; this one is {q.outcome}")
+        times, postures = np.zeros(1), np.asarray(q, dtype=float)[None, :]
+    sim.set_q(postures[0])
     with mujoco.viewer.launch_passive(sim.model, sim.data) as viewer:
+        start = time.monotonic()
         while viewer.is_running():
+            k = int(np.searchsorted(times, (time.monotonic() - start) % max(times[-1], 1e-9), side="right")) - 1
+            sim.set_q(postures[max(k, 0)])
             viewer.sync()
-            time.sleep(0.05)
+            time.sleep(0.02)
