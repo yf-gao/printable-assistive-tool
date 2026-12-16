@@ -92,3 +92,31 @@ def raising_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> Pos
     if pose == FIRST_POSE:
         raise RuntimeError("a hand-built failure")
     return _feasible(pose, stop_at_first_failure)
+
+
+def near_limit_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseResult:
+    """Takes ``NEAR_LIMIT_S`` at ``FIRST_POSE`` (just inside a 1 s timeout); every other pose is feasible at once."""
+    if pose == FIRST_POSE:
+        time.sleep(NEAR_LIMIT_S)
+    return _feasible(pose, stop_at_first_failure)
+
+
+NEAR_LIMIT_S = 0.8
+CALL_LOG = "EASYBITE_TEST_CALL_LOG"      # environment variable naming the file logging_evaluate appends to
+
+
+def logging_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseResult:
+    """``stand_in_evaluate``, appending ``repr((pose, stop_at_first_failure))`` as a line to the file ``$CALL_LOG``."""
+    with open(os.environ[CALL_LOG], "a", encoding="utf-8") as f:
+        f.write(repr((pose, stop_at_first_failure)) + "\n")
+    return stand_in_evaluate(cfg, pose, sim, stop_at_first_failure=stop_at_first_failure)
+
+
+def never_ready(conn, cfg, evaluate) -> None:
+    """A worker body (for ``easybite.search._worker_main``) that never reports its model built."""
+    time.sleep(SLEEP_S)
+
+
+def stops_at_start(conn, cfg, evaluate) -> None:
+    """A worker body that stops before reporting its model built, as a worker whose main module fails does."""
+    os._exit(1)

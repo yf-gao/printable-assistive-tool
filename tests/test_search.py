@@ -8,14 +8,15 @@ import numpy as np
 import pytest
 
 from conftest import TEST_POSE
-from easybite.evaluate import RunConfig
+from easybite.evaluate import RunConfig, as_dict, build, evaluate_pose
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.scene import SceneSetup
 from easybite.search import Robustness, SearchSettings, check_pose_error, nondominated, sample_poses, search, \
     search_settings, thin
 from easybite.values import ConfigError, load_defaults, with_overrides
-from standins import FIRST_POSE, crashing_evaluate, environment_evaluate, fake, nothing_found_evaluate, \
-    raising_evaluate, sleeping_evaluate, spread_of_ten, stand_in_evaluate
+from standins import CALL_LOG, FIRST_POSE, crashing_evaluate, environment_evaluate, fake, logging_evaluate, \
+    near_limit_evaluate, never_ready, nothing_found_evaluate, raising_evaluate, sleeping_evaluate, spread_of_ten, \
+    stand_in_evaluate, stops_at_start
 
 slow = pytest.mark.slow
 D = load_defaults()
@@ -42,7 +43,8 @@ def no_worker_is_left_running():
 
 def test_settings_come_from_the_defaults():
     s = search_settings(D)
-    assert (s.n_round1, s.n_round2, s.shortlist, s.workers, s.timeout_s) == (200, 100, 5, None, 900.0)
+    assert (s.n_round1, s.n_round2, s.shortlist, s.workers, s.timeout_s, s.start_timeout_s) == \
+        (200, 100, 5, None, 900.0, 120.0)
     assert SearchSettings() == s
     assert search_settings(with_overrides(D, {"search.n_round1": 7})).n_round1 == 7
     assert SearchSettings(n_round1=16, n_round2=8, shortlist=3, workers=2).timeout_s == 900.0
@@ -50,7 +52,7 @@ def test_settings_come_from_the_defaults():
 
 @pytest.mark.parametrize("bad", [{"n_round1": 0}, {"n_round2": -1}, {"shortlist": 0}, {"workers": 0},
                                  {"timeout_s": 0.0}, {"timeout_s": float("nan")}, {"n_round1": 2.5},
-                                 {"workers": True}])
+                                 {"workers": True}, {"start_timeout_s": 0.0}])
 def test_bad_settings_are_refused(bad):
     name = next(iter(bad))
     with pytest.raises(ConfigError, match=name):
@@ -148,11 +150,21 @@ def test_round_two_perturbs_the_round_one_front():
     assert [p.pose for p in nothing.all_results] == sample_poses(24, D)
 
 
-def test_poses_are_evaluated_with_stop_at_first_failure_and_the_short_list_in_full():
-    r = stand_in_search(baseline=TEST_POSE)
+def test_screening_stops_at_the_first_failure_the_baseline_is_scored_in_full_and_no_pose_twice(
+        monkeypatch, tmp_path):
+    log = tmp_path / "calls.txt"
+    monkeypatch.setenv(CALL_LOG, str(log))
+    r = stand_in_search(baseline=TEST_POSE, evaluate=logging_evaluate)
+    calls = log.read_text().splitlines()
     assert {p.reason for p in r.all_results} == {"stand-in, stop_at_first_failure=True"}
-    assert {p.reason for p in r.shortlist} == {"stand-in, stop_at_first_failure=False"}
     assert r.baseline.reason == "stand-in, stop_at_first_failure=False"
+    # The short list is the screening results themselves, not a second scoring.
+    assert all(any(p is t for t in r.all_results) for p in r.shortlist) and r.shortlist
+    assert len(calls) == len(set(calls)) == 24 + 1 + 12 * len(r.shortlist)
+    assert calls.count(repr((TEST_POSE, False))) == 1
+    assert sum(c.endswith(", False)") for c in calls) == 1
+    for p in (*r.all_results, *r.shortlist):
+        assert calls.count(repr((p.pose, True))) == 1
 
 
 def test_each_worker_builds_one_model_and_runs_single_threaded(monkeypatch):
@@ -171,7 +183,7 @@ def test_progress_is_reported():
     seen = []
     r = stand_in_search(progress=seen.append)
     assert seen[-1].done == seen[-1].total and [s.done for s in seen] == sorted(s.done for s in seen)
-    assert seen[-1].total == 24 + 13 * len(r.shortlist) and [s.done for s in seen] == list(range(1, len(seen) + 1))
+    assert seen[-1].total == 24 + 12 * len(r.shortlist) and [s.done for s in seen] == list(range(1, len(seen) + 1))
     assert all(s.latest is not None for s in seen)
 
 
@@ -213,6 +225,47 @@ def test_a_worker_that_stops_or_raises_gives_an_error():
         "Error: the worker process stopped")
     assert next(p for p in raised.all_results if p.status == "error").reason == \
         "Error: RuntimeError: a hand-built failure"
+
+
+def test_a_result_that_arrives_during_a_slow_progress_callback_is_not_a_timeout():
+    # FIRST_POSE takes 0.8 s of a 1 s limit. While it runs, the other worker's results come in and
+    # each slow callback runs past the limit, after FIRST_POSE's result has reached the pipe.
+    def slow(s):
+        if s.done < 4:
+            time.sleep(1.0)
+
+    r = stand_in_search(settings=replace(SMALL, timeout_s=1.0), evaluate=near_limit_evaluate, progress=slow)
+    assert r.counts["error"] == 0 and r.counts["feasible"] == 24
+    assert next(p for p in r.all_results if p.pose == FIRST_POSE).status == "feasible"
+
+
+def test_a_worker_that_never_gets_ready_stops_the_search_naming_both_causes(monkeypatch):
+    monkeypatch.setattr("easybite.search._worker_main", never_ready)
+    started = time.monotonic()
+    with pytest.raises(RuntimeError, match=r"not ready within 1 s: either the model could not be built, "
+                                           r"or the program .* starts again inside each worker .*__main__"):
+        stand_in_search(settings=replace(SMALL, start_timeout_s=1.0))
+    assert time.monotonic() - started < 15
+
+
+def test_a_worker_that_stops_at_start_names_both_causes(monkeypatch):
+    monkeypatch.setattr("easybite.search._worker_main", stops_at_start)
+    with pytest.raises(RuntimeError, match=r"stopped before it was ready \(exit code 1\): either the model "
+                                           r"could not be built, or the program .*__main__"):
+        stand_in_search()
+
+
+def test_searches_in_two_threads_leave_the_environment_as_it_was(monkeypatch):
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(stand_in_search(settings=replace(SMALL, workers=3))))
+               for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(results) == 2 and results[0].all_results == results[1].all_results
+    assert "OMP_NUM_THREADS" not in os.environ
 
 
 def test_a_configuration_mistake_is_raised_before_any_pose_is_tried():
@@ -260,3 +313,17 @@ def test_a_small_real_search_runs():
     assert r.baseline.pose == TEST_POSE
     assert all(p.status == "feasible" for p in r.shortlist) and len(r.robustness) == len(r.shortlist)
     assert r.caveat == "6 poses were tried. A better pose outside those tried may exist."
+
+
+@slow
+def test_a_reused_model_gives_the_same_result_as_a_fresh_one():
+    # The search relies on this: a worker scores many poses on one model, and which poses a worker gets
+    # depends on the number of workers.
+    cfg = RunConfig(utensil="fork", scene=SceneSetup(radius_cm=0))
+    a, b = TEST_POSE, Pose(0, 20, 20, 25, -5, 5)
+    fresh = evaluate_pose(cfg, b, build(cfg))
+    reused = build(cfg)
+    first = evaluate_pose(cfg, a, reused)
+    again = evaluate_pose(cfg, b, reused)
+    assert len(first.points) == 1 and len(fresh.points) == 1      # both solved for real, not rejected
+    assert as_dict(again) == as_dict(fresh)

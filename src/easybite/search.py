@@ -15,10 +15,10 @@ pose with ``stop_at_first_failure=True``; those ``tried`` results make up
 headline measure (``measures.dominates`` on ``PoseResult.worst``) are
 thinned to ``shortlist`` poses (``thin``): the lowest score first, then
 again and again the pose farthest from those already chosen, offsets
-counted in ``thin_unit_mm`` and angles in ``thin_unit_deg``. Each short-listed
-pose is scored again in full (every point solved), and is dropped should that
-full result not be feasible. A pose that is not feasible never enters the
-short list.
+counted in ``thin_unit_mm`` and angles in ``thin_unit_deg``. A short-listed
+result is the screening result itself: ``stop_at_first_failure`` stops only at
+a failure, so a feasible pose already has every point solved, and no pose is
+scored twice. A pose that is not feasible never enters the short list.
 
 **Pose errors.** ``check_pose_error`` scores a pose shifted by ``+shift`` and
 ``-shift`` (``shift_mm`` or ``shift_deg``, as the number's name says), one
@@ -27,32 +27,43 @@ and not clipped to the bounds (a hand sits where it sits). The pose holds
 when all twelve are feasible; ``Robustness.worst`` is the worst headline over
 the shifted poses that are feasible, ``None`` when none is.
 
-**Baseline.** A baseline pose, when given, is scored in full beside round 1.
-It is not counted in ``tried`` and never enters the short list.
+**Baseline.** A baseline pose, when given, is scored once, in full
+(``stop_at_first_failure=False``, so every point is reported even when one
+fails), beside round 1. It is not counted in ``tried`` and never enters the
+short list.
 
 **Workers.** Poses are scored in worker processes, at most ``workers`` of
 them (default: the CPU count minus 2, at least 1), each started with
 ``spawn`` and ``OMP_NUM_THREADS=1`` in its environment, so no built CasADi or
 MuJoCo object of the parent is copied into it. Each worker builds the model
 once (``evaluate.build``) and passes it to the evaluator for every pose it
-is given, so the solver's problems are built once per worker. The pool is
+is given, so the solver's problems are built once per worker. A worker that
+has not reported its model built within ``start_timeout_s``
+(``[search] worker_start_timeout_s``), or that stops before then, raises a
+``RuntimeError`` naming both possible causes: the model could not be built,
+or the program that called the search starts again inside each worker
+(``spawn`` imports its main module, which must be guarded with
+``if __name__ == "__main__":``). The pool is
 this module's own rather than ``concurrent.futures.ProcessPoolExecutor``,
 because a pose that runs past ``timeout_s`` must be stopped on its own: its
 worker is killed and replaced, its pose becomes an ``error`` result with
 reason ``Error: timed out after {timeout_s:g} s``, and the poses running in
 the other workers go on. The timeout counts from when the pose is handed to
-a worker whose model is built. A worker that stops while scoring a pose
-gives that pose an ``error`` result; an evaluator that raises gives an
-``error`` result naming the exception, except ``ConfigError``, which is
-raised. Results are stored by pose index, so neither the order in which poses
-finish nor the number of workers reaches a result. Time is read only to
-apply the timeout.
+a worker whose model is built; a result already waiting in the worker's
+pipe when the timeout is checked is taken, not thrown away. A worker that
+stops while scoring a pose gives that pose an ``error`` result; an evaluator
+that raises gives an ``error`` result naming the exception, except
+``ConfigError``, which is raised. Results are stored by pose index, so neither the order in which poses
+finish nor the number of workers reaches a result. The pose timeout is the
+one place where the worker count can change a result: a pose that finishes
+near the limit on a loaded machine may time out with more workers and not
+with fewer. Time is read only to apply the timeouts.
 
 **Cancelling.** When ``cancel`` is set the search stops handing out poses,
 kills the workers without waiting for running poses, and builds its result
 from the poses that finished. A short list chosen before its pose-error
-checks finished keeps its screening results, each with a ``Robustness``
-counting only the shifted poses that finished, which never holds. No worker
+checks finished has, for each pose, a ``Robustness`` counting only the
+shifted poses that finished, which never holds. No worker
 process outlives ``search`` or ``check_pose_error``, whether they return or
 raise.
 """
@@ -88,6 +99,11 @@ ROUND2_SEED = 1               # seeds round 2's perturbations
 STATUSES = ("feasible", "infeasible", "rejected", "error")
 _POLL_S = 0.1                 # the longest a waiting search goes without looking at ``cancel``
 _EXIT_WAIT_S = 1.0            # how long a terminated worker is given to exit before it is killed
+_ENVIRONMENT_LOCK = threading.Lock()
+_START_FAILED = ("either the model could not be built, or the program that called the search starts again "
+                 "inside each worker process: worker processes are started with spawn, which imports the "
+                 "program's main module, so that module must start its work only under "
+                 "'if __name__ == \"__main__\":'")
 
 Evaluate = Callable[..., PoseResult]
 
@@ -116,7 +132,8 @@ class SearchSettings:
     n_round2: int = _from_defaults("n_round2")
     shortlist: int = _from_defaults("shortlist")
     workers: int | None = None
-    timeout_s: float = _from_defaults("timeout_s")
+    timeout_s: float = _from_defaults("timeout_s")              # one pose's limit
+    start_timeout_s: float = _from_defaults("start_timeout_s")  # a worker's limit to build its model
 
     def __post_init__(self) -> None:
         _check_count("n_round1", self.n_round1, 1)
@@ -124,9 +141,10 @@ class SearchSettings:
         _check_count("shortlist", self.shortlist, 1)
         if self.workers is not None:
             _check_count("workers", self.workers, 1)
-        t = self.timeout_s
-        if isinstance(t, bool) or not isinstance(t, numbers.Real) or not math.isfinite(t) or t <= 0:
-            raise ConfigError(f"search timeout_s: must be a number of seconds above 0, got {t!r}")
+        for name in ("timeout_s", "start_timeout_s"):
+            t = getattr(self, name)
+            if isinstance(t, bool) or not isinstance(t, numbers.Real) or not math.isfinite(t) or t <= 0:
+                raise ConfigError(f"search {name}: must be a number of seconds above 0, got {t!r}")
 
 
 def _whole(defaults: dict, key: str) -> int:
@@ -137,10 +155,11 @@ def _whole(defaults: dict, key: str) -> int:
 
 
 def search_settings(defaults: dict) -> SearchSettings:
-    """``SearchSettings`` from ``[search]``: ``n_round1``, ``n_round2``, ``shortlist`` and ``pose_timeout_s``."""
+    """``SearchSettings`` from ``[search]``: the counts, ``pose_timeout_s`` and ``worker_start_timeout_s``."""
     return SearchSettings(n_round1=_whole(defaults, "n_round1"), n_round2=_whole(defaults, "n_round2"),
                           shortlist=_whole(defaults, "shortlist"), workers=None,
-                          timeout_s=number(defaults, "search", "pose_timeout_s", least="positive"))
+                          timeout_s=number(defaults, "search", "pose_timeout_s", least="positive"),
+                          start_timeout_s=number(defaults, "search", "worker_start_timeout_s", least="positive"))
 
 
 @dataclass(frozen=True)
@@ -309,25 +328,31 @@ def _worker_main(conn: Connection, cfg: RunConfig, evaluate: Evaluate) -> None:
 
 @contextmanager
 def _single_threaded_children() -> Iterator[None]:
-    """``OMP_NUM_THREADS=1`` in this process's environment while a worker is started, so the worker inherits it."""
-    old = os.environ.get("OMP_NUM_THREADS")
-    os.environ["OMP_NUM_THREADS"] = "1"
-    try:
-        yield
-    finally:
-        if old is None:
-            os.environ.pop("OMP_NUM_THREADS", None)
-        else:
-            os.environ["OMP_NUM_THREADS"] = old
+    """``OMP_NUM_THREADS=1`` in this process's environment while a worker is started, so the worker inherits it.
+
+    Searches in different threads take turns here, so one cannot save the
+    other's ``1`` as the value to restore.
+    """
+    with _ENVIRONMENT_LOCK:
+        old = os.environ.get("OMP_NUM_THREADS")
+        os.environ["OMP_NUM_THREADS"] = "1"
+        try:
+            yield
+        finally:
+            if old is None:
+                os.environ.pop("OMP_NUM_THREADS", None)
+            else:
+                os.environ["OMP_NUM_THREADS"] = old
 
 
 @dataclass(eq=False)
 class _Worker:
     process: multiprocessing.process.BaseProcess
     conn: Connection
+    started_at: float              # time.monotonic() when the process was started; for the start-up limit only
     ready: bool = False            # its model is built
     task: int | None = None        # the index of the pose it is scoring
-    sent_at: float = 0.0           # time.monotonic() when that pose was sent; used for the timeout only
+    sent_at: float = 0.0           # time.monotonic() when that pose was sent; for the pose timeout only
 
 
 class _Pool:
@@ -339,6 +364,7 @@ class _Pool:
         self._cfg, self._evaluate, self._cancel = cfg, evaluate, cancel
         self._size = settings.workers if settings.workers is not None else max(1, (os.cpu_count() or 1) - 2)
         self._timeout_s = float(settings.timeout_s)
+        self._start_timeout_s = float(settings.start_timeout_s)
         self._workers: list[_Worker] = []
 
     def __enter__(self) -> _Pool:
@@ -371,7 +397,7 @@ class _Pool:
         with _single_threaded_children():
             process.start()
         child.close()
-        self._workers.append(_Worker(process, parent))
+        self._workers.append(_Worker(process, parent, started_at=time.monotonic()))
 
     def _stop(self, w: _Worker) -> None:
         self._workers.remove(w)
@@ -415,35 +441,52 @@ class _Pool:
         return results, False
 
     def _receive(self, tasks: Sequence[tuple[Pose, bool]], finish: Callable[[int, PoseResult], None]) -> bool:
-        """Wait a little for messages and act on them, then stop poses past the timeout. True when cancelled."""
+        """Wait a little for messages and act on them, then apply the time limits. True when cancelled.
+
+        A worker whose pipe holds a message is never stopped for a time limit:
+        the clock is read after the message loop, which may have spent time in
+        ``on_result``, so a result can arrive after ``wait`` returned.
+        """
         now = time.monotonic()
         wait_s = min([_POLL_S] + [max(0.0, w.sent_at + self._timeout_s - now)
                                   for w in self._workers if w.task is not None])
         ready = set(wait([w.conn for w in self._workers] + [w.process.sentinel for w in self._workers], wait_s))
         for w in list(self._workers):
             if w.conn in ready:
-                try:
-                    message = w.conn.recv()
-                except (EOFError, OSError):
-                    message = None
-                if message is not None:
-                    self._handle(w, message, finish)
-                    if self.cancelled:
-                        return True
-                    continue
-            if w.conn in ready or w.process.sentinel in ready:
+                self._take(w, tasks, finish)
+            elif w.process.sentinel in ready:
                 self._lost(w, tasks, finish)
-                if self.cancelled:
-                    return True
+            else:
+                continue
+            if self.cancelled:
+                return True
         now = time.monotonic()
         for w in list(self._workers):
-            if w.task is not None and now - w.sent_at > self._timeout_s:
+            late = (now - w.sent_at > self._timeout_s) if w.task is not None else \
+                (not w.ready and now - w.started_at > self._start_timeout_s)
+            if not late:
+                continue
+            if w.conn.poll():
+                self._take(w, tasks, finish)
+            elif not w.ready:
+                raise RuntimeError(f"a worker process was not ready within {self._start_timeout_s:g} s: "
+                                   f"{_START_FAILED}")
+            else:
                 i = w.task
                 self._stop(w)
                 finish(i, _error(tasks[i][0], f"Error: timed out after {self._timeout_s:g} s"))
-                if self.cancelled:
-                    return True
+            if self.cancelled:
+                return True
         return False
+
+    def _take(self, w: _Worker, tasks: Sequence[tuple[Pose, bool]], finish: Callable[[int, PoseResult], None]) -> None:
+        """Act on the next message in ``w``'s pipe; an empty, closed pipe means the worker stopped."""
+        try:
+            message = w.conn.recv()
+        except (EOFError, OSError):
+            self._lost(w, tasks, finish)
+        else:
+            self._handle(w, message, finish)
 
     def _handle(self, w: _Worker, message: tuple, finish: Callable[[int, PoseResult], None]) -> None:
         kind = message[0]
@@ -467,7 +510,7 @@ class _Pool:
         w.process.join(_EXIT_WAIT_S)
         code = w.process.exitcode
         if not w.ready:
-            raise RuntimeError(f"a worker process stopped while building the model (exit code {code})")
+            raise RuntimeError(f"a worker process stopped before it was ready (exit code {code}): {_START_FAILED}")
         i = w.task
         self._stop(w)
         if i is not None:
@@ -541,26 +584,16 @@ def search(cfg: RunConfig, settings: SearchSettings | None = None, *, baseline: 
             round2 = [got[i] for i in sorted(got)]
         tried = round1 + round2
         shortlist = thin(nondominated(tried), settings.shortlist, defaults)
-        checks: dict[int, PoseResult] = {}       # per short-listed pose: its full result, then its shifted poses
+        checks: dict[int, PoseResult] = {}       # the shifted poses of each short-listed pose, in turn
         if not cancelled and shortlist:
-            tracker.total += len(shortlist) * (1 + n_errors)
-            tasks = []
-            for r in shortlist:
-                tasks += [(r.pose, False)] + [(p, True) for p in _pose_error_poses(r.pose, defaults)]
+            tracker.total += len(shortlist) * n_errors
+            tasks = [(p, True) for r in shortlist for p in _pose_error_poses(r.pose, defaults)]
             checks, cancelled = pool.run(tasks, tracker)
-    final: list[PoseResult] = []
-    robustness: list[Robustness] = []
-    for j, screened in enumerate(shortlist):
-        start = j * (1 + n_errors)
-        full = checks.get(start, screened)
-        if full.status != "feasible":
-            continue
-        final.append(full)
-        shifted_results = [checks[i] for i in range(start + 1, start + 1 + n_errors) if i in checks]
-        robustness.append(_robustness(shifted_results, n_errors))
+    robustness = [_robustness([checks[i] for i in range(j * n_errors, (j + 1) * n_errors) if i in checks], n_errors)
+                  for j in range(len(shortlist))]
     caveat = f"{len(tried)} poses were tried. A better pose outside those tried may exist."
     if cancelled:
         caveat += " The search was cancelled before it finished."
     return SearchResult(tried=len(tried), counts={s: sum(r.status == s for r in tried) for s in STATUSES},
-                        shortlist=tuple(final), robustness=tuple(robustness), baseline=baseline_result,
+                        shortlist=tuple(shortlist), robustness=tuple(robustness), baseline=baseline_result,
                         all_results=tuple(tried), cancelled=cancelled, caveat=caveat)
