@@ -30,6 +30,8 @@ JOINTS: tuple[str, ...] = (
     "shoulder_plane", "shoulder_lift", "shoulder_rotation", "elbow_bend",
     "forearm_rotation", "wrist_bend", "wrist_side",
 )
+# The eating arm's joints, from the shoulder to the wrist.
+ARM_JOINTS: tuple[str, ...] = JOINTS[JOINTS.index("shoulder_plane"):]
 # Fields a condition or an override may set on a joint.
 CONDITION_FIELDS: tuple[str, ...] = ("range_min", "range_max", "locked_at", "strength_scale", "weight")
 # Fields each joint has in the defaults' [joints.<name>] tables.

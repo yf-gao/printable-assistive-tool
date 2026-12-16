@@ -70,6 +70,7 @@ def test_one_failed_point_makes_the_pose_infeasible(monkeypatch):
     r = evaluate_pose(RunConfig(), TEST_POSE)
     assert r.status == "infeasible" and r.worst is None and r.score is None and len(r.points) == 7
     assert "plate" in r.reason and "No movement found" in r.reason
+    assert r.reason == "No movement found: test, with the plate 22.5 cm from the table edge and 9.3 cm sideways."
     assert r.rula is None and r.points[2].measures is None
 
 
@@ -154,12 +155,37 @@ def test_the_solver_gets_the_run_settings(stand_in):
     assert r.scoops_used == ("pitch",)                    # the stand-in always scoops with a pitch
 
 
-def test_a_given_model_is_used_and_moved(stand_in):
-    cfg = RunConfig()
-    sim = build(cfg)
-    r = evaluate_pose(cfg, TEST_POSE, sim)
-    assert r.status == "feasible" and sim.pose == TEST_POSE
-    assert sim.active_dish == "plate"
+def dish_state(sim):
+    return sim.active_dish, {kind: tuple(sim.model.body_pos[sim.model.body(kind).id]) for kind in ("plate", "bowl")}
+
+
+TWO_DISHES = RunConfig(scene=SceneSetup(dishes=("bowl", "plate"), from_edge_cm=22, sideways_cm=3, radius_cm=4))
+
+
+def test_a_given_model_is_used_and_its_dish_put_back(stand_in):
+    sim = build(TWO_DISHES)
+    built = dish_state(sim)
+    assert built[0] == "bowl"
+    r = evaluate_pose(TWO_DISHES, TEST_POSE, sim)
+    assert r.status == "feasible" and len(r.points) == 14 and sim.pose == TEST_POSE
+    assert {c["dish"] for c in stand_in.calls} == {"bowl", "plate"}       # both dishes were moved about
+    assert dish_state(sim) == built
+
+
+def test_the_dish_is_put_back_on_a_rejected_pose(stand_in):
+    sim = build(TWO_DISHES)
+    built = dish_state(sim)
+    sim.set_dish("plate", 0.30, -0.1)                     # left elsewhere by something earlier
+    assert evaluate_pose(TWO_DISHES, THROUGH_THE_PALM, sim).status == "rejected"
+    assert dish_state(sim) == built
+
+
+def test_the_dish_is_put_back_after_stopping_early(monkeypatch):
+    monkeypatch.setattr("easybite.evaluate.solve_bite", failing_on_call(9, StandInSolver()))   # the plate's 2nd point
+    sim = build(TWO_DISHES)
+    built = dish_state(sim)
+    r = evaluate_pose(TWO_DISHES, TEST_POSE, sim, stop_at_first_failure=True)
+    assert len(r.points) == 9 and r.points[-1].dish == "plate" and dish_state(sim) == built
 
 
 def test_no_scoop_style_is_refused(stand_in):
@@ -237,7 +263,6 @@ def real():
 
 
 CENTRE = RunConfig(scene=SceneSetup(radius_cm=0))
-ARM_JOINTS = JOINTS[JOINTS.index("shoulder_plane"):]
 
 
 @slow
@@ -252,14 +277,9 @@ def test_scoops_used_and_restriction(real):
 
 @slow
 def test_bite_and_cost_values_can_be_overridden(real):
-    # The brief compared the headline effort share, but at TEST_POSE that is the neck holding the head
-    # (0.169 light, 0.168 heavy), which the food does not load; the arm's joints carry the food.
     heavy = real(replace(CENTRE, overrides=(("bite.food_mass_g", 400.0),)))
     light = real(CENTRE)
-
-    def arm_effort(r):
-        return max(p.measures.joints[j].effort_share for p in r.points for j in ARM_JOINTS)
-    assert heavy.status != "feasible" or arm_effort(heavy) > arm_effort(light)
+    assert heavy.status != "feasible" or heavy.worst.effort_share > light.worst.effort_share
 
 
 @slow
@@ -279,7 +299,7 @@ def test_a_real_ring_is_solved_and_consistent(real):
         assert r.rula == max(p.measures.rula for p in r.points)
     else:
         first = next(p for p in r.points if p.bite.outcome != "found")
-        assert r.worst is None and "plate" in r.reason and first.bite.message in r.reason
+        assert r.worst is None and r.reason.startswith(first.bite.message.rstrip(". ") + ", with the plate ")
 
 
 def test_error_is_kept_apart(monkeypatch):

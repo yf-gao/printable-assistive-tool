@@ -192,19 +192,27 @@ def evaluate_pose(cfg: RunConfig, pose: Pose, sim: SimModel | None = None, *,
 
     ``sim`` is a model from ``build(cfg)``, given so that one model (and the
     problems the solver built for it) serves many poses; ``None`` builds one.
-    The pose and the dish are set on it. With ``stop_at_first_failure``, no
-    point is solved after the first one whose outcome is ``not_found`` or
-    ``error``. Configuration mistakes raise ``ConfigError``.
+    The pose is left set on it. The dish is moved from point to point and,
+    on every return (a rejected pose and ``stop_at_first_failure`` included)
+    and on an exception, put back where ``build`` leaves it: the first ticked
+    dish at the selected position, the other parked. With
+    ``stop_at_first_failure``, no point is solved after the first one whose
+    outcome is ``not_found`` or ``error``. Configuration mistakes raise
+    ``ConfigError``.
     """
     defaults = run_defaults(cfg)
     validate_scene(cfg.scene, defaults)
     sim = _build(cfg, defaults) if sim is None else sim
+    selected = dish_points(cfg.scene, defaults)[0]
     sim.set_pose(pose)
-    if cfg.check_hand:
-        allowed_m = number(defaults, "search", "hand_overlap_mm", least="zero") / 1000.0
-        if sim.hand_clearance() < -allowed_m:
-            return PoseResult(pose, "rejected", (), None, None, None, REJECTED_REASON, ())
-    return _combine(pose, _solve_points(cfg, sim, defaults, stop_at_first_failure))
+    try:
+        if cfg.check_hand:
+            allowed_m = number(defaults, "search", "hand_overlap_mm", least="zero") / 1000.0
+            if sim.hand_clearance() < -allowed_m:
+                return PoseResult(pose, "rejected", (), None, None, None, REJECTED_REASON, ())
+        return _combine(pose, _solve_points(cfg, sim, defaults, stop_at_first_failure))
+    finally:
+        sim.set_dish(cfg.scene.dishes[0], *selected)
 
 
 # --- plain data ---------------------------------------------------------------------------------------

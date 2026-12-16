@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from conftest import Q, build, found, not_found_result
-from easybite.condition import JOINTS
+from easybite.condition import ARM_JOINTS, JOINTS
 from easybite.measures import Headline, dominates, measure_bite, worst
 
 sim = build()
@@ -48,6 +48,21 @@ def test_a_limit_at_neutral_is_not_a_margin():
 def test_effort_share_uses_the_strength_limit():
     r = found(np.stack([Q(shoulder_plane=90, shoulder_lift=90)])); h = measure_bite(sim, r).headline
     assert h.effort_joint.startswith("shoulder") and 0 < h.effort_share < 1
+
+
+def test_headline_effort_is_over_the_arm_joints_only():
+    m = measure_bite(sim, found(np.stack([Q(neck_bend=40, trunk_lean_forward=20, elbow_bend=30)])))
+    shares = {name: j.effort_share for name, j in m.joints.items() if j.effort_share is not None}
+    assert max(shares, key=shares.get) in ("neck_bend", "trunk_lean_forward")      # largest of all: not the arm
+    arm = {name: share for name, share in shares.items() if name in ARM_JOINTS}
+    assert m.headline.effort_joint == max(arm, key=arm.get) in ARM_JOINTS
+    assert m.headline.effort_share == arm[m.headline.effort_joint] < max(shares.values())
+
+
+def test_headline_effort_with_every_arm_joint_locked():
+    s = build(**{f"joint.{name}.locked_at": 0 for name in ARM_JOINTS})
+    h = measure_bite(s, found(np.stack([Q(s, neck_bend=40)]), s)).headline
+    assert (h.effort_share, h.effort_joint) == (0.0, "")
 
 
 def test_effort_share_is_the_strength_rule_in_each_direction():

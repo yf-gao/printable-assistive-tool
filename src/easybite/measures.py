@@ -25,8 +25,14 @@ Headline (``Headline``): the largest shoulder lift (the upper arm's
 elevation from hanging, ``|shoulder_lift|``), the largest forward trunk lean
 (``trunk_lean_forward``, 0 if the trunk never leans forward), the largest
 neck bend either way (``|neck_bend|``), the smallest joint margin with its
-joint and the largest effort share with its joint. A tie names the joint
-that comes first in ``JOINTS``. ``worst`` combines headlines over dishes
+joint and the largest effort share of the arm's joints (``ARM_JOINTS``,
+shoulder_plane to wrist_side) with its joint. The trunk's and neck's effort
+shares stay in the per-joint measures only: for a healthy person the neck
+holding the head has the largest share whatever the pose, so a headline over
+every joint could not tell poses apart, and the trunk lean and neck bend
+already have headline angles. With every arm joint locked the headline
+effort is 0.0 with joint ``""``. A tie names the joint that comes first in
+``JOINTS``. ``worst`` combines headlines over dishes
 and food positions; ``dominates`` compares two.
 
 ``score`` is the movement cost (``result.cost.total``), a sort order only.
@@ -73,7 +79,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from easybite.condition import JOINTS
+from easybite.condition import ARM_JOINTS, JOINTS
 from easybite.model import SimModel
 from easybite.rula import rula_score
 from easybite.solver import BiteResult
@@ -145,7 +151,8 @@ def _joint_measure(sim: SimModel, i: int, Q: np.ndarray, torques: np.ndarray) ->
 
 def _headline(Q: np.ndarray, joints: dict[str, JointMeasure]) -> Headline:
     margins = [(m.margin_deg, name) for name, m in joints.items() if m.margin_deg is not None]
-    efforts = [(m.effort_share, name) for name, m in joints.items() if m.effort_share is not None]
+    efforts = [(m.effort_share, name) for name, m in joints.items()
+               if name in ARM_JOINTS and m.effort_share is not None]
     margin, margin_joint = min(margins, key=lambda x: x[0]) if margins else (math.inf, "")
     effort, effort_joint = max(efforts, key=lambda x: x[0]) if efforts else (0.0, "")
     deg = np.degrees(Q)
