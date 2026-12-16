@@ -225,7 +225,9 @@ limit_zone         = { value = 0.1, source = "estimate" }
 limit_penalty      = { value = 1.0, source = "estimate" }
 
 # Pose search: sample counts, short-list size, pose-error shifts, and the
-# bounds of the six pose numbers.
+# bounds of the six pose numbers. A pose is rejected before any bite is
+# solved when the utensil overlaps the hand or forearm by more than
+# hand_overlap_mm at the neutral posture.
 [search]
 n_round1                 = { value = 200, source = "definition" }
 n_round2                 = { value = 100, source = "definition" }
@@ -238,6 +240,7 @@ toward_thumb_mm          = { value = [-40, 60], source = "estimate" }
 swing_toward_fingers_deg = { value = [-90, 90], source = "estimate" }
 tilt_up_deg              = { value = [-60, 60], source = "estimate" }
 roll_deg                 = { value = [-90, 90], source = "estimate" }
+hand_overlap_mm          = { value = 2, source = "estimate" }
 
 # The optimiser. clearance_softness_mm is the width over which the smooth
 # smallest distance blends the distances it is taken over. control_spacing_s

@@ -196,6 +196,42 @@ def _not_found_result():
 not_found_result = _not_found_result()
 
 
+class StandInSolver:
+    """A stand-in for ``solver.solve_bite`` (same signature) that returns a hand-built ``found`` result at once.
+
+    The result's postures depend on where the active dish is on the model,
+    so each tested point gives different measures. Every call is recorded in
+    ``calls`` as a dict: ``dish``, ``from_edge_m``, ``sideways_m`` (the
+    active dish's position), ``kind``, ``defaults`` and the keyword arguments
+    ``styles``, ``n_starts`` and ``warm_start``; ``results`` holds what each
+    call returned. Install with
+    ``monkeypatch.setattr("easybite.evaluate.solve_bite", StandInSolver())``.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.results: list = []
+
+    def __call__(self, sim, kind, defaults, *, styles=("pitch", "roll"), n_starts=4, warm_start=None):
+        from easybite.scene import dish_origin
+
+        edge = dish_origin(sim.setup, sim.dims, 0.0, 0.0)
+        centre = sim.dish_centre()
+        from_edge_m, sideways_m = float(centre[0] - edge[0]), float(edge[1] - centre[1])
+        self.calls.append({"dish": sim.active_dish, "from_edge_m": from_edge_m, "sideways_m": sideways_m,
+                           "kind": kind, "defaults": defaults, "styles": styles, "n_starts": n_starts,
+                           "warm_start": warm_start})
+        bowl = 10.0 if sim.active_dish == "bowl" else 0.0
+        lift = 100.0 * from_edge_m + bowl                 # 20 cm from the edge: 20°
+        elbow = 60.0 + 200.0 * sideways_m                 # 5 cm sideways: 70°
+        rows = np.stack([Qn(sim, shoulder_plane=60, shoulder_lift=lift * k, elbow_bend=elbow + 10 * k,
+                            wrist_bend=20 * k, trunk_lean_forward=8 * k, neck_bend=15 * k)
+                         for k in (0.0, 0.5, 1.0)])
+        result = found(rows, sim)
+        self.results.append(result)
+        return result
+
+
 def _toml_value(v) -> str:
     if isinstance(v, str):
         return f'"{v}"'
