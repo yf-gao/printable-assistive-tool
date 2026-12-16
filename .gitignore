@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+results/
+.superpowers/
+.pytest_cache/
+# Palm-clip files derived from another designer's work: not published until their licence is checked
+models/
