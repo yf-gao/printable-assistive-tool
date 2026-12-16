@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 import pytest
 from conftest import variant
@@ -39,3 +41,27 @@ def test_fork_needs_press_direction(tmp_path):
 
 def test_missing_description(tmp_path):
     with pytest.raises(ConfigError, match="description file"): load_utensil(tmp_path / "x.stl")
+
+
+# --- the working end's own axes (Task 11a) --------------------------------------------------------
+
+def write_spoon(tmp_path, up):
+    """The example spoon's STL and its description with ``up`` replaced, written into ``tmp_path``."""
+    return variant(tmp_path, up=up)
+
+def test_working_axes_keep_up_exactly(tmp_path):
+    u = load_utensil(*write_spoon(tmp_path, up=[-0.2079, 0, 0.9781]))      # bowl tilted 12° tip-up from the handle
+    z = u.working_axes[:, 2]
+    assert math.degrees(math.acos(z @ [0, 0, 1])) == pytest.approx(12, abs=0.01)   # utensil frame z is up made perpendicular
+    assert abs(u.working_axes[:, 0] @ z) < 1e-12 and np.allclose(np.cross(z, u.working_axes[:, 0]), u.working_axes[:, 1])
+    assert np.linalg.det(u.working_axes) == pytest.approx(1) and not u.working_axes.flags.writeable
+def test_perpendicular_up_gives_identity_axes():
+    assert np.allclose(example_utensil("fork").working_axes, np.eye(3))
+def test_example_spoon_has_a_raised_handle():
+    u = example_utensil("spoon")
+    tilt = math.degrees(math.acos(u.working_axes[:, 2] @ [0, 0, 1]))
+    assert tilt == pytest.approx(12, abs=0.5)
+    # with the bowl level, the seat is above the working end
+    seat_above = -(u.working_axes.T @ u.working_point)[2]
+    assert 0.015 <= seat_above <= 0.035
+    assert u.mesh.is_watertight and len(u.mesh.split()) == 1

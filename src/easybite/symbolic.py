@@ -37,6 +37,7 @@ under the middle of the handle was then seen up to 2 cm too far.) Obstacles are 
 capsules and the head a sphere that move with their joints, the rim a torus
 (major radius the dish's outer radius, tube radius the rim's), the dish
 floor a flat cylinder; rim, floor and dish position come from ``p``. The
+table is the box ``SimModel`` measures to: solid from the floor to its top. The
 result is close to MuJoCo's exact distances but not identical.
 """
 
@@ -52,7 +53,7 @@ import numpy as np
 import trimesh
 
 from easybite.condition import JOINTS
-from easybite.model import SimModel
+from easybite.model import SimModel, in_distances
 from easybite.pose import pose_matrix
 from easybite.scene import DISHES
 from easybite.values import ConfigError, Sourced
@@ -214,9 +215,10 @@ class SymModel:
 
     It also carries the numbers of ``sim`` that rules built on it need:
     ``free``, ``cap_pos`` and ``cap_neg`` per joint (as ``SimModel``), the
-    utensil's ``utensil_kind`` and its ``press_direction`` (utensil frame;
-    ``None`` for a spoon), and ``derived``, where functions built from its
-    expressions are remembered (``bite.py``).
+    utensil's ``utensil_kind`` and its ``press_direction`` (in the working
+    end's axes, so that ``working_point``'s axes times it is the press
+    direction in the world; ``None`` for a spoon), and ``derived``, where
+    functions built from its expressions are remembered (``bite.py``).
     """
 
     def __init__(self, sim: SimModel, defaults: dict) -> None:
@@ -228,7 +230,7 @@ class SymModel:
         self.cap_neg = sim.cap_neg.copy()
         self.utensil_kind = sim.utensil.kind
         press = sim.utensil.press_direction
-        self.press_direction = None if press is None else np.array(press, dtype=float)
+        self.press_direction = None if press is None else sim.utensil.working_axes.T @ press
         self.derived: dict = {}
         m = sim.model
         self._m = m
@@ -279,7 +281,7 @@ class SymModel:
                 raise ValueError(f"joint {names[j]} must be a hinge at position {j} of q")
 
     def _table_top(self, m: mujoco.MjModel) -> float:
-        g = m.geom("table/top").id
+        g = m.geom("table/solid").id
         return float(m.geom_pos[g, 2] + m.geom_size[g, 2])
 
     def _frames(self, q: cs.SX, p: cs.SX) -> dict:
@@ -334,8 +336,9 @@ class SymModel:
         return torque, wrench
 
     def _group_geoms(self, group: str) -> list[int]:
+        """The geoms of a group that take part in distances (as ``SimModel``'s)."""
         m = self._m
-        return [g for g in range(m.ngeom) if m.geom(g).name.split("/", 1)[0] == group]
+        return [g for g in range(m.ngeom) if m.geom(g).name.split("/", 1)[0] == group and in_distances(m, g)]
 
     def _cover(self, sim: SimModel, group: str) -> list[_Spheres]:
         """The spheres covering a moving group, in their bodies' frames."""
@@ -460,7 +463,7 @@ class SymModel:
         return self._site_fn[name](q)
 
     def working_point(self, q: cs.SX, p: cs.SX) -> tuple[cs.SX, cs.SX]:
-        """World position of the working end and the utensil axes in world (columns x, y, z)."""
+        """World position of the working end and the working end's axes in world (columns x, y, z), as ``SimModel``."""
         return self._working_point_fn(q, p)
 
     def mouth(self, q: cs.SX) -> tuple[cs.SX, cs.SX]:

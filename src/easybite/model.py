@@ -8,7 +8,11 @@ left, z up), in metres.
 
 Contacts are disabled: nothing here simulates dynamics. Distances come from
 ``mj_geomDistance``, which treats a mesh geom as its convex hull; the
-utensil's hulls and the palm are convex.
+utensil's hulls and the palm are convex. A geom's group is its name up to
+the first ``/``. A geom that MuJoCo could not collide (``contype`` and
+``conaffinity`` both 0) is drawn only and takes no part in distances; a geom
+in MuJoCo geom group ``scene.COLLISION_ONLY_GROUP`` takes part in distances
+and is not drawn (the table is drawn as a 3 cm top but is solid below it).
 """
 
 from __future__ import annotations
@@ -28,7 +32,8 @@ from easybite.condition import JOINTS, Settings
 from easybite.hand import HandShape, hand_shape
 from easybite.person import BodyDims, Person, body_dims
 from easybite.pose import Pose, pose_matrix
-from easybite.scene import DISHES, PARKED_Z_M, Dish, SceneSetup, add_scene, dish, dish_origin, validate_scene
+from easybite.scene import (COLLISION_ONLY_GROUP, DISHES, PARKED_Z_M, Dish, SceneSetup, add_scene, dish, dish_origin,
+                            validate_scene)
 from easybite.utensil import Utensil
 from easybite.values import ConfigError
 
@@ -66,6 +71,11 @@ def _group(geom_name: str) -> str:
     return geom_name.split("/", 1)[0]
 
 
+def in_distances(model: mujoco.MjModel, i: int) -> bool:
+    """Whether geom ``i`` takes part in distances: every geom but those that are drawn only."""
+    return bool(model.geom_contype[i] or model.geom_conaffinity[i])
+
+
 class SimModel:
     """The compiled model with its settings, and the numbers later steps ask of it.
 
@@ -100,6 +110,8 @@ class SimModel:
         self._geoms: dict[str, list[int]] = {g: [] for g in GROUPS}
         self._dish_geoms: dict[tuple[str, str], list[int]] = {}
         for i in range(model.ngeom):
+            if not in_distances(model, i):
+                continue
             name = model.geom(i).name
             group = _group(name)
             if group in _DISH_GROUPS:
@@ -143,7 +155,12 @@ class SimModel:
         return self.site_pos(name)
 
     def working_point(self, q) -> tuple[np.ndarray, np.ndarray]:
-        """World position of the working end and the utensil axes in world (columns x, y, z)."""
+        """World position of the working end and the working end's axes in world (columns x, y, z).
+
+        The axes are the utensil frame's rotation times ``Utensil.working_axes``:
+        z is the utensil's ``up`` exactly, x the forward direction in the plane
+        of a spoon's bowl.
+        """
         self.set_q(q)
         return self.site_pos("working_point"), self.site_mat("working_point")
 
@@ -268,12 +285,14 @@ class SimModel:
     # --- drawing ------------------------------------------------------------------
 
     def _drawn(self) -> list[int]:
-        """Every geom except those of the parked dish."""
+        """Every geom except those of the parked dish and those used for distances only."""
         parked = {i for (_, kind), ids in self._dish_geoms.items() if kind != self.active_dish for i in ids}
-        return [i for i in range(self.model.ngeom) if i not in parked]
+        return [i for i in range(self.model.ngeom)
+                if i not in parked and self.model.geom_group[i] != COLLISION_ONLY_GROUP]
 
     def visual_geoms(self) -> list[VisualGeom]:
-        """Every geom to draw (the parked dish left out), with what is needed to draw it in the frame ``frame`` gives."""
+        """Every geom to draw (the parked dish and the table's solid part left out), with what is needed to draw it
+        in the frame ``frame`` gives."""
         if self._visual is None:
             self._visual = [self._visual_geom(i) for i in range(self.model.ngeom)]
         return [self._visual[i] for i in self._drawn()]
@@ -305,7 +324,8 @@ class SimModel:
 def _add_utensil(spec: mujoco.MjSpec, utensil: Utensil) -> None:
     """The utensil as a body under the hand, its four hulls as mesh geoms (group ``utensil``).
 
-    ``SimModel.set_pose`` places the body; its frame is the utensil frame.
+    ``SimModel.set_pose`` places the body; its frame is the utensil frame. The
+    ``working_point`` site sits at the working end, turned to the working end's axes.
     """
     body = spec.body("hand").add_body(name="utensil")
     length = float(np.ptp(utensil.mesh.vertices[:, 0]))
@@ -316,7 +336,9 @@ def _add_utensil(spec: mujoco.MjSpec, utensil: Utensil) -> None:
                       userface=hull.faces.flatten().tolist())
         body.add_geom(name=f"utensil/hull{k}", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"utensil_hull{k}",
                       rgba=_STEEL)
-    body.add_site(name="working_point", pos=list(map(float, utensil.working_point)))
+    quat = np.zeros(4)
+    mujoco.mju_mat2Quat(quat, np.ascontiguousarray(utensil.working_axes).flatten())
+    body.add_site(name="working_point", pos=list(map(float, utensil.working_point)), quat=list(map(float, quat)))
 
 
 def build_sim(person: Person, settings: Settings, setup: SceneSetup, utensil: Utensil,

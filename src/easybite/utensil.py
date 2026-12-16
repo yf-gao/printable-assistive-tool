@@ -13,6 +13,12 @@ so they carry no ``source``.
 **Utensil frame:** origin at ``handle_seat``; x along ``handle_direction``;
 z is ``up`` made perpendicular to x; y = z × x. Everything returned is in
 this frame, in metres and kilograms.
+
+**Working end's axes** (``working_axes``): z is ``up`` exactly; x is
+``handle_direction`` minus its part along z (the forward direction in the
+plane of a spoon's bowl); y = z × x. A real spoon's bowl is tilted from its
+handle, so its ``up`` is not perpendicular to the handle; for a utensil
+whose ``up`` is, these axes are the utensil frame's.
 """
 
 from __future__ import annotations
@@ -47,6 +53,7 @@ class Utensil:
     kind: Literal["spoon", "fork"]
     mesh: trimesh.Trimesh                 # utensil frame, metres
     working_point: np.ndarray             # (3,) utensil frame
+    working_axes: np.ndarray              # (3, 3) the working end's axes as columns, utensil frame
     press_direction: np.ndarray | None    # unit, utensil frame; fork only
     mass_kg: float
     com: np.ndarray                       # (3,) utensil frame
@@ -128,8 +135,13 @@ def _distance_to_surface(mesh: trimesh.Trimesh, point: np.ndarray) -> float:
     return float(np.min(np.linalg.norm(closest - point, axis=1)))
 
 
-def _frame(desc: dict) -> np.ndarray:
-    """Rotation whose columns are the utensil axes in the file's coordinates."""
+def _axes(along: np.ndarray, normal: np.ndarray) -> np.ndarray:
+    """Rotation with columns x = ``along``, z = ``normal`` (both unit, at right angles) and y = z × x."""
+    return np.column_stack([along, np.cross(normal, along), normal])
+
+
+def _frames(desc: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Rotations whose columns are the utensil axes and the working end's axes, in the file's coordinates."""
     x = _unit(desc, "handle_direction")
     up = _unit(desc, "up")
     angle = math.degrees(math.acos(min(1.0, abs(float(up @ x)))))
@@ -138,9 +150,8 @@ def _frame(desc: dict) -> np.ndarray:
             f"up {desc['up']} is {angle:.1f}° from handle_direction {desc['handle_direction']}; "
             f"it must be more than {_UP_MIN_ANGLE_DEG:g}° from the handle's line")
     z = up - (up @ x) * x
-    z /= np.linalg.norm(z)
-    y = np.cross(z, x)
-    return np.column_stack([x, y, z])
+    forward = x - (x @ up) * up
+    return _axes(x, z / np.linalg.norm(z)), _axes(forward / np.linalg.norm(forward), up)
 
 
 def _mass(desc: dict, mesh: trimesh.Trimesh) -> float:
@@ -215,7 +226,7 @@ def load_utensil(stl_path: Path, description_path: Path | None = None) -> Utensi
     if seat_mm > _SEAT_MAX_DISTANCE_MM:
         raise ConfigError(f"handle_seat is {seat_mm:.1f} mm from the mesh; it must lie within "
                           f"{_SEAT_MAX_DISTANCE_MM:g} mm of the utensil's surface")
-    R = _frame(desc)
+    R, W = _frames(desc)
     working_end = _vector(desc, "working_end") * scale
     press = _unit(desc, "press_direction") @ R if kind == "fork" else None
 
@@ -231,6 +242,7 @@ def load_utensil(stl_path: Path, description_path: Path | None = None) -> Utensi
         kind=kind,
         mesh=mesh,
         working_point=_readonly((working_end - seat) @ R),
+        working_axes=_readonly(R.T @ W),
         press_direction=None if press is None else _readonly(press),
         mass_kg=mass_kg,
         com=_readonly(com),

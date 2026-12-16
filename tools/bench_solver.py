@@ -19,6 +19,7 @@ from pathlib import Path
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
 import casadi as cs  # noqa: E402
+import numpy as np  # noqa: E402
 
 import easybite.solver as solver  # noqa: E402
 from easybite.condition import apply_conditions, load_condition  # noqa: E402
@@ -39,6 +40,15 @@ BITES = (("healthy spoon, plate", "spoon", (), "plate"),
 TARGET_S = 5.0
 
 log: list[dict] = []
+# The stage A starts of the timed solve: (variant, largest rule value re-measured with exact distances).
+starts: list[tuple[str, float]] = []
+
+# Before Task 11a (the straight spoon, the 3 cm table top): per bite, the stage A starts that were feasible
+# (pitch, roll_left, roll_right), the hand-table distance at the end of the stroke of the found movement (mm),
+# and the time per bite once built (s). The counts and the distance were measured at commit d92147e with
+# the same counting as below; the times are those of this document at that commit.
+BEFORE = {"healthy spoon, plate": ((2, 3, 0), "found (roll)", "2.3", 40.5),
+          "healthy spoon, bowl": ((0, 0, 0), "not_found", "-", 30.3)}
 
 
 class TimedA(StageA):
@@ -70,7 +80,17 @@ class TimedB(StageB):
         return out
 
 
+_key_attempt = solver._key_attempt
+
+
+def recorded_key_attempt(sim, tl, problem, start, params, defaults):
+    attempt = _key_attempt(sim, tl, problem, start, params, defaults)
+    starts.append((tl.style or "fork", attempt.worst))
+    return attempt
+
+
 solver.StageA, solver.StageB = TimedA, TimedB
+solver._key_attempt = recorded_key_attempt
 
 
 def model(kind: str, conditions: tuple, dish: str, defaults: dict):
@@ -86,19 +106,45 @@ def model(kind: str, conditions: tuple, dish: str, defaults: dict):
 
 
 def solve(sim, kind: str, defaults: dict):
-    del log[:]
+    del log[:], starts[:]
     t0 = time.perf_counter()
     result = solver.solve_bite(sim, kind, defaults)
     return result, time.perf_counter() - t0, list(log)
 
 
+def before_after(name: str, sim, result, second_s: float, feasible_below: float) -> list[str]:
+    """Two rows of the before-and-after table for a spoon bite: the typed ``BEFORE`` and this run."""
+    counts, outcome, gap, before_s = BEFORE[name]
+    rows = [f"| {name} | before | {' | '.join(f'{n}/4' for n in counts)} | {outcome} | {gap} | {before_s:.1f} |"]
+    after = [sum(worst <= feasible_below for style, worst in starts if style == v) for v in ("pitch", "roll_left", "roll_right")]
+    gap = "-"
+    if result.outcome == "found":
+        q = result.curve.at(np.array([result.timeline.segments[1].t1]))[0]
+        gap = f"{sim.distances(q, [('hand', 'table')])[0] * 1000:.1f}"
+    style = f" ({result.scoop_style})" if result.scoop_style else ""
+    rows.append(f"| {name} | after | {' | '.join(f'{n}/4' for n in after)} | {result.outcome}{style} | {gap} | "
+                f"{second_s:.1f} |")
+    return rows
+
+
 def main() -> None:
     defaults = load_defaults()
-    rows, details = [], []
+    feasible_below = defaults["solver"]["feasible_below"].value
+    rows, details, changes, fork = [], [], [], "The healthy fork bite was not found."
     for name, kind, conditions, dish in BITES:
         sim = model(kind, conditions, dish, defaults)
         _, first_s, first = solve(sim, kind, defaults)
         result, second_s, second = solve(sim, kind, defaults)
+        if name in BEFORE:
+            changes += before_after(name, sim, result, second_s, feasible_below)
+        if kind == "fork" and result.outcome == "found":
+            lowest = min(sim.working_point(q)[0][2] for q in result.Q)
+            top = sim.setup.table_height_cm / 100.0
+            where = "above" if lowest > top else "below"
+            fork = (f"The healthy fork bite's working end is lowest at z = {lowest:.3f} m over\n"
+                    f"the whole bite, {where} the {top:.2f} m table top. With the 3 cm table top\n"
+                    "it carried the food under the table (z = 0.66 m at mid-carry, the\n"
+                    "forearm under the table's near edge).")
         build_s = sum(e["s"] for e in first if e["what"].startswith("build"))
         a = [e for e in second if e["what"] == "solve A"]
         b = [e for e in second if e["what"] == "solve B"]
@@ -116,7 +162,8 @@ def main() -> None:
     text = BENCHMARK.format(
         machine=f"{platform.processor() or platform.machine()}, Python {platform.python_version()}, "
                 f"CasADi {cs.__version__}, one thread",
-        rows="\n".join(rows), details="\n".join(details), slowest=max(solved), fastest=min(solved),
+        rows="\n".join(rows), details="\n".join(details), changes="\n".join(changes), fork=fork,
+        slowest=max(solved), fastest=min(solved),
         target=TARGET_S, factor=max(solved) / TARGET_S)
     OUT.write_text(text, encoding="utf-8")
     print(f"wrote {OUT}")
@@ -143,16 +190,39 @@ spoon, one for a fork); stage B for the pitch variant and the better roll
 side, and again after each refinement. The bite time also includes the
 fine-grid checks and the final measures.
 
-**The bowl is not found by the four starts.** No start reaches a feasible
-key-instant solution for any variant, at 300, 600 or 3000 iterations. A
-verified bowl bite does exist: from a seeded random start (1 of 18 tried
-with pitch), stage A became feasible in 145 iterations, at heading 101°,
-with postures close to the `elbow_out` start. From there stage B and the
-fine check found it in 14 s. The cause is outside the solver. The example
-spoon is perfectly straight and the utensil frame forces `up` perpendicular
-to the handle, so a level spoon can hardly clear a bowl's rim (rim 6 cm,
-food 4.5 cm). Task 11a gives the working end its own axes and ships a
-realistic spoon.
+**The bowl is still not found by the four starts.** With the straight
+spoon no start reached a feasible key-instant solution for any variant, at
+300, 600 or 3000 iterations; from 18 seeded random starts per variant
+(1500 iterations) pitch became feasible once and roll_left never, and
+from that pitch attempt stages B and C found a verified bite in 14 s.
+Task 11a's spoon, its bowl tilted 12° from the handle, did not change the
+verdict. With the four starts no variant is feasible at 300 iterations.
+At 3000 iterations two roll_left starts converge, but only with the
+stroke's centre 4.9 cm from the bowl's centre where 3.5 cm is allowed
+(`in_dish` 0.96); pitch and roll_right stay at 0 of 4. From 18 seeded
+random starts per variant, roll_left became feasible twice and pitch
+never; from both feasible roll_left attempts stages B and C failed after
+3 refinements, the utensil still passing into the rim while loading the
+food. These figures come from separate runs, not from this tool.
+
+## Before and after the realistic spoon
+
+Task 11a gave the working end its own axes, replaced the straight example
+spoon with one whose bowl is tilted 12° tip-up from its handle, made the
+table solid from the floor to its top, and checks the utensil against the
+table in every segment. "pitch", "roll_left" and "roll_right" count the
+stage A starts (of 4) whose rule values, re-measured with MuJoCo's exact
+distances, are all at most `feasible_below`. "Hand–table" is MuJoCo's
+distance from the hand to the table at the end of the stroke of the found
+movement (the collision margin is 2 mm). The "before" rows were measured
+at commit d92147e with the same counting; their times are this document's
+at that commit.
+
+| bite | | pitch | roll_left | roll_right | outcome | hand–table at stroke end (mm) | bite once built (s) |
+|---|---|---|---|---|---|---|---|
+{changes}
+
+{fork}
 
 ## Per solve, problems built
 
@@ -163,23 +233,13 @@ IPOPT stops once its acceptable-level tests (`acceptable_tol` 0.3,
 constraint violation and complementarity 10⁻², objective change 10⁻³)
 hold for 5 iterations in a row, instead of at `ipopt_tol`. Every result is
 still checked on the fine grid, so this costs nothing in correctness. It
-costs in optimality. On the healthy pitch bite, stage B stopped after 156
-iterations at a total cost of 0.5375. Run to full convergence (Solve_Succeeded,
-480–600 iterations) it reached 0.5222, so the stopped answer is about 3%
+costs in optimality. On the healthy pitch bite (measured with the straight
+spoon, before Task 11a), stage B stopped after 156 iterations at a total
+cost of 0.5375. Run to full convergence (Solve_Succeeded, 480–600
+iterations) it reached 0.5222, so the stopped answer is about 3%
 dearer than the local optimum. Without the stop, IPOPT spent hundreds of
 iterations chasing dual infeasibility while the objective moved 0.2%.
 `converged` stays true for an acceptable-level stop.
-
-## Known oddities
-
-- **The fork carries the food under the table.** In the healthy fork bite,
-  at mid-carry, the fork tip is at z = 0.66 m, below the 0.74 m table top,
-  and the forearm hangs under the table's near edge. The rules allow it:
-  the table is only a 3 cm slab, and a fork may tilt 60° in the carry, so
-  the comfort terms prefer a hanging arm. The fork's refinements were all
-  the hand passing through the slab's edge between grid instants on the
-  way back up. The verified movement is legal but not realistic. Task 11a
-  makes the table solid below its top.
 
 ## Tried and rejected
 
@@ -211,8 +271,9 @@ iterations chasing dual infeasibility while the objective moved 0.2%.
 - **Other IPOPT options in stage A** (`mu_strategy adaptive`, `mu_init`,
   `nlp_scaling_method none`, `limited_memory_max_history`): no help.
 - Collisions are not the bottleneck: all 12 collision functions together
-  cost about 250 µs per posture, their Jacobians about 400 µs. The time goes
-  into the number of IPOPT iterations.
+  (13 since Task 11a added utensil–table) cost about 250 µs per posture,
+  their Jacobians about 400 µs. The time goes into the number of IPOPT
+  iterations.
 """
 
 if __name__ == "__main__":

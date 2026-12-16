@@ -46,7 +46,7 @@ KINDS: tuple[str, ...] = ("spoon", "fork")
 
 # Pairs kept apart in every segment; utensil–head is added in every segment except mouth.
 PAIRS: tuple[tuple[str, str], ...] = (
-    ("utensil", "trunk"), ("utensil", "rim"), ("utensil", "dish_floor"),
+    ("utensil", "trunk"), ("utensil", "rim"), ("utensil", "dish_floor"), ("utensil", "table"),
     ("hand", "table"), ("hand", "trunk"), ("hand", "head"), ("hand", "rim"),
     ("forearm", "table"), ("forearm", "trunk"), ("forearm", "rim"),
     ("upper_arm", "table"),
@@ -283,7 +283,7 @@ def _rules(sym: SymModel, tl: Timeline, inst: _Instant, s, q, choice, p, default
         position = _press_path(s, fields["dish_centre"], defaults)
         out.append(("press_position", "task", "working_end",
                     _distance(tip, position, _bite(defaults, "press_position_tolerance_mm") / 1000.0)))
-        press = cs.mtimes(axes, cs.DM(sym.press_direction))
+        press = cs.mtimes(axes, cs.DM(sym.press_direction))      # press_direction is in the working end's axes
         out.append(("press_direction", "task", "utensil",
                     _angle(press, -_UP, math.radians(_bite(defaults, "fork_press_tolerance_deg")))))
 

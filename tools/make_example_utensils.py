@@ -2,8 +2,10 @@
 
 Writes ``spoon.stl``, ``spoon.toml``, ``fork.stl`` and ``fork.toml`` into
 ``src/easybite/data/utensils/``. Each mesh is one closed solid in millimetres,
-its handle along +x starting at x = 0 (the handle's free end) and its up side
-(the side that carries food) along +z.
+its handle along +x starting at x = 0 (the handle's free end). The fork's up
+side (the side that carries food) is +z. The spoon's bowl and neck are
+tilted tip-up from the handle by ``BOWL_TILT_DEG``, so its up side is +z
+turned back toward the handle by that angle, as a real spoon's is.
 
 Run with ``uv run python tools/make_example_utensils.py``.
 """
@@ -30,6 +32,8 @@ BOWL_LENGTH = 55.0
 BOWL_WIDTH = 38.0
 BOWL_DEPTH = 9.0
 BOWL_WALL = 1.5
+# Estimate: a typical table spoon's handle end sits about 25-30 mm above the table when the bowl rests level.
+BOWL_TILT_DEG = 12.0
 
 # Fork head (mm): a flat base and four tines bent down toward their tips.
 HEAD_LENGTH = OVERALL_LENGTH - HANDLE_LENGTH  # 60
@@ -79,11 +83,26 @@ def make_spoon() -> tuple[trimesh.Trimesh, tuple[float, float, float]]:
     shell = trimesh.boolean.intersection([outer, lower_half], engine="manifold")
     # A neck joining the handle to the bowl; its far end is cut away with the hollow.
     neck = _box(HANDLE_LENGTH - 5.0, centre_x - BOWL_LENGTH / 4, -3.0, 3.0, 0.0, HANDLE_THICKNESS)
-    solid = trimesh.boolean.union([_handle(), neck, shell], engine="manifold")
     hollow = _ellipsoid((centre_x, 0.0, rim_z), inner_axes)
-    spoon = trimesh.boolean.difference([solid, hollow], engine="manifold")
-    working_end = (centre_x, 0.0, rim_z - inner_axes[2] / 2)
-    return _single_closed(spoon, "spoon"), working_end
+    head = trimesh.boolean.difference([trimesh.boolean.union([neck, shell], engine="manifold"), hollow],
+                                      engine="manifold")
+    # The bowl and neck turn about the y axis at the neck, where the handle ends, tip up.
+    tilt = spoon_tilt()
+    head.apply_transform(tilt)
+    spoon = trimesh.boolean.union([_handle(), head], engine="manifold")
+    working_end = trimesh.transformations.transform_points([(centre_x, 0.0, rim_z - inner_axes[2] / 2)], tilt)[0]
+    return _single_closed(spoon, "spoon"), tuple(float(v) for v in working_end)
+
+
+def spoon_tilt() -> np.ndarray:
+    """The 4x4 transform that tilts the spoon's bowl and neck tip-up by ``BOWL_TILT_DEG`` about the neck."""
+    pivot = (HANDLE_LENGTH, 0.0, HANDLE_THICKNESS / 2)
+    return trimesh.transformations.rotation_matrix(-math.radians(BOWL_TILT_DEG), (0, 1, 0), pivot)
+
+
+def spoon_up() -> tuple[float, float, float]:
+    """The spoon's up side: the bowl's open side, +z tilted with the bowl."""
+    return tuple(float(v) for v in spoon_tilt()[:3, :3] @ (0.0, 0.0, 1.0))
 
 
 def make_fork() -> tuple[trimesh.Trimesh, tuple[float, float, float]]:
@@ -126,7 +145,7 @@ def description(kind: str, working_end, mass_g: float) -> str:
         "   # on the handle's axis, 40 mm from its free end",
         "handle_direction = [1, 0, 0]",
         f"working_end = {_vector(working_end)}",
-        "up = [0, 0, 1]",
+        f"up = {_vector(spoon_up() if kind == 'spoon' else (0, 0, 1))}",
     ]
     if kind == "fork":
         lines.append(f"press_direction = {_vector(FORK_PRESS_DIRECTION)}")

@@ -33,7 +33,9 @@ DISHES = ("plate", "bowl")
 _DISH_FIELDS = ("radius_cm", "inner_radius_cm", "rim_height_cm", "floor_thickness_cm", "food_surface_cm")
 # Slack for a rim that lies exactly on a table edge, in metres.
 _EDGE_TOLERANCE_M = 1e-9
-TABLE_THICKNESS_M = 0.03
+TABLE_THICKNESS_M = 0.03          # the drawn table top
+# MuJoCo geom group of geoms that take part in distances but are not drawn (MuJoCo hides group 3 by default).
+COLLISION_ONLY_GROUP = 3
 # The rim is a closed ring of this many capsules joining points on the dish's outer circle.
 RIM_SEGMENTS = 24
 PARKED_Z_M = -10.0
@@ -224,9 +226,13 @@ def dish_origin(setup: SceneSetup, dims: BodyDims, from_edge_m: float, sideways_
 def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: dict) -> None:
     """Add the chair seat, the table top and both dishes to ``spec``'s world body.
 
-    The table top is a box whose top face is at table height, 3 cm thick,
-    ``table_width_cm`` wide centred on y = 0 and ``table_depth_cm`` deep (geom
-    group ``table``). A dish is a closed ring of ``RIM_SEGMENTS`` capsules of
+    The table is drawn as a top: a box whose top face is at table height, 3 cm
+    thick, ``table_width_cm`` wide centred on y = 0 and ``table_depth_cm`` deep
+    (``table/top``, drawn only: it takes no part in distances). For distances
+    the table is solid below its top: a box of the same footprint from the
+    floor to the top face (``table/solid``, geom group ``table``, in MuJoCo
+    geom group ``COLLISION_ONLY_GROUP`` and not drawn), so nothing can pass
+    under the top. A dish is a closed ring of ``RIM_SEGMENTS`` capsules of
     radius ``rim_tube_radius_mm`` joining as many evenly spaced points on the
     circle of the dish's outer radius, the tube's top at rim height (group
     ``rim``; no gap a handle could pass through), and a flat cylinder of
@@ -251,7 +257,10 @@ def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: 
 
     edge_x, _, table_z = dish_origin(setup, dims, 0.0, 0.0)
     world.add_geom(name="table/top", type=box, size=[depth / 2, width / 2, TABLE_THICKNESS_M / 2],
-                   pos=[edge_x + depth / 2, 0, table_z - TABLE_THICKNESS_M / 2], rgba=_WOOD)
+                   pos=[edge_x + depth / 2, 0, table_z - TABLE_THICKNESS_M / 2], rgba=_WOOD,
+                   contype=0, conaffinity=0)
+    world.add_geom(name="table/solid", type=box, size=[depth / 2, width / 2, table_z / 2],
+                   pos=[edge_x + depth / 2, 0, table_z / 2], rgba=_WOOD, group=COLLISION_ONLY_GROUP)
 
     for kind in DISHES:
         d = dish(kind, defaults)

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from conftest import TEST_POSE, Q, build
+from conftest import TEST_POSE, Q, build, ik
 from easybite.condition import JOINTS
 from easybite.person import Person, body_dims
 from easybite.pose import Pose
@@ -74,7 +74,8 @@ TUBE = 0.003
 
 def utensil_hulls_in_world(q):
     """The utensil's four hulls placed in world from the working point's frame alone."""
-    p, R = sim.working_point(q)
+    p, axes = sim.working_point(q)
+    R = axes @ sim.utensil.working_axes.T                  # the working end's axes back to the utensil frame
     origin = p - R @ sim.utensil.working_point
     return [h.vertices @ R.T + origin for h in sim.utensil.hulls], [h for h in sim.utensil.hulls]
 
@@ -160,3 +161,29 @@ def test_parked_dish_is_not_drawn():
     assert not any(n.startswith("rim/plate/") for n in names)
     frame = sim.frame(sim.neutral_q())
     assert set(frame) == names and min(p[2] for p, _ in frame.values()) > -1.0
+
+
+# --- Task 11a: the working end's axes and the solid table ---------------------------------------
+
+from easybite.symbolic import params_of, sym_of  # noqa: E402
+
+
+def test_working_point_axes_are_the_bowl_axes():
+    q = Q(shoulder_plane=80, shoulder_lift=45, elbow_bend=90)
+    _, axes = sim.working_point(q)
+    R_utensil = sim.data.xmat[sim.model.body("utensil").id].reshape(3, 3)   # the utensil body's frame is the utensil frame
+    assert np.allclose(axes, R_utensil @ sim.utensil.working_axes, atol=1e-9)
+    assert not np.allclose(axes, R_utensil, atol=1e-3)                        # the example spoon's bowl is tilted
+
+
+def test_nothing_goes_under_the_table():
+    # The working end 10 cm below the top face, inside the footprint, 15 cm from the near edge.
+    q = ik(sim, np.array([EDGE_X + 0.15, -0.05, TABLE_Z - 0.10]))
+    clearance = sym_of(sim, _D).clearance(q, params_of(sim, _D).vector(), ("utensil", "table"))
+    assert sim.distances(q, [("utensil", "table")])[0] < 0 and float(clearance) < 0
+
+
+def test_the_drawn_table_is_still_a_thin_top():
+    drawn = [g for g in sim.visual_geoms() if g.name.startswith("table")]
+    assert [g.name for g in drawn] == ["table/top"]                         # the solid part is not drawn
+    assert drawn[0].kind == "box" and drawn[0].size[2] == pytest.approx(0.015)   # half of 3 cm

@@ -1,12 +1,17 @@
+import math
+
 import casadi as cs
+import mujoco
 import numpy as np
 import pytest
 
-from conftest import TEST_POSE, Q, build, ik, random_q
+from conftest import TEST_POSE, Q, build, ik, random_q, variant
+from easybite.bite import ScoopChoice, rule_values, timeline
 from easybite.condition import JOINTS
 from easybite.person import Person
 from easybite.pose import Pose
 from easybite.symbolic import Params, params_of, sym_of
+from easybite.utensil import load_utensil
 from easybite.values import load_defaults
 
 D = load_defaults()
@@ -158,3 +163,64 @@ def test_ik_reaches_a_position_and_axes_mujoco_agrees_with():
 def test_clearance_refuses_an_unknown_pair():
     with pytest.raises(ValueError, match="table"):
         sym.clearance(sym_q, sym_p, ("table", "head"))
+
+
+
+# --- Task 11a: the working end's axes and the solid table ---------------------------------------
+
+def test_symbolic_working_axes_match_mujoco():
+    p = params_of(sim, D).vector()
+    for q in random_q(sim, 20):
+        assert np.allclose(np.array(sym.working_point(q, p)[1]), sim.working_point(q)[1], atol=1e-8)
+
+
+def test_fork_press_direction_in_the_world_does_not_depend_on_up(tmp_path):
+    # The example fork, and the same fork described with up tilted 15° toward the handle: same world press direction.
+    tilt = math.radians(15)
+    tilted = load_utensil(*variant(tmp_path, base="fork", up=[-math.sin(tilt), 0.0, math.cos(tilt)]))
+    a, b = build(utensil="fork"), build(utensil=tilted)
+    q = Q(shoulder_plane=80, shoulder_lift=45, elbow_bend=90, forearm_rotation=45)
+    assert not np.allclose(a.working_point(q)[1], b.working_point(q)[1], atol=1e-3)   # the working axes differ
+    world, rule = [], []
+    for s in (a, b):
+        y = sym_of(s, D)
+        world.append(np.array(y.working_point(q, params_of(s, D).vector())[1]) @ y.press_direction)
+        rule.append(next(v.value for v in rule_values(s, timeline("fork", None, D), ScoopChoice(), 0.9, q, D)
+                         if v.name == "press_direction"))
+    assert world[0] == pytest.approx(world[1], abs=1e-9) and rule[0] == pytest.approx(rule[1], abs=1e-9)
+
+
+TABLE_PAIRS = [("utensil", "table"), ("hand", "table"), ("forearm", "table")]
+
+
+def closest_table_point_z(q, group):
+    """World z of the point of the table's solid part closest to ``group`` (MuJoCo's own closest pair)."""
+    m = sim.model; table = m.geom("table/solid").id; sim.set_q(q); best = (np.inf, 0.0)
+    for g in (i for i in range(m.ngeom) if m.geom(i).name.startswith(group + "/")):
+        fromto = np.zeros(6); d = mujoco.mj_geomDistance(m, sim.data, g, table, 1.0, fromto)
+        best = min(best, (d, fromto[5]))
+    return best[1]
+
+
+def test_symbolic_table_clearance_matches_mujoco_near_contact():
+    # As test_clearance_is_close_to_mujoco_where_it_matters, for the table pairs, with postures that put the
+    # working end in front of the table's near face below its top (shaken a little): the forearm, hand and
+    # utensil come near the solid part, where the old 3 cm top had nothing.
+    rng = np.random.default_rng(2)
+    top = sim.setup.table_height_cm / 100.0
+    edge_x = sim.dish_centre()[0] - 0.20
+    p = params_of(sim, D).vector()
+    f = {pair: cs.Function("c", [sym_q, sym_p], [sym.clearance(sym_q, sym_p, pair)]) for pair in TABLE_PAIRS}
+    checked = below = 0
+    for x in (edge_x - 0.04, edge_x - 0.015):
+        for y in (-0.25, -0.12):
+            for z in (top - 0.20, top - 0.15, top - 0.10, top - 0.06):
+                q0 = ik(sim, np.array([x, y, z]))
+                for _ in range(12):
+                    q = np.clip(q0 + rng.normal(0.0, math.radians(4), len(JOINTS)), sim.lo, sim.hi)
+                    for pair, d in zip(TABLE_PAIRS, sim.distances(q, TABLE_PAIRS)):
+                        if DEEP_OVERLAP_M <= d < 0.05:
+                            c = float(f[pair](q, p)); checked += 1
+                            below += closest_table_point_z(q, pair[0]) < top - 0.031    # under the old 3 cm top
+                            assert d - 0.010 <= c <= d + 0.005, (pair, d, c)
+    assert checked > 50 and below > 20

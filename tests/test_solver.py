@@ -54,11 +54,17 @@ def test_healthy_fork_bite_is_found():
     _, r = solve(utensil="fork"); assert r.outcome == "found" and r.scoop_style is None
 @slow
 def test_bowl_is_solved_or_reported():
-    # The straight example spoon makes the bowl marginal; Task 11a restores the strict assertion.
+    # Task 11a's raised-handle spoon did not make the four starts find the bowl bite (see task-11a-report.md);
+    # the strict test_bowl_is_found waits for a ruling.
     r = solve(dish=("bowl", 0.20, 0.05))[1]
     assert r.outcome in {"found", "not_found"}
     if r.outcome == "not_found":
         assert r.blocker is not None and r.message.count(".") == 1 and r.message.endswith(".")
+@slow
+def test_the_fork_stays_above_the_table():
+    sim, r = solve(utensil="fork")
+    top = sim.setup.table_height_cm / 100.0
+    assert min(sim.working_point(q)[0][2] for q in r.Q) > top
 @slow
 def test_same_input_same_output():
     (_, a), (_, b) = solve(fresh=True), solve(fresh=True); assert np.array_equal(a.Q, b.Q) and a.cost == b.cost and a.scoop_style == b.scoop_style

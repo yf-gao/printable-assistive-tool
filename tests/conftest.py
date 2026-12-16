@@ -23,6 +23,8 @@ def build(conditions=(), utensil="spoon", pose=TEST_POSE, dish=("plate", 0.20, 0
           person=Person(), **overrides):
     """A ``SimModel`` with the example utensil at ``pose`` and one dish ``(kind, from_edge_m, sideways_m)``.
 
+    ``utensil`` names an example utensil, or is a loaded ``Utensil``.
+
     Overrides are dotted keys, passed as ``**{"joint.elbow_bend.range_max": 90}``.
     Keys starting ``joint.`` or equal to ``hand_posture`` go to ``apply_conditions``;
     the rest go to ``values.with_overrides``. Chair, table and edge come from
@@ -41,7 +43,8 @@ def build(conditions=(), utensil="spoon", pose=TEST_POSE, dish=("plate", 0.20, 0
                        seat_height_cm=scene["seat_height_cm"].value,
                        table_height_cm=scene["table_height_cm"].value,
                        edge_distance_cm=scene["edge_distance_cm"].value)
-    sim = build_sim(person, settings, setup, example_utensil(utensil), defaults)
+    held = example_utensil(utensil) if isinstance(utensil, str) else utensil
+    sim = build_sim(person, settings, setup, held, defaults)
     sim.set_pose(pose)
     return sim
 
@@ -86,7 +89,7 @@ _IK_AXES_TOLERANCE_DEG = 0.5
 
 
 def ik(sim, position, axes=None) -> np.ndarray:
-    """A posture that puts the working end at ``position`` (world, m), and the utensil axes at ``axes`` if given.
+    """A posture that puts the working end at ``position`` (world, m), and the working end's axes at ``axes`` if given.
 
     Solved with IPOPT on ``sim``'s symbolic model, within the joint ranges,
     for the pose and dish currently set on ``sim``. Raises ``RuntimeError``
@@ -117,7 +120,7 @@ def ik(sim, position, axes=None) -> np.ndarray:
         cos_angle = (np.trace(R_reached.T @ np.asarray(axes, dtype=float)) - 1.0) / 2.0
         angle = np.degrees(np.arccos(np.clip(cos_angle, -1.0, 1.0)))
         if angle > _IK_AXES_TOLERANCE_DEG:
-            raise RuntimeError(f"ik: the utensil axes stay {angle:.2f}° from the ones asked for")
+            raise RuntimeError(f"ik: the working end's axes stay {angle:.2f}° from the ones asked for")
     return q_found
 
 
@@ -167,8 +170,8 @@ def _toml_value(v) -> str:
     return repr(float(v)) if isinstance(v, float) else repr(v)
 
 
-def variant(tmp_path: Path, **changes) -> tuple[Path, Path]:
-    """The example spoon's STL and description copied into ``tmp_path`` with changes.
+def variant(tmp_path: Path, base: str = "spoon", **changes) -> tuple[Path, Path]:
+    """The example spoon's (or ``base``'s) STL and description copied into ``tmp_path`` with changes.
 
     A change named after a description field sets it (``None`` removes it).
     ``scale_mesh=f`` scales the mesh vertices, ``scale_points=f`` scales
@@ -176,9 +179,9 @@ def variant(tmp_path: Path, **changes) -> tuple[Path, Path]:
     so the mesh is no longer closed. Returns ``(stl_path, description_path)``.
     """
     folder = resources.files("easybite").joinpath("data/utensils")
-    mesh = trimesh.load_mesh(trimesh.util.wrap_as_stream(folder.joinpath("spoon.stl").read_bytes()),
+    mesh = trimesh.load_mesh(trimesh.util.wrap_as_stream(folder.joinpath(f"{base}.stl").read_bytes()),
                              file_type="stl")
-    desc = tomllib.loads(folder.joinpath("spoon.toml").read_text(encoding="utf-8"))
+    desc = tomllib.loads(folder.joinpath(f"{base}.toml").read_text(encoding="utf-8"))
 
     scale_mesh = changes.pop("scale_mesh", None)
     scale_points = changes.pop("scale_points", None)
@@ -198,8 +201,8 @@ def variant(tmp_path: Path, **changes) -> tuple[Path, Path]:
         else:
             desc[key] = value
 
-    stl_path = tmp_path / "spoon.stl"
-    description_path = tmp_path / "spoon.toml"
+    stl_path = tmp_path / f"{base}.stl"
+    description_path = tmp_path / f"{base}.toml"
     mesh.export(stl_path, file_type="stl")
     description_path.write_text(
         "".join(f"{k} = {_toml_value(v)}\n" for k, v in desc.items()), encoding="utf-8")

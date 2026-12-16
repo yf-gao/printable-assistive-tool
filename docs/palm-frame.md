@@ -29,7 +29,11 @@ on the palm skin at the centre of the palm.
 
 At zero for all three angles the handle lies flat across the palm and points
 toward the thumb, and the utensil's up side (the side that carries food, the
-open side of a spoon's bowl) faces the back of the hand.
+open side of a spoon's bowl) faces the back of the hand. The angles place
+the handle: "up side" here means the up side made perpendicular to the
+handle. A real spoon's bowl is tilted from its handle (the example spoon's
+by 12°), so the bowl's own up side leans from it toward the handle's free
+end by that much.
 
 - **Swing toward fingers** (`swing_toward_fingers_deg`): turns the handle
   within the plane of the palm, from pointing toward the thumb to pointing

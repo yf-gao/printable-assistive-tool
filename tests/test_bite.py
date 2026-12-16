@@ -234,3 +234,9 @@ def test_press_and_edge_numbers_come_from_the_defaults():
     q = ik(fork_sim, press_target(fork_sim, tf, 0.9, D) + [0.004, 0, 0])   # 4 mm off the press path
     def press(d): return next(v.value for v in rule_values(fork_sim, tf, ScoopChoice(), 0.9, q, d) if v.name == "press_position")
     assert press(D) <= 0 and press(with_overrides(D, {"bite.press_position_tolerance_mm": 3})) > 0
+
+
+
+def test_utensil_table_is_checked_in_every_segment():
+    for kind, style in (("spoon", "pitch"), ("spoon", "roll_left"), ("spoon", "roll_right"), ("fork", None)):
+        assert all(("utensil", "table") in seg.pairs for seg in timeline(kind, style, D).segments)
