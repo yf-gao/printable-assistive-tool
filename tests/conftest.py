@@ -160,6 +160,42 @@ def solve(styles=("pitch", "roll"), fresh=False, **build_args):
     return sim, _solve_results[result_key]
 
 
+_FOUND_COST_TOTAL = 2.5
+
+
+def found(Q, sim=None, dt=0.1):
+    """A hand-built ``found`` ``BiteResult`` whose rows are the postures ``Q`` (radians), ``dt`` seconds apart.
+
+    Torques are ``sim.holding_torque`` at each row (no food, no external
+    force); the cost's total is a fixed positive number. ``sim`` defaults to
+    ``build()``.
+    """
+    from easybite.cost import CostParts
+    from easybite.solver import BiteResult
+
+    global _default_sim
+    if sim is None:
+        if _default_sim is None:
+            _default_sim = build()
+        sim = _default_sim
+    Q = np.array(Q, dtype=float)
+    torques = np.stack([sim.holding_torque(q) for q in Q])
+    cost = CostParts(posture=1.0, effort=1.0, smoothness=0.5, spoon_jerk=0.0, total=_FOUND_COST_TOTAL)
+    return BiteResult("found", "spoon", "pitch", None, None, None, np.arange(len(Q)) * dt, Q, torques, None, cost,
+                      True, None, (), 1, 0, "A hand-built movement.")
+
+
+def _not_found_result():
+    from easybite.solver import BiteResult, Blocker
+
+    return BiteResult("not_found", "spoon", None, None, None, None, None, None, None, None, None, False,
+                      Blocker("range", "load", "elbow_bend", "a hand-built blocker"), (), 1, 0,
+                      "No movement found: a hand-built result.")
+
+
+not_found_result = _not_found_result()
+
+
 def _toml_value(v) -> str:
     if isinstance(v, str):
         return f'"{v}"'

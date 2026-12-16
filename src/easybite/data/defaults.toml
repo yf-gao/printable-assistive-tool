@@ -274,3 +274,18 @@ slot_buffer_mm             = { value = 5, source = "definition" }
 stage_a_regularisation     = { value = 1e-3, source = "definition" }
 near_bound_deg             = { value = 0.5, source = "definition" }
 release_deg                = { value = 1, source = "definition" }
+
+# How the model's joint angles are read as RULA's inputs (see measures.py).
+# A wrist bend, wrist side bend, neck bend or trunk lean within neutral_deg
+# of 0 counts as 0 (RULA's neutral). The upper arm counts as abducted when
+# it points more than shoulder_abducted_deg out to the side of the
+# shoulder's sagittal plane; the trunk counts as twisted or side bent beyond
+# trunk_twisted_deg or trunk_side_bent_deg. A forearm turned
+# wrist_twist_end_deg or more either way from mid-range is "at or near the
+# end of the twisting range".
+[rula]
+neutral_deg           = { value = 5, source = "estimate" }
+shoulder_abducted_deg = { value = 20, source = "estimate" }
+trunk_twisted_deg     = { value = 10, source = "estimate" }
+trunk_side_bent_deg   = { value = 10, source = "estimate" }
+wrist_twist_end_deg   = { value = 45, source = "estimate" }
