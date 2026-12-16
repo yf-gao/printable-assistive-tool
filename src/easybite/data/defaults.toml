@@ -267,7 +267,9 @@ hand_overlap_mm          = { value = 2, source = "estimate" }
 # the barrier parameter stage B starts its warm start with.
 # stage_a_regularisation weights stage A's posture and step terms against its
 # slacks. A blocker is named a joint's range by moving each joint that is
-# within near_bound_deg of a bound (or locked) release_deg past it.
+# within near_bound_deg of a bound (or locked) release_deg past it. Each of
+# stage A's starting postures is raised until the hand, forearm, upper arm
+# and utensil are each at least start_table_clearance_mm from the table.
 [solver]
 clearance_softness_mm = { value = 0.5, source = "definition" }
 control_spacing_s     = { value = 0.3, source = "definition" }
@@ -288,6 +290,7 @@ slot_buffer_mm             = { value = 5, source = "definition" }
 stage_a_regularisation     = { value = 1e-3, source = "definition" }
 near_bound_deg             = { value = 0.5, source = "definition" }
 release_deg                = { value = 1, source = "definition" }
+start_table_clearance_mm   = { value = 20, source = "definition" }
 
 # How the model's joint angles are read as RULA's inputs (see measures.py).
 # A wrist bend, wrist side bend, neck bend or trunk lean within neutral_deg

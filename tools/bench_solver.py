@@ -4,7 +4,9 @@ The bites: a healthy spoon bite on the plate, the same in the bowl, a spoon
 bite with the wrist fixed straight, and a healthy fork bite, all with the
 test pose ``(0, 15, 20, 20, 0, 0)`` and the dish at 20 cm from the edge,
 5 cm to the side. Each bite is solved twice: the first solve builds the
-problems, the second reuses them. Times are wall-clock, one thread.
+problems, the second reuses them. Times are wall-clock, one thread. For
+each bite it records which stage A starts were feasible per variant, and
+sets the counts beside typed-in counts from before earlier changes.
 
 Run with ``OMP_NUM_THREADS=1 uv run python tools/bench_solver.py``.
 """
@@ -40,8 +42,9 @@ BITES = (("healthy spoon, plate", "spoon", (), "plate"),
 TARGET_S = 5.0
 
 log: list[dict] = []
-# The stage A starts of the timed solve: (variant, largest rule value re-measured with exact distances).
-starts: list[tuple[str, float]] = []
+# The stage A starts of the timed solve: (variant, start name, largest rule value re-measured with exact distances).
+starts: list[tuple[str, str, float]] = []
+VARIANTS = {"spoon": ("pitch", "roll_left", "roll_right"), "fork": ("fork",)}
 
 # Before Task 11a (the straight spoon, the 3 cm table top): per bite, the stage A starts that were feasible
 # (pitch, roll_left, roll_right), the hand-table distance at the end of the stroke of the found movement (mm),
@@ -49,6 +52,17 @@ starts: list[tuple[str, float]] = []
 # the same counting as below; the times are those of this document at that commit.
 BEFORE = {"healthy spoon, plate": ((2, 3, 0), "found (roll)", "2.3", 40.5),
           "healthy spoon, bowl": ((0, 0, 0), "not_found", "-", 30.3)}
+
+# Before Task 17a (stage A started from the four postures as written, three of them inside the table): per bite,
+# the stage A starts that were feasible per variant (pitch, roll_left, roll_right for a spoon; fork for a fork),
+# the outcome and the time per bite once built (s). Outcomes, times and the two plate-and-bowl counts are this
+# document's at commit a56c4a1 (written at f129945; the solver did not change between them). The counts of the
+# wrist-fixed and fork bites, which that document did not give, were measured at commit 06d2f8c with the same
+# counting as below.
+BEFORE_CLEAR = {"healthy spoon, plate": ((3, 3, 0), "found (roll)", 52.3),
+                "healthy spoon, bowl": ((0, 0, 0), "not_found", 32.6),
+                "wrist fixed straight, spoon, plate": ((3, 0, 0), "found (pitch)", 36.2),
+                "healthy fork, plate": ((1,), "found", 10.7)}
 
 
 class TimedA(StageA):
@@ -84,9 +98,17 @@ _key_attempt = solver._key_attempt
 
 
 def recorded_key_attempt(sim, tl, problem, start, params, defaults):
+    """Stage A from one start, recorded. Without a warm start the starts come in ``START_POSTURES`` order."""
     attempt = _key_attempt(sim, tl, problem, start, params, defaults)
-    starts.append((tl.style or "fork", attempt.worst))
+    variant = tl.style or "fork"
+    name = list(solver.START_POSTURES)[sum(v == variant for v, _, _ in starts)]
+    starts.append((variant, name, attempt.worst))
     return attempt
+
+
+def feasible_counts(kind: str, feasible_below: float) -> tuple[int, ...]:
+    """Per variant of ``kind``, how many stage A starts of the last solve were feasible."""
+    return tuple(sum(worst <= feasible_below for v, _, worst in starts if v == variant) for variant in VARIANTS[kind])
 
 
 solver.StageA, solver.StageB = TimedA, TimedB
@@ -116,7 +138,7 @@ def before_after(name: str, sim, result, second_s: float, feasible_below: float)
     """Two rows of the before-and-after table for a spoon bite: the typed ``BEFORE`` and this run."""
     counts, outcome, gap, before_s = BEFORE[name]
     rows = [f"| {name} | before | {' | '.join(f'{n}/4' for n in counts)} | {outcome} | {gap} | {before_s:.1f} |"]
-    after = [sum(worst <= feasible_below for style, worst in starts if style == v) for v in ("pitch", "roll_left", "roll_right")]
+    after = feasible_counts("spoon", feasible_below)
     gap = "-"
     if result.outcome == "found":
         q = result.curve.at(np.array([result.timeline.segments[1].t1]))[0]
@@ -127,16 +149,35 @@ def before_after(name: str, sim, result, second_s: float, feasible_below: float)
     return rows
 
 
+def clear_rows(name: str, kind: str, result, second_s: float, feasible_below: float) -> tuple[list[str], int, int]:
+    """Two rows of the table for Task 17a (the typed ``BEFORE_CLEAR`` and this run), and the two totals."""
+    def cells(counts: tuple[int, ...]) -> str:
+        spoon = counts if kind == "spoon" else ("-",) * 3
+        fork = counts if kind == "fork" else ("-",)
+        return " | ".join(c if c == "-" else f"{c}/4" for c in (*spoon, *fork))
+
+    counts, outcome, before_s = BEFORE_CLEAR[name]
+    after = feasible_counts(kind, feasible_below)
+    style = f" ({result.scoop_style})" if result.scoop_style else ""
+    rows = [f"| {name} | before | {cells(counts)} | {sum(counts)} | {outcome} | {before_s:.1f} |",
+            f"| {name} | after | {cells(after)} | {sum(after)} | {result.outcome}{style} | {second_s:.1f} |"]
+    return rows, sum(counts), sum(after)
+
+
 def main() -> None:
     defaults = load_defaults()
     feasible_below = defaults["solver"]["feasible_below"].value
     rows, details, changes, fork = [], [], [], "The healthy fork bite was not found."
+    clear, clear_before, clear_after = [], 0, 0
     for name, kind, conditions, dish in BITES:
         sim = model(kind, conditions, dish, defaults)
         _, first_s, first = solve(sim, kind, defaults)
         result, second_s, second = solve(sim, kind, defaults)
         if name in BEFORE:
             changes += before_after(name, sim, result, second_s, feasible_below)
+        two, before_n, after_n = clear_rows(name, kind, result, second_s, feasible_below)
+        clear += two
+        clear_before, clear_after = clear_before + before_n, clear_after + after_n
         if kind == "fork" and result.outcome == "found":
             lowest = min(sim.working_point(q)[0][2] for q in result.Q)
             top = sim.setup.table_height_cm / 100.0
@@ -152,10 +193,16 @@ def main() -> None:
         rows.append(f"| {name} | {result.outcome} ({style}) | {build_s:.1f} | {sum(e['s'] for e in a):.1f} | "
                     f"{sum(e['s'] for e in b):.1f} | {second_s:.1f} | {result.n_refinements} | "
                     f"{sum(e['iterations'] for e in a)} | {sum(e['iterations'] for e in b)} |")
-        details.append(f"### {name}\n\n{result.message}\n\n| solve | variant | step (s) | slots | time (s) | "
-                       "iterations | IPOPT status |\n|---|---|---|---|---|---|---|")
-        details += [f"| {e['what'][-1]} | {e['style'] or 'fork'} | {e.get('dt', '')} | {e.get('slots', '')} | "
-                    f"{e['s']:.2f} | {e['iterations']} | {e['status']} |" for e in second if e["what"].startswith("solve")]
+        details.append(f"### {name}\n\n{result.message}\n\n| solve | variant | start | feasible | step (s) | slots | "
+                       "time (s) | iterations | IPOPT status |\n|---|---|---|---|---|---|---|---|---|")
+        started = iter(starts)
+        for e in (e for e in second if e["what"].startswith("solve")):
+            start, feasible = "", ""
+            if e["what"] == "solve A":
+                _, start, worst = next(started)
+                feasible = "yes" if worst <= feasible_below else "no"
+            details.append(f"| {e['what'][-1]} | {e['style'] or 'fork'} | {start} | {feasible} | {e.get('dt', '')} | "
+                           f"{e.get('slots', '')} | {e['s']:.2f} | {e['iterations']} | {e['status']} |")
         details.append("")
         print(rows[-1], flush=True)
     solved = [float(r.split("|")[6]) for r in rows]
@@ -163,6 +210,7 @@ def main() -> None:
         machine=f"{platform.processor() or platform.machine()}, Python {platform.python_version()}, "
                 f"CasADi {cs.__version__}, one thread",
         rows="\n".join(rows), details="\n".join(details), changes="\n".join(changes), fork=fork,
+        clear="\n".join(clear), clear_before=clear_before, clear_after=clear_after,
         slowest=max(solved), fastest=min(solved),
         target=TARGET_S, factor=max(solved) / TARGET_S)
     OUT.write_text(text, encoding="utf-8")
@@ -223,6 +271,34 @@ at that commit.
 {changes}
 
 {fork}
+
+The "after" rows are this run, so they include every later change to the
+solver, such as Task 17a's starts below.
+
+## Starts that begin clear of the table
+
+Since Task 11a the table is solid below its top, and at the test pose three
+of stage A's four starting postures began inside it: MuJoCo's hand–table
+distance was −29 mm for `arm_forward`, −140 mm for `lean_in` and −126 mm
+for `neutral`; `elbow_out` was 55 mm clear. Task 17a moves each start clear
+of the table before stage A uses it: while the hand, forearm, upper arm or
+utensil is closer than `start_table_clearance_mm` to the table, the elbow
+bend or the shoulder lift, whichever leaves the most room, is raised by 5°
+(at most 30 steps, within the joint ranges; a locked joint is not moved).
+The columns count the stage A starts (of 4) per variant whose rule values,
+re-measured with MuJoCo's exact distances, are all at most
+`feasible_below`; "Per solve" below names which starts they were. The
+"before" rows are typed in: outcomes, times and the counts of the two
+healthy spoon bites are this document's at commit a56c4a1; the counts of
+the wrist-fixed and fork bites, which it did not give, were measured at
+commit 06d2f8c with this tool's counting. They come from those separate
+runs, not from this one.
+
+Feasible starts over the four bites: {clear_before} before, {clear_after} after.
+
+| bite | | pitch | roll_left | roll_right | fork | feasible starts | outcome | bite once built (s) |
+|---|---|---|---|---|---|---|---|---|
+{clear}
 
 ## Per solve, problems built
 

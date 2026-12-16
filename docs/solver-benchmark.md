@@ -8,14 +8,14 @@ the acceptable level of `[solver]`, and starts stage B as a warm start (see
 
 **The target was missed.** The target was one bite, all scoop variants
 included, in under 5 s once the problems are built. Solving takes
-11 to 52 s per bite here, up to about 10 times the target.
+12 to 50 s per bite here, up to about 10 times the target.
 
 | bite | outcome | build problems (s, once) | stage A (s) | stage B (s) | bite once built (s) | refinements | stage A iterations | stage B iterations |
 |---|---|---|---|---|---|---|---|---|
-| healthy spoon, plate | found (roll) | 2.4 | 24.3 | 27.8 | 52.3 | 0 | 2875 | 248 |
-| healthy spoon, bowl | not_found (-) | 2.4 | 32.6 | 0.0 | 32.6 | 0 | 3600 | 0 |
-| wrist fixed straight, spoon, plate | found (pitch) | 2.0 | 26.1 | 10.0 | 36.2 | 0 | 3199 | 104 |
-| healthy fork, plate | found (-) | 0.8 | 4.2 | 6.4 | 10.7 | 0 | 577 | 63 |
+| healthy spoon, plate | found (roll) | 2.4 | 24.9 | 25.2 | 50.3 | 0 | 2923 | 222 |
+| healthy spoon, bowl | not_found (-) | 2.4 | 33.8 | 0.0 | 33.8 | 0 | 3600 | 0 |
+| wrist fixed straight, spoon, plate | found (pitch) | 2.0 | 28.3 | 9.5 | 37.9 | 0 | 3350 | 100 |
+| healthy fork, plate | found (-) | 0.8 | 4.0 | 7.6 | 11.7 | 0 | 549 | 74 |
 
 Stage A is solved from four starts for each variant (three variants for a
 spoon, one for a fork); stage B for the pitch variant and the better roll
@@ -53,14 +53,49 @@ at that commit.
 | bite | | pitch | roll_left | roll_right | outcome | hand–table at stroke end (mm) | bite once built (s) |
 |---|---|---|---|---|---|---|---|
 | healthy spoon, plate | before | 2/4 | 3/4 | 0/4 | found (roll) | 2.3 | 40.5 |
-| healthy spoon, plate | after | 3/4 | 3/4 | 0/4 | found (roll) | 3.0 | 52.3 |
+| healthy spoon, plate | after | 3/4 | 3/4 | 0/4 | found (roll) | 3.0 | 50.3 |
 | healthy spoon, bowl | before | 0/4 | 0/4 | 0/4 | not_found | - | 30.3 |
-| healthy spoon, bowl | after | 0/4 | 0/4 | 0/4 | not_found | - | 32.6 |
+| healthy spoon, bowl | after | 0/4 | 0/4 | 0/4 | not_found | - | 33.8 |
 
-The healthy fork bite's working end is lowest at z = 0.769 m over
+The healthy fork bite's working end is lowest at z = 0.768 m over
 the whole bite, above the 0.74 m table top. With the 3 cm table top
 it carried the food under the table (z = 0.66 m at mid-carry, the
 forearm under the table's near edge).
+
+The "after" rows are this run, so they include every later change to the
+solver, such as Task 17a's starts below.
+
+## Starts that begin clear of the table
+
+Since Task 11a the table is solid below its top, and at the test pose three
+of stage A's four starting postures began inside it: MuJoCo's hand–table
+distance was −29 mm for `arm_forward`, −140 mm for `lean_in` and −126 mm
+for `neutral`; `elbow_out` was 55 mm clear. Task 17a moves each start clear
+of the table before stage A uses it: while the hand, forearm, upper arm or
+utensil is closer than `start_table_clearance_mm` to the table, the elbow
+bend or the shoulder lift, whichever leaves the most room, is raised by 5°
+(at most 30 steps, within the joint ranges; a locked joint is not moved).
+The columns count the stage A starts (of 4) per variant whose rule values,
+re-measured with MuJoCo's exact distances, are all at most
+`feasible_below`; "Per solve" below names which starts they were. The
+"before" rows are typed in: outcomes, times and the counts of the two
+healthy spoon bites are this document's at commit a56c4a1; the counts of
+the wrist-fixed and fork bites, which it did not give, were measured at
+commit 06d2f8c with this tool's counting. They come from those separate
+runs, not from this one.
+
+Feasible starts over the four bites: 10 before, 10 after.
+
+| bite | | pitch | roll_left | roll_right | fork | feasible starts | outcome | bite once built (s) |
+|---|---|---|---|---|---|---|---|---|
+| healthy spoon, plate | before | 3/4 | 3/4 | 0/4 | - | 6 | found (roll) | 52.3 |
+| healthy spoon, plate | after | 3/4 | 3/4 | 0/4 | - | 6 | found (roll) | 50.3 |
+| healthy spoon, bowl | before | 0/4 | 0/4 | 0/4 | - | 0 | not_found | 32.6 |
+| healthy spoon, bowl | after | 0/4 | 0/4 | 0/4 | - | 0 | not_found | 33.8 |
+| wrist fixed straight, spoon, plate | before | 3/4 | 0/4 | 0/4 | - | 3 | found (pitch) | 36.2 |
+| wrist fixed straight, spoon, plate | after | 2/4 | 0/4 | 0/4 | - | 2 | found (pitch) | 37.9 |
+| healthy fork, plate | before | - | - | - | 1/4 | 1 | found | 10.7 |
+| healthy fork, plate | after | - | - | - | 2/4 | 2 | found | 11.7 |
 
 ## Per solve, problems built
 
@@ -68,73 +103,73 @@ forearm under the table's near edge).
 
 Movement found with a roll scoop (4 starting guesses, 3 scoop variants, 0 refinements tried).
 
-| solve | variant | step (s) | slots | time (s) | iterations | IPOPT status |
-|---|---|---|---|---|---|---|
-| A | pitch |  |  | 1.42 | 177 | Solve_Succeeded |
-| A | pitch |  |  | 0.94 | 111 | Solved_To_Acceptable_Level |
-| A | pitch |  |  | 1.55 | 197 | Solved_To_Acceptable_Level |
-| A | pitch |  |  | 2.81 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 1.98 | 237 | Solve_Succeeded |
-| A | roll_left |  |  | 1.60 | 202 | Solve_Succeeded |
-| A | roll_left |  |  | 1.19 | 151 | Solved_To_Acceptable_Level |
-| A | roll_left |  |  | 2.57 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.74 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.57 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.42 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.52 | 300 | Maximum_Iterations_Exceeded |
-| B | pitch | 0.1 | 0 | 15.43 | 137 | Solved_To_Acceptable_Level |
-| B | roll_left | 0.1 | 0 | 12.35 | 111 | Solved_To_Acceptable_Level |
+| solve | variant | start | feasible | step (s) | slots | time (s) | iterations | IPOPT status |
+|---|---|---|---|---|---|---|---|---|
+| A | pitch | arm_forward | yes |  |  | 2.23 | 267 | Solve_Succeeded |
+| A | pitch | elbow_out | yes |  |  | 0.95 | 111 | Solved_To_Acceptable_Level |
+| A | pitch | lean_in | yes |  |  | 2.38 | 300 | Maximum_Iterations_Exceeded |
+| A | pitch | neutral | no |  |  | 1.29 | 157 | Solved_To_Acceptable_Level |
+| A | roll_left | arm_forward | no |  |  | 2.40 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | elbow_out | yes |  |  | 1.59 | 202 | Solve_Succeeded |
+| A | roll_left | lean_in | yes |  |  | 1.45 | 171 | Solved_To_Acceptable_Level |
+| A | roll_left | neutral | yes |  |  | 1.87 | 215 | Solved_To_Acceptable_Level |
+| A | roll_right | arm_forward | no |  |  | 2.66 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | elbow_out | no |  |  | 2.55 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | lean_in | no |  |  | 2.77 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | neutral | no |  |  | 2.72 | 300 | Maximum_Iterations_Exceeded |
+| B | pitch |  |  | 0.1 | 0 | 12.73 | 111 | Solved_To_Acceptable_Level |
+| B | roll_left |  |  | 0.1 | 0 | 12.45 | 111 | Solved_To_Acceptable_Level |
 
 ### healthy spoon, bowl
 
 No movement found: the target is out of reach during loading the food (4 starting guesses, 3 scoop variants, 0 refinements tried).
 
-| solve | variant | step (s) | slots | time (s) | iterations | IPOPT status |
-|---|---|---|---|---|---|---|
-| A | pitch |  |  | 2.66 | 300 | Maximum_Iterations_Exceeded |
-| A | pitch |  |  | 3.36 | 300 | Maximum_Iterations_Exceeded |
-| A | pitch |  |  | 2.53 | 300 | Maximum_Iterations_Exceeded |
-| A | pitch |  |  | 2.69 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 2.53 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 2.74 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 2.78 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 2.80 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.54 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.66 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.73 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.61 | 300 | Maximum_Iterations_Exceeded |
+| solve | variant | start | feasible | step (s) | slots | time (s) | iterations | IPOPT status |
+|---|---|---|---|---|---|---|---|---|
+| A | pitch | arm_forward | no |  |  | 2.51 | 300 | Maximum_Iterations_Exceeded |
+| A | pitch | elbow_out | no |  |  | 3.35 | 300 | Maximum_Iterations_Exceeded |
+| A | pitch | lean_in | no |  |  | 3.17 | 300 | Maximum_Iterations_Exceeded |
+| A | pitch | neutral | no |  |  | 2.97 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | arm_forward | no |  |  | 2.96 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | elbow_out | no |  |  | 2.74 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | lean_in | no |  |  | 2.56 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | neutral | no |  |  | 2.51 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | arm_forward | no |  |  | 2.86 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | elbow_out | no |  |  | 2.63 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | lean_in | no |  |  | 2.89 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | neutral | no |  |  | 2.60 | 300 | Maximum_Iterations_Exceeded |
 
 ### wrist fixed straight, spoon, plate
 
 Movement found with a pitch scoop (4 starting guesses, 3 scoop variants, 0 refinements tried).
 
-| solve | variant | step (s) | slots | time (s) | iterations | IPOPT status |
-|---|---|---|---|---|---|---|
-| A | pitch |  |  | 1.88 | 239 | Solve_Succeeded |
-| A | pitch |  |  | 2.36 | 300 | Maximum_Iterations_Exceeded |
-| A | pitch |  |  | 1.19 | 148 | Solved_To_Acceptable_Level |
-| A | pitch |  |  | 0.90 | 112 | Solved_To_Acceptable_Level |
-| A | roll_left |  |  | 2.52 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 2.45 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 2.36 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_left |  |  | 2.56 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.43 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.33 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.36 | 300 | Maximum_Iterations_Exceeded |
-| A | roll_right |  |  | 2.72 | 300 | Maximum_Iterations_Exceeded |
-| B | pitch | 0.1 | 0 | 10.04 | 104 | Solved_To_Acceptable_Level |
+| solve | variant | start | feasible | step (s) | slots | time (s) | iterations | IPOPT status |
+|---|---|---|---|---|---|---|---|---|
+| A | pitch | arm_forward | yes |  |  | 2.03 | 258 | Solve_Succeeded |
+| A | pitch | elbow_out | no |  |  | 2.34 | 300 | Maximum_Iterations_Exceeded |
+| A | pitch | lean_in | yes |  |  | 1.00 | 118 | Solved_To_Acceptable_Level |
+| A | pitch | neutral | no |  |  | 2.26 | 274 | Solved_To_Acceptable_Level |
+| A | roll_left | arm_forward | no |  |  | 2.35 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | elbow_out | no |  |  | 2.44 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | lean_in | no |  |  | 2.64 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_left | neutral | no |  |  | 2.46 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | arm_forward | no |  |  | 2.92 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | elbow_out | no |  |  | 2.35 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | lean_in | no |  |  | 2.39 | 300 | Maximum_Iterations_Exceeded |
+| A | roll_right | neutral | no |  |  | 3.09 | 300 | Maximum_Iterations_Exceeded |
+| B | pitch |  |  | 0.1 | 0 | 9.48 | 100 | Solved_To_Acceptable_Level |
 
 ### healthy fork, plate
 
 Movement found (4 starting guesses, 0 refinements tried).
 
-| solve | variant | step (s) | slots | time (s) | iterations | IPOPT status |
-|---|---|---|---|---|---|---|
-| A | fork |  |  | 1.06 | 139 | Solve_Succeeded |
-| A | fork |  |  | 1.13 | 160 | Solve_Succeeded |
-| A | fork |  |  | 0.72 | 101 | Solved_To_Acceptable_Level |
-| A | fork |  |  | 1.32 | 177 | Solve_Succeeded |
-| B | fork | 0.1 | 0 | 6.39 | 63 | Solved_To_Acceptable_Level |
+| solve | variant | start | feasible | step (s) | slots | time (s) | iterations | IPOPT status |
+|---|---|---|---|---|---|---|---|---|
+| A | fork | arm_forward | yes |  |  | 0.56 | 75 | Solved_To_Acceptable_Level |
+| A | fork | elbow_out | no |  |  | 1.12 | 160 | Solve_Succeeded |
+| A | fork | lean_in | yes |  |  | 0.34 | 46 | Solved_To_Acceptable_Level |
+| A | fork | neutral | no |  |  | 1.93 | 268 | Solve_Succeeded |
+| B | fork |  |  | 0.1 | 0 | 7.64 | 74 | Solved_To_Acceptable_Level |
 
 ## What stopping at the acceptable level costs
 

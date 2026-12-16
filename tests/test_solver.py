@@ -1,12 +1,15 @@
+import dataclasses
 import math
 
 import numpy as np
 import pytest
 
 import easybite.solver
-from conftest import solve
+from conftest import Qn, build, found, solve
+from easybite.bite import ScoopChoice, timeline
+from easybite.curve import JointCurve
 from easybite.pose import Pose
-from easybite.solver import all_rule_values, phase_at, solve_bite
+from easybite.solver import START_POSTURES, all_rule_values, phase_at, solve_bite
 from easybite.values import ConfigError, load_defaults
 
 D = load_defaults()
@@ -151,3 +154,70 @@ def test_the_verdict_counts_the_choice_rule():
     sim, r = solve(styles=("pitch",))
     names = {v.name for _, v in all_rule_values(sim, r.timeline, r.scoop, r.times[:2], r.Q[:2], D)}
     assert "in_dish" in names and "start" in names
+
+
+# --- stage A starts clear of the table (Task 17a) ----------------------------------------------
+
+ARM_AND_UTENSIL = [(g, "table") for g in ("hand", "forearm", "upper_arm", "utensil")]
+
+
+def stage_a_starts(sim, warm_start=None):
+    """The postures (key instants × joints) and scoop choices stage A really starts from, in ``START_POSTURES`` order."""
+    tl = timeline("spoon", "pitch", D)
+    return easybite.solver._starts(sim, tl, len(START_POSTURES), warm_start, easybite.solver._settings(D))
+
+
+def start_posture(sim, name):
+    """The posture stage A starts from for the start ``name`` (the same at every key instant)."""
+    Q0, _ = stage_a_starts(sim)[list(START_POSTURES).index(name)]
+    assert np.all(Q0 == Q0[0])
+    return Q0[0]
+
+
+def test_every_start_begins_clear_of_the_table():
+    sim = build()
+    for name in START_POSTURES:
+        q = start_posture(sim, name)
+        d = sim.distances(q, ARM_AND_UTENSIL)
+        assert min(d) >= 0.020 - 1e-9, name
+
+
+def test_starts_stay_clear_with_a_higher_table_and_a_lower_seat():
+    for scene in ({"scene.table_height_cm": 84}, {"scene.seat_height_cm": 40}):
+        sim = build(**scene)
+        for name in START_POSTURES:
+            q = start_posture(sim, name)
+            assert min(sim.distances(q, ARM_AND_UTENSIL)) >= 0.020 - 1e-9, (scene, name)
+
+
+def test_a_clear_start_is_left_as_it_is():
+    # arm_forward begins with the hand 29 mm inside the table at the test pose; elbow_out is 55 mm clear.
+    sim = build(); q = Qn(sim, **START_POSTURES["elbow_out"])
+    assert min(sim.distances(np.clip(q, sim.lo, sim.hi), ARM_AND_UTENSIL)) >= 0.020
+    assert np.array_equal(start_posture(sim, "elbow_out"), np.clip(q, sim.lo, sim.hi))
+
+
+def test_starts_respect_locked_and_narrowed_joints():
+    for sim in (build(conditions=["stiff-elbow"]), build(**{"joint.elbow_bend.locked_at": 0})):
+        for name in START_POSTURES:
+            q = start_posture(sim, name); assert np.all(q >= sim.lo - 1e-12) and np.all(q <= sim.hi + 1e-12), name
+            assert np.all(q[~sim.free] == sim.lo[~sim.free]), name
+
+
+def test_the_adjustment_is_repeatable():
+    sim = build(); assert np.array_equal(start_posture(sim, "lean_in"), start_posture(sim, "lean_in"))
+
+
+def test_a_warm_start_is_not_moved():
+    # A warm start is a solved movement: it is used as it is, even where it would touch the table.
+    sim = build(); tl = timeline("spoon", "pitch", D)
+    inside = easybite.solver._start_posture(sim, "lean_in")
+    assert min(sim.distances(inside, ARM_AND_UTENSIL)) < 0
+    warm = dataclasses.replace(found([inside], sim), curve=JointCurve(tl.T, np.tile(inside, (8, 1))), scoop=ScoopChoice())
+    Q0, _ = stage_a_starts(sim, warm)[0]
+    assert np.allclose(Q0, inside)
+
+
+def test_start_table_clearance_is_checked():
+    with pytest.raises(ConfigError, match="solver.start_table_clearance_mm must not be negative"):
+        solve(**{"solver.start_table_clearance_mm": -1})
