@@ -99,13 +99,20 @@ def with_overrides(defaults: dict, overrides: Mapping[str, float]) -> dict:
     """A copy of ``defaults`` with dotted keys such as ``"bite.food_mass_g"`` replaced.
 
     Each replaced number gets source ``"user"``. Keys starting ``"joint."`` or
-    ``"hand_posture"`` are condition overrides and are ignored here. An unknown
-    key raises ``ConfigError`` naming it.
+    ``"hand_posture"`` are condition overrides and are ignored here. Keys
+    starting ``"joints."`` are refused: joint values are changed only through
+    conditions, as ``"joint.<name>.<field>"``. An unknown key raises
+    ``ConfigError`` naming it.
     """
     out = copy.deepcopy(defaults)
     for key, new in overrides.items():
         if key.startswith(_CONDITION_OVERRIDE_PREFIXES):
             continue
+        if key.startswith("joints."):
+            raise ConfigError(
+                f"{key}: joint values are set as condition overrides; "
+                f"write joint.{key.removeprefix('joints.')} instead"
+            )
         *parents, leaf = key.split(".")
         node = out
         for part in parents:

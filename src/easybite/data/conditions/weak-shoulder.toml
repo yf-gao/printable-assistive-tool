@@ -1,0 +1,13 @@
+# Weak shoulder: reduced shoulder strength. strength_scale is the fraction
+# of the healthy strength limit, in both directions.
+name = "Weak shoulder"
+description = "The shoulder is weak: much less than healthy strength in every direction."
+
+[joint.shoulder_lift]
+strength_scale = { value = 0.3, source = "estimate" }
+
+[joint.shoulder_plane]
+strength_scale = { value = 0.3, source = "estimate" }
+
+[joint.shoulder_rotation]
+strength_scale = { value = 0.3, source = "estimate" }

@@ -1,0 +1,16 @@
+# Limited wrist and forearm: reduced wrist range and forearm rotation.
+# Angles in degrees.
+name = "Limited wrist and forearm"
+description = "Reduced wrist movement and forearm rotation, as in arthritis of the wrist."
+
+[joint.wrist_bend]
+range_min = { value = -30, source = "estimate" }
+range_max = { value = 30, source = "estimate" }
+
+[joint.wrist_side]
+range_min = { value = -10, source = "estimate" }
+range_max = { value = 15, source = "estimate" }
+
+[joint.forearm_rotation]
+range_min = { value = -40, source = "estimate" }
+range_max = { value = 40, source = "estimate" }

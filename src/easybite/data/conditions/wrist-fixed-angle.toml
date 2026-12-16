@@ -1,0 +1,10 @@
+# Wrist fixed at an angle: the wrist bent 20 degrees and locked.
+# Angles in degrees.
+name = "Wrist fixed at an angle"
+description = "The wrist is locked bent 20 degrees toward the palm, with no sideways movement, as with a fused wrist or a rigid splint."
+
+[joint.wrist_bend]
+locked_at = { value = 20, source = "definition" }
+
+[joint.wrist_side]
+locked_at = { value = 0, source = "definition" }

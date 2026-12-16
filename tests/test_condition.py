@@ -1,0 +1,131 @@
+import math
+
+import pytest
+
+from easybite.condition import (
+    JOINTS,
+    apply_conditions,
+    list_presets,
+    load_condition,
+    save_condition,
+)
+from easybite.values import ConfigError, load_defaults
+
+D = load_defaults()
+def S(*names, **ov): return apply_conditions(D, [load_condition(n) for n in names], ov or None)
+
+
+def test_presets_listed():
+    assert list_presets()[0] == "healthy"
+    assert set(list_presets()) == {"healthy", "wrist-fixed-straight", "wrist-fixed-angle",
+        "limited-wrist-forearm", "stiff-elbow", "limited-shoulder", "weak-shoulder"}
+
+def test_healthy_matches_defaults():
+    s = S("healthy")
+    assert s.joints["elbow_bend"].hi == pytest.approx(math.radians(150))
+    assert s.joints["elbow_bend"].locked_at is None
+    assert s.strength_reduced is False and s.hand_posture == "relaxed"
+
+def test_lock():
+    j = S("wrist-fixed-straight").joints["wrist_bend"]
+    assert j.locked_at == 0.0 and j.lo == j.hi == 0.0
+
+def test_combining_later_overrides_earlier():
+    s = S("limited-wrist-forearm", "wrist-fixed-angle")
+    assert s.joints["wrist_bend"].locked_at == pytest.approx(math.radians(20))
+    assert s.joints["forearm_rotation"].hi == pytest.approx(math.radians(40))
+
+def test_strength_scale_and_flag():
+    s = S("weak-shoulder")
+    assert s.joints["shoulder_lift"].strength_pos == pytest.approx(15.0)
+    assert s.strength_reduced is True
+
+def test_override_is_marked_user():
+    s = S("healthy", **{"joint.elbow_bend.range_max": 120})
+    assert s.joints["elbow_bend"].hi == pytest.approx(math.radians(120))
+    assert s.joints["elbow_bend"].sources["range_max"] == "user"
+
+def test_no_preset_changes_weights():
+    for n in list_presets():
+        for j in JOINTS:
+            assert S(n).joints[j].weight == S("healthy").joints[j].weight
+
+def test_min_above_max_is_an_error():
+    with pytest.raises(ConfigError, match="elbow_bend.*range_min.*range_max"):
+        S("stiff-elbow", **{"joint.elbow_bend.range_max": 20})
+
+def test_zero_strength_is_an_error():
+    with pytest.raises(ConfigError, match="strength_scale must be greater than 0"):
+        S("healthy", **{"joint.shoulder_lift.strength_scale": 0})
+
+def test_unknown_joint_or_field():
+    with pytest.raises(ConfigError, match="knee"):
+        S("healthy", **{"joint.knee.range_max": 10})
+
+def test_condition_number_without_source(tmp_path):
+    p = tmp_path / "c.toml"; p.write_text('name="x"\ndescription=""\n[joint.elbow_bend]\nrange_max={value=100}\n')
+    with pytest.raises(ConfigError, match="source"): load_condition(p)
+
+def test_save_round_trip(tmp_path):
+    c = load_condition("stiff-elbow"); save_condition(tmp_path / "mine.toml", c)
+    assert load_condition(tmp_path / "mine.toml") == c
+
+
+# Further checks beyond the brief.
+
+def test_joints_are_the_defaults_joints_in_order():
+    assert JOINTS == tuple(D["joints"])
+    assert len(JOINTS) == 11
+
+def test_unknown_field_is_named():
+    with pytest.raises(ConfigError, match="elbow_bend.*range_top"):
+        S("healthy", **{"joint.elbow_bend.range_top": 10})
+
+def test_unknown_field_in_file_is_named(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('name="x"\ndescription=""\n[joint.elbow_bend]\nstrength = {value=1, source="estimate"}\n')
+    with pytest.raises(ConfigError, match="elbow_bend.*strength"):
+        load_condition(p)
+
+def test_unknown_preset_is_named():
+    with pytest.raises(ConfigError, match="no-such-thing"):
+        load_condition("no-such-thing")
+
+def test_lock_outside_reduced_range_still_locks():
+    s = S("stiff-elbow", **{"joint.elbow_bend.locked_at": 0})
+    j = s.joints["elbow_bend"]
+    assert j.lo == j.hi == j.locked_at == 0.0
+    assert j.sources["locked_at"] == "user"
+
+def test_sources_follow_the_condition():
+    j = S("stiff-elbow").joints["elbow_bend"]
+    assert set(j.sources) == {"range_min", "range_max", "neutral", "strength_pos",
+                              "strength_neg", "weight", "locked_at"}
+    assert j.sources["range_min"] == "estimate" and j.lo == pytest.approx(math.radians(30))
+    assert S("wrist-fixed-straight").joints["wrist_bend"].sources["locked_at"] == "definition"
+
+def test_strength_scale_applies_both_directions_and_later_replaces_earlier():
+    s = S("weak-shoulder", **{"joint.shoulder_lift.strength_scale": 0.5})
+    j = s.joints["shoulder_lift"]
+    assert j.strength_pos == pytest.approx(25.0) and j.strength_neg == pytest.approx(25.0)
+    assert j.sources["strength_pos"] == "user"
+    assert s.joints["shoulder_plane"].strength_neg == pytest.approx(12.0)
+
+def test_hand_posture_and_names_carried_through():
+    s = S("healthy", "stiff-elbow", hand_posture="gripping")
+    assert s.hand_posture == "gripping"
+    assert s.condition_names == (load_condition("healthy").name, load_condition("stiff-elbow").name)
+
+def test_hand_posture_table_round_trips(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('name = "Curled \\"tight\\""\ndescription = "fingers stuck"\n'
+                 '[hand_posture]\nfingers = { value = [80, 90, 45], source = "estimate" }\n'
+                 'thumb = { value = [40, 30, 30, 30], source = "estimate" }\n')
+    c = load_condition(p)
+    save_condition(tmp_path / "again.toml", c)
+    assert load_condition(tmp_path / "again.toml") == c
+    assert apply_conditions(D, [c]).hand_posture == c.hand_posture
+
+def test_defaults_are_not_changed():
+    S("weak-shoulder", **{"joint.elbow_bend.range_max": 100})
+    assert load_defaults() == D

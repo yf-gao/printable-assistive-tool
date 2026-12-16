@@ -1,0 +1,8 @@
+# Stiff elbow: reduced elbow range.
+# Angles in degrees.
+name = "Stiff elbow"
+description = "The elbow neither straightens nor bends fully."
+
+[joint.elbow_bend]
+range_min = { value = 30, source = "estimate" }
+range_max = { value = 110, source = "estimate" }

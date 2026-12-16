@@ -1,0 +1,298 @@
+"""Joint list, condition files, combining conditions and overrides.
+
+A condition is a TOML file of joint limits, locks and strengths that is
+layered onto the healthy body. Per ``[joint.<name>]`` it may set
+``range_min``, ``range_max`` and ``locked_at`` (degrees), ``strength_scale``
+(fraction of the healthy strength limit, both directions) and ``weight``.
+At the top level it has ``name``, ``description`` and an optional
+``hand_posture`` (a posture name or a table). Every number is written
+``{ value = ..., source = "..." }``.
+
+Conditions combine in order: a field set by a later condition replaces the
+same field set by an earlier one. Overrides such as
+``"joint.elbow_bend.range_max"`` are applied last, with source ``"user"``.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from importlib import resources
+from pathlib import Path
+
+from easybite.values import ConfigError, Sourced, deg2rad, read_sourced
+
+JOINTS: tuple[str, ...] = (
+    "trunk_lean_forward", "trunk_lean_side", "trunk_twist", "neck_bend",
+    "shoulder_plane", "shoulder_lift", "shoulder_rotation", "elbow_bend",
+    "forearm_rotation", "wrist_bend", "wrist_side",
+)
+# Fields a condition or an override may set on a joint.
+CONDITION_FIELDS: tuple[str, ...] = ("range_min", "range_max", "locked_at", "strength_scale", "weight")
+# Fields each joint has in the defaults' [joints.<name>] tables.
+_DEFAULT_FIELDS = ("range_min", "range_max", "neutral", "strength_pos", "strength_neg", "weight")
+DEFAULT_HAND_POSTURE = "relaxed"
+_TOP_LEVEL = ("name", "description", "hand_posture", "joint")
+_PRESET_FOLDER = "data/conditions"
+_BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+
+
+@dataclass(frozen=True)
+class JointSetting:
+    """One joint after conditions and overrides. Angles in radians, strengths in N·m."""
+
+    lo: float
+    hi: float
+    neutral: float
+    strength_pos: float
+    strength_neg: float
+    weight: float
+    locked_at: float | None
+    sources: dict[str, str]
+
+
+@dataclass(frozen=True)
+class Settings:
+    joints: dict[str, JointSetting]
+    hand_posture: str | dict
+    strength_reduced: bool
+    condition_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Condition:
+    """A condition as written in its file: angles in degrees, strength as a fraction."""
+
+    name: str
+    description: str
+    joint: dict[str, dict[str, Sourced]]
+    hand_posture: str | dict | None
+
+
+def list_presets() -> list[str]:
+    """The packaged condition file stems, ``"healthy"`` first, the rest sorted."""
+    folder = resources.files("easybite").joinpath(_PRESET_FOLDER)
+    stems = sorted(p.name.removesuffix(".toml") for p in folder.iterdir() if p.name.endswith(".toml"))
+    return ["healthy"] + [s for s in stems if s != "healthy"]
+
+
+def load_condition(name_or_path: str | Path) -> Condition:
+    """A packaged preset by name (``"stiff-elbow"``) or a condition file by path."""
+    if isinstance(name_or_path, Path) or "/" in name_or_path or "\\" in name_or_path \
+            or name_or_path.endswith(".toml"):
+        origin = str(name_or_path)
+        try:
+            text = Path(name_or_path).read_text(encoding="utf-8")
+        except OSError as e:
+            raise ConfigError(f"{origin}: cannot read condition file: {e.strerror}") from None
+    else:
+        origin = name_or_path
+        if name_or_path not in list_presets():
+            raise ConfigError(f"unknown condition {name_or_path!r}; presets are {', '.join(list_presets())}")
+        text = resources.files("easybite").joinpath(f"{_PRESET_FOLDER}/{name_or_path}.toml").read_text(encoding="utf-8")
+    try:
+        raw = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{origin}: {e}") from None
+    return _parse_condition(raw, origin)
+
+
+def save_condition(path: Path, condition: Condition) -> None:
+    """Write ``condition`` as a TOML file that ``load_condition`` reads back unchanged."""
+    lines = [f"name = {_toml_string(condition.name)}",
+             f"description = {_toml_string(condition.description)}"]
+    tables: list[tuple[str, Mapping]] = []
+    posture = condition.hand_posture
+    if isinstance(posture, str):
+        lines.append(f"hand_posture = {_toml_string(posture)}")
+    elif isinstance(posture, Mapping):
+        tables.append(("hand_posture", posture))
+    tables += [(f"joint.{name}", fields) for name, fields in condition.joint.items()]
+    for header, entries in tables:
+        lines += ["", f"[{header}]"]
+        for key, entry in entries.items():
+            if not isinstance(entry, Sourced):
+                raise ConfigError(f"{header}.{key}: every number needs a source, got {entry!r}")
+            lines.append(f"{_toml_key(key)} = {{ value = {_toml_value(entry.value)}, "
+                         f"source = {_toml_string(entry.source)} }}")
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def apply_conditions(defaults: dict, conditions: Sequence[Condition],
+                     overrides: Mapping[str, float] | None = None) -> Settings:
+    """The healthy joints of ``defaults`` with ``conditions`` layered on in order, then ``overrides``.
+
+    Override keys are ``"joint.<name>.<field>"`` (degrees for angles) and
+    ``"hand_posture"``; each gets source ``"user"``. Other keys belong to
+    ``values.with_overrides`` and are ignored here. A lock sets
+    ``lo == hi == locked_at``, even outside a reduced range.
+    """
+    user_joint, user_posture = _parse_overrides(overrides or {})
+    layers = [c.joint for c in conditions] + [user_joint]
+    posture: str | dict = DEFAULT_HAND_POSTURE
+    for c in conditions:
+        if c.hand_posture is not None:
+            posture = c.hand_posture
+    if user_posture is not None:
+        posture = user_posture
+
+    joints: dict[str, JointSetting] = {}
+    reduced = False
+    for name in JOINTS:
+        healthy = _healthy_joint(defaults, name)
+        chosen: dict[str, Sourced] = {}
+        for layer in layers:
+            chosen.update(layer.get(name, {}))
+        joints[name] = _joint_setting(name, healthy, chosen)
+        reduced |= (joints[name].strength_pos < healthy["strength_pos"].value
+                    or joints[name].strength_neg < healthy["strength_neg"].value)
+    return Settings(joints=joints, hand_posture=posture, strength_reduced=reduced,
+                    condition_names=tuple(c.name for c in conditions))
+
+
+def _joint_setting(name: str, healthy: Mapping[str, Sourced], chosen: Mapping[str, Sourced]) -> JointSetting:
+    lo = chosen.get("range_min", healthy["range_min"])
+    hi = chosen.get("range_max", healthy["range_max"])
+    if lo.value > hi.value:
+        raise ConfigError(f"joint.{name}: range_min ({lo.value:g}°) is above range_max ({hi.value:g}°)")
+    weight = chosen.get("weight", healthy["weight"])
+    if weight.value < 0:
+        raise ConfigError(f"joint.{name}.weight must not be negative, got {weight.value:g}")
+    strength_pos, strength_neg = healthy["strength_pos"], healthy["strength_neg"]
+    scale = chosen.get("strength_scale")
+    if scale is not None:
+        if not scale.value > 0:
+            raise ConfigError(f"joint.{name}.strength_scale must be greater than 0, got {scale.value:g}")
+        strength_pos = Sourced(strength_pos.value * scale.value, scale.source)
+        strength_neg = Sourced(strength_neg.value * scale.value, scale.source)
+    lock = chosen.get("locked_at")
+    if lock is not None:
+        lo = hi = lock
+    return JointSetting(
+        lo=deg2rad(lo.value), hi=deg2rad(hi.value), neutral=deg2rad(healthy["neutral"].value),
+        strength_pos=strength_pos.value, strength_neg=strength_neg.value, weight=weight.value,
+        locked_at=None if lock is None else deg2rad(lock.value),
+        sources={
+            "range_min": lo.source, "range_max": hi.source, "neutral": healthy["neutral"].source,
+            "strength_pos": strength_pos.source, "strength_neg": strength_neg.source,
+            "weight": weight.source,
+            # A joint with no lock is free by definition.
+            "locked_at": "definition" if lock is None else lock.source,
+        },
+    )
+
+
+def _healthy_joint(defaults: Mapping, name: str) -> dict[str, Sourced]:
+    try:
+        table = defaults["joints"][name]
+        out = {field: table[field] for field in _DEFAULT_FIELDS}
+    except (KeyError, TypeError):
+        raise ConfigError(f"defaults: joints.{name} must have {', '.join(_DEFAULT_FIELDS)}") from None
+    for field, entry in out.items():
+        if not isinstance(entry, Sourced) or isinstance(entry.value, tuple):
+            raise ConfigError(f"defaults: joints.{name}.{field} must be a single sourced number")
+    return out
+
+
+def _check_joint_field(joint: str, field: str, where: str) -> None:
+    if joint not in JOINTS:
+        raise ConfigError(f"{where}: unknown joint {joint!r}; joints are {', '.join(JOINTS)}")
+    if field not in CONDITION_FIELDS:
+        raise ConfigError(f"{where}: unknown field {field!r} for joint {joint}; "
+                          f"fields are {', '.join(CONDITION_FIELDS)}")
+
+
+def _parse_overrides(overrides: Mapping) -> tuple[dict[str, dict[str, Sourced]], str | dict | None]:
+    joint: dict[str, dict[str, Sourced]] = {}
+    posture = None
+    for key, new in overrides.items():
+        if key == "hand_posture":
+            if not isinstance(new, (str, Mapping)):
+                raise ConfigError(f"hand_posture: must be a posture name or a table, got {new!r}")
+            posture = new if isinstance(new, str) else dict(new)
+            continue
+        if key.startswith("hand_posture"):
+            raise ConfigError(f"unknown setting {key}")
+        if not key.startswith("joint."):
+            continue
+        parts = key.split(".")
+        if len(parts) != 3:
+            raise ConfigError(f"{key}: write joint.<name>.<field>")
+        _, name, field = parts
+        _check_joint_field(name, field, key)
+        if isinstance(new, bool) or not isinstance(new, (int, float)):
+            raise ConfigError(f"{key}: value must be a number, got {new!r}")
+        joint.setdefault(name, {})[field] = Sourced(float(new), "user")
+    return joint, posture
+
+
+def _parse_condition(raw: Mapping, origin: str) -> Condition:
+    extra = [k for k in raw if k not in _TOP_LEVEL]
+    if extra:
+        raise ConfigError(f"{origin}: unexpected entries {extra}; a condition has {', '.join(_TOP_LEVEL)}")
+    for key in ("name", "description"):
+        if not isinstance(raw.get(key), str):
+            raise ConfigError(f"{origin}: {key} must be text")
+
+    posture = raw.get("hand_posture")
+    if isinstance(posture, Mapping):
+        posture = {key: _read(posture, key, f"{origin}: hand_posture") for key in posture}
+    elif posture is not None and not isinstance(posture, str):
+        raise ConfigError(f"{origin}: hand_posture must be a posture name or a table, got {posture!r}")
+
+    joints = raw.get("joint", {})
+    if not isinstance(joints, Mapping):
+        raise ConfigError(f"{origin}: joint must be tables [joint.<name>]")
+    parsed: dict[str, dict[str, Sourced]] = {}
+    for name, table in joints.items():
+        where = f"{origin}: joint.{name}"
+        if not isinstance(table, Mapping):
+            raise ConfigError(f"{where}: must be a table [joint.{name}]")
+        parsed[name] = {}
+        for field in table:
+            _check_joint_field(name, field, f"{where}.{field}")
+            entry = _read(table, field, where)
+            if isinstance(entry.value, tuple):
+                raise ConfigError(f"{where}.{field}: must be a single number")
+            parsed[name][field] = entry
+    return Condition(name=raw["name"], description=raw["description"], joint=parsed, hand_posture=posture)
+
+
+def _read(table: Mapping, key: str, where: str) -> Sourced:
+    """``read_sourced`` with ``where`` in front of its message."""
+    try:
+        return read_sourced(table, key)
+    except ConfigError as e:
+        raise ConfigError(f"{where}.{e}") from None
+
+
+def _toml_key(key: str) -> str:
+    return key if _BARE_KEY.fullmatch(key) else _toml_string(key)
+
+
+def _toml_string(text: str) -> str:
+    escapes = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\t": "\\t", "\r": "\\r"}
+    out = []
+    for ch in text:
+        if ch in escapes:
+            out.append(escapes[ch])
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            out.append(f"\\u{ord(ch):04x}")
+        else:
+            out.append(ch)
+    return '"' + "".join(out) + '"'
+
+
+def _toml_value(value: float | tuple[float, ...]) -> str:
+    if isinstance(value, tuple):
+        return "[" + ", ".join(_toml_number(x) for x in value) + "]"
+    return _toml_number(value)
+
+
+def _toml_number(x: float) -> str:
+    if math.isfinite(x) and x.is_integer() and abs(x) < 2**53:
+        return str(int(x))
+    return repr(float(x))

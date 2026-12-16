@@ -1,0 +1,16 @@
+# Limited shoulder: reduced shoulder range.
+# Angles in degrees.
+name = "Limited shoulder"
+description = "Reduced shoulder movement: the arm rises less, reaches across less and rotates less."
+
+[joint.shoulder_lift]
+range_min = { value = 0, source = "estimate" }
+range_max = { value = 90, source = "estimate" }
+
+[joint.shoulder_plane]
+range_min = { value = -10, source = "estimate" }
+range_max = { value = 100, source = "estimate" }
+
+[joint.shoulder_rotation]
+range_min = { value = -45, source = "estimate" }
+range_max = { value = 45, source = "estimate" }

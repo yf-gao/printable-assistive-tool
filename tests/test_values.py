@@ -47,6 +47,11 @@ def test_with_overrides_marks_user_and_rejects_unknown_keys():
         with_overrides(load_defaults(), {"bite.fod_mass_g": 30})
 
 
+def test_with_overrides_rejects_plural_joints_prefix():
+    with pytest.raises(ConfigError, match=r"joints\.elbow_bend\.range_max.*joint\.elbow_bend\.range_max"):
+        with_overrides(load_defaults(), {"joints.elbow_bend.range_max": 100})
+
+
 def test_notice_text_is_exact():
     assert NOTICE.startswith("These results come from a model that uses typical condition values")
     assert NOTICE.endswith("does not replace an occupational therapist.")

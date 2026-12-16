@@ -1,0 +1,10 @@
+# Wrist fixed straight: both wrist directions locked at neutral.
+# Angles in degrees.
+name = "Wrist fixed straight"
+description = "The wrist is locked straight in both directions, as with a fused wrist or a rigid splint."
+
+[joint.wrist_bend]
+locked_at = { value = 0, source = "definition" }
+
+[joint.wrist_side]
+locked_at = { value = 0, source = "definition" }
