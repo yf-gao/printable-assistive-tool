@@ -1,0 +1,193 @@
+"""The chair, the table, the dishes and the tested dish positions.
+
+A dish position is ``(from_edge, sideways)``: the distance from the table's
+near edge (the edge closest to the person) to the dish centre, away from the
+person, and the distance from the table's centre line (in line with the
+middle of the person's body) to the dish centre, positive toward the eating
+arm. The table is ``table_width_cm`` wide, centred on that line, and
+``table_depth_cm`` deep. Setups are described in centimetres, as the field
+names say; positions and dishes are returned in metres.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Literal
+
+from easybite.values import ConfigError, Sourced
+
+DISHES = ("plate", "bowl")
+_DISH_FIELDS = ("radius_cm", "inner_radius_cm", "rim_height_cm", "floor_thickness_cm", "food_surface_cm")
+# Slack for a rim that lies exactly on a table edge, in metres.
+_EDGE_TOLERANCE_M = 1e-9
+
+
+@dataclass(frozen=True)
+class Dish:
+    kind: Literal["plate", "bowl"]
+    radius_m: float           # outer rim radius
+    inner_radius_m: float     # radius of the flat floor inside
+    rim_height_m: float       # rim top above the table
+    floor_thickness_m: float  # floor top above the table
+    food_surface_m: float     # food surface above the table
+
+
+@dataclass(frozen=True)
+class SceneSetup:
+    dishes: tuple[str, ...] = ("plate",)
+    from_edge_cm: float = 20.0
+    sideways_cm: float = 5.0
+    radius_cm: float = 5.0
+    seat_height_cm: float = 45.0
+    table_height_cm: float = 74.0
+    edge_distance_cm: float = 10.0
+
+
+def _is_finite_number(x: object) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _setting(section: dict, path: str, key: str) -> float:
+    """``section[key]``, a ``Sourced`` default, as a single finite number."""
+    where = f"{path}.{key}"
+    entry = section.get(key)
+    if not isinstance(entry, Sourced) or isinstance(entry.value, tuple):
+        raise ConfigError(f"{where}: missing or not a single number")
+    value = entry.value
+    if not math.isfinite(value):
+        raise ConfigError(f"{where}: value must be finite, got {value!r}")
+    return value
+
+
+def _scene(defaults: dict) -> dict:
+    scene = defaults.get("scene")
+    if not isinstance(scene, dict):
+        raise ConfigError("scene: missing section")
+    return scene
+
+
+def _ring_points(defaults: dict) -> int:
+    n = _setting(_scene(defaults), "scene", "ring_points")
+    if not n.is_integer() or n < 1:
+        raise ConfigError(f"scene.ring_points must be a whole number of at least 1, got {n:g}")
+    return int(n)
+
+
+def _check_position(setup: SceneSetup) -> None:
+    for field in ("from_edge_cm", "sideways_cm", "radius_cm"):
+        value = getattr(setup, field)
+        if not _is_finite_number(value):
+            raise ConfigError(f"{field} must be a finite number, got {value!r}")
+    if setup.radius_cm < 0:
+        raise ConfigError(f"radius_cm must not be negative, got {setup.radius_cm:g}")
+
+
+def dish(kind: str, defaults: dict) -> Dish:
+    """The ``[scene.<kind>]`` dish of ``defaults``, in metres.
+
+    Raises ``ConfigError`` for an unknown kind or an impossible shape.
+    """
+    if kind not in DISHES:
+        raise ConfigError(f"unknown dish {kind!r}; dishes are {', '.join(DISHES)}")
+    section = _scene(defaults).get(kind)
+    if not isinstance(section, dict):
+        raise ConfigError(f"scene.{kind}: missing section")
+    cm = {f: _setting(section, f"scene.{kind}", f) for f in _DISH_FIELDS}
+    for f, v in cm.items():
+        if v <= 0:
+            raise ConfigError(f"scene.{kind}.{f} must be greater than 0, got {v:g}")
+    if cm["inner_radius_cm"] >= cm["radius_cm"]:
+        raise ConfigError(f"scene.{kind}.inner_radius_cm must be smaller than radius_cm "
+                          f"({cm['radius_cm']:g}), got {cm['inner_radius_cm']:g}")
+    if cm["floor_thickness_cm"] >= cm["rim_height_cm"]:
+        raise ConfigError(f"scene.{kind}.floor_thickness_cm must be smaller than rim_height_cm "
+                          f"({cm['rim_height_cm']:g}), got {cm['floor_thickness_cm']:g}")
+    if cm["food_surface_cm"] <= cm["floor_thickness_cm"]:
+        raise ConfigError(f"scene.{kind}.food_surface_cm must be above floor_thickness_cm "
+                          f"({cm['floor_thickness_cm']:g}), got {cm['food_surface_cm']:g}")
+    return Dish(kind, *(cm[f] / 100.0 for f in _DISH_FIELDS))
+
+
+def dish_points(setup: SceneSetup, defaults: dict) -> list[tuple[float, float]]:
+    """The tested dish positions ``(from_edge_m, sideways_m)``.
+
+    The selected position comes first. When ``radius_cm`` is above 0 a ring
+    of ``scene.ring_points`` evenly spaced points at that radius follows,
+    starting straight away from the person and turning toward the eating arm.
+    """
+    _check_position(setup)
+    centre = (setup.from_edge_cm / 100.0, setup.sideways_cm / 100.0)
+    if setup.radius_cm == 0:
+        return [centre]
+    n = _ring_points(defaults)
+    r = setup.radius_cm / 100.0
+    ring = [
+        (centre[0] + r * math.cos(2.0 * math.pi * k / n), centre[1] + r * math.sin(2.0 * math.pi * k / n))
+        for k in range(n)
+    ]
+    return [centre, *ring]
+
+
+def _check_setup(setup: SceneSetup) -> None:
+    dishes = setup.dishes
+    if isinstance(dishes, str) or not isinstance(dishes, (tuple, list)):
+        raise ConfigError(f"dishes must be a list of dish names, got {dishes!r}")
+    if not dishes:
+        raise ConfigError(f"tick at least one dish ({', '.join(DISHES)})")
+    for kind in dishes:
+        if kind not in DISHES:
+            raise ConfigError(f"unknown dish {kind!r}; dishes are {', '.join(DISHES)}")
+        if dishes.count(kind) > 1:
+            raise ConfigError(f"dishes: {kind} is listed twice")
+    _check_position(setup)
+    for field in ("seat_height_cm", "table_height_cm", "edge_distance_cm"):
+        value = getattr(setup, field)
+        if not _is_finite_number(value):
+            raise ConfigError(f"{field} must be a finite number, got {value!r}")
+    for field in ("seat_height_cm", "table_height_cm"):
+        if getattr(setup, field) <= 0:
+            raise ConfigError(f"{field} must be greater than 0, got {getattr(setup, field):g}")
+    if setup.edge_distance_cm < 0:
+        raise ConfigError(f"edge_distance_cm must not be negative, got {setup.edge_distance_cm:g}")
+
+
+def _on_table(point: tuple[float, float], rim_m: float, depth_m: float, half_width_m: float) -> bool:
+    from_edge, sideways = point
+    return (from_edge - rim_m >= -_EDGE_TOLERANCE_M
+            and from_edge + rim_m <= depth_m + _EDGE_TOLERANCE_M
+            and abs(sideways) + rim_m <= half_width_m + _EDGE_TOLERANCE_M)
+
+
+def validate_scene(setup: SceneSetup, defaults: dict) -> None:
+    """Raise ``ConfigError`` unless ``setup`` can be simulated.
+
+    At least one known dish must be ticked, every number must be finite and
+    in range, and for every ticked dish at every tested point the whole rim
+    circle must lie within the table top.
+    """
+    _check_setup(setup)
+    scene = _scene(defaults)
+    depth_cm = _setting(scene, "scene", "table_depth_cm")
+    width_cm = _setting(scene, "scene", "table_width_cm")
+    for field, value in (("table_depth_cm", depth_cm), ("table_width_cm", width_cm)):
+        if value <= 0:
+            raise ConfigError(f"scene.{field} must be greater than 0, got {value:g}")
+    depth_m, half_width_m = depth_cm / 100.0, width_cm / 200.0
+    table = f"the {depth_cm:g} cm deep, {width_cm:g} cm wide table top"
+    centre, *ring = dish_points(setup, defaults)
+    dishes = [dish(kind, defaults) for kind in setup.dishes]
+    for d in dishes:
+        if not _on_table(centre, d.radius_m, depth_m, half_width_m):
+            raise ConfigError(
+                f"the {d.kind} at from_edge_cm {setup.from_edge_cm:g}, sideways_cm {setup.sideways_cm:g} "
+                f"is off the table: its rim ({d.radius_m * 100:g} cm radius) must lie within {table}"
+            )
+    for d in dishes:
+        for from_edge, sideways in ring:
+            if not _on_table((from_edge, sideways), d.radius_m, depth_m, half_width_m):
+                raise ConfigError(
+                    f"radius_cm {setup.radius_cm:g} puts the {d.kind} off the table at the tested point "
+                    f"{from_edge * 100:.3g} cm from the edge, {sideways * 100:.3g} cm sideways; "
+                    f"its rim ({d.radius_m * 100:g} cm radius) must lie within {table}"
+                )
