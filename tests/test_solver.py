@@ -1,12 +1,13 @@
 import dataclasses
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 import easybite.solver
-from conftest import Qn, build, found, solve
-from easybite.bite import ScoopChoice, timeline
+from conftest import Q, Qn, build, found, solve
+from easybite.bite import COLLISION_SCALE_M, ConstraintValue, ScoopChoice, timeline
 from easybite.curve import JointCurve
 from easybite.pose import Pose
 from easybite.solver import START_POSTURES, all_rule_values, phase_at, solve_bite
@@ -37,9 +38,9 @@ def test_the_scoop_is_real():
     wp = lambda t: sim.working_point(r.curve.at(np.array([t]))[0])
     (p0, a0), (pm, _), (p1, a1) = wp(seg.t0), wp((seg.t0 + seg.t1) / 2), wp(seg.t1)
     tilt = lambda a: math.degrees(math.acos(np.clip(a[:, 2] @ [0, 0, 1], -1, 1)))
-    assert 20.5 <= tilt(a0) <= 41.5 and tilt(a1) <= 10.5                 # enters tilted, leaves level (rule met to feasible_below)
-    assert np.linalg.norm((p1 - p0)[:2]) >= 0.015                         # travels through the food (2 cm stroke)
-    assert pm[2] <= min(p0[2], p1[2]) - 0.0025                            # dips in the middle (0.5 cm deep)
+    assert 19.5 <= tilt(a0) <= 40.5 and tilt(a1) <= 10.5                 # enters tilted, leaves level (rule met to feasible_below)
+    assert np.linalg.norm((p1 - p0)[:2]) >= 0.03                          # travels through the food
+    assert pm[2] <= min(p0[2], p1[2]) - 0.005                             # dips in the middle
     assert a0[2, 0] < 0                                                   # pitch scoop: the tip is the low end on entry
 @slow
 def test_roll_scoop_leads_with_an_edge():
@@ -126,9 +127,9 @@ def test_no_style_allowed_is_an_error_in_the_call():
 # --- beyond the brief ---------------------------------------------------------------------------
 
 def test_a_stroke_that_cannot_fit_the_dish_is_an_error_in_the_call():
-    # Plate inner radius 10 cm: 10 − 9 − 2/2 = 0 cm of room for the stroke's centre.
+    # Plate inner radius 10 cm: 10 − 8 − 4/2 = 0 cm of room for the stroke's centre.
     with pytest.raises(ConfigError) as caught:
-        solve(**{"bite.scoop_edge_margin_cm": 9})
+        solve(**{"bite.scoop_edge_margin_cm": 8})
     for name in ("bite.scoop_stroke_cm", "bite.scoop_edge_margin_cm", "plate"):
         assert name in str(caught.value)
 
@@ -224,3 +225,69 @@ def test_a_warm_start_is_not_moved():
 def test_start_table_clearance_is_checked(key, bad, words):
     with pytest.raises(ConfigError, match=f"{key} {words}"):
         solve(**{key: bad})
+
+
+# --- naming the blocker (hand-built postures, no solve) -------------------------------------------
+
+S = easybite.solver._settings(D)
+PITCH = timeline("spoon", "pitch", D)
+STRAIGHT_ARM_IN_THE_TABLE = dict(shoulder_plane=80, shoulder_lift=30)    # elbow straight, the hand inside the table
+
+
+def blocker_at(sim, t, q):
+    return easybite.solver._name_blocker(sim, PITCH, ScoopChoice(), t, q, D, S)
+
+
+def over(sim, t, q):
+    values = easybite.solver.rule_values(sim, PITCH, ScoopChoice(), t, q, D)
+    return {v.group for v in values if v.value > S.feasible_below}
+
+
+def test_a_locked_joint_is_named_before_a_collision():
+    sim = build(**{"joint.elbow_bend.locked_at": 0})
+    q = Q(sim, **STRAIGHT_ARM_IN_THE_TABLE)
+    assert "collision" in over(sim, 1.1, q)                          # the hand is in the table as well
+    b = blocker_at(sim, 1.1, q)
+    assert (b.kind, b.subject, b.phase) == ("range", "elbow_bend", "load") and "locked at 0°" in b.detail
+
+
+def test_a_healthy_arm_blocked_by_the_table_is_a_collision():
+    sim = build(); q = Q(sim, **STRAIGHT_ARM_IN_THE_TABLE)
+    b = blocker_at(sim, 1.1, q)
+    assert (b.kind, b.subject) == ("collision", "hand–table")
+    worst = max(v.value for v in easybite.solver.rule_values(sim, PITCH, ScoopChoice(), 1.1, q, D)
+                if v.subject == "hand-table")
+    assert b.detail.startswith(f"{worst * COLLISION_SCALE_M * 1000:.1f} mm inside")
+
+
+def test_a_weak_shoulder_is_still_named_strength():
+    sim = build(**{f"joint.{j}.strength_scale": 0.01 for j in ("shoulder_plane", "shoulder_lift", "shoulder_rotation")})
+    q = Q(sim, shoulder_plane=80, shoulder_lift=60, elbow_bend=60)
+    assert "collision" in over(sim, 1.1, q)
+    b = blocker_at(sim, 1.1, q)
+    assert b.kind == "strength" and b.subject.startswith("shoulder")
+
+
+def _attempt(values, Q_rows):
+    return easybite.solver._KeyAttempt(np.array(Q_rows), ScoopChoice(), 0.0, max(v.value for _, v in values), tuple(values))
+
+
+def test_only_the_in_dish_rule_failing_is_unknown_not_a_range():
+    sim = build(**{"joint.elbow_bend.locked_at": 0})
+    t0 = PITCH.segments[1].t0
+    values = [(0.0, ConstraintValue("collision", "collision", "hand-table", -1.0)),
+              (t0, ConstraintValue("in_dish", "task", "stroke", 0.8))]
+    problem = SimpleNamespace(instants=[0.0, t0])
+    b = easybite.solver._closest_blocker(sim, PITCH, problem, _attempt(values, [Q(sim), Q(sim)]), D, S)
+    assert (b.kind, b.subject, b.phase) == ("unknown", "stroke", "load")
+    assert "does not fit in the dish" in easybite.solver._sentence(b)
+
+
+def test_the_blocker_is_looked_for_at_the_earliest_failing_instant():
+    sim = build(); bad = Q(sim, **STRAIGHT_ARM_IN_THE_TABLE)
+    carry, load = 2.2, 1.1
+    values = [(carry, ConstraintValue("collision", "collision", "hand-table", 5.0)),    # listed first, later in time
+              (load, ConstraintValue("collision", "collision", "hand-table", 1.0))]
+    problem = SimpleNamespace(instants=[load, carry])
+    b = easybite.solver._closest_blocker(sim, PITCH, problem, _attempt(values, [bad, bad]), D, S)
+    assert b.phase == "load" and b.detail.endswith("at 1.10 s")

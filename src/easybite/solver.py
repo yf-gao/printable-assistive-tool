@@ -21,7 +21,15 @@
 
 The verified variant with the lowest movement cost is the result. A variant
 that is not found carries a ``Blocker``: what kept the closest attempt from
-meeting the rules, and in which phase. The optimiser's own success flag
+meeting the rules, and in which phase. It is looked for at the earliest
+failing instant of the closest stage A attempt, or at the worst failing
+instant of the last stage B curve, in this order: a locked joint whose
+release lowers the instant's largest rule value (``range``, the joint
+lowering it most), a strength limit, a collision, a free joint within
+``near_bound_deg`` of a bound whose release lowers it (``range``), else
+``unknown``. When only the rule that the stroke stays in the dish fails,
+the blocker is ``unknown`` with subject ``stroke``: the stroke does not fit
+in the dish at a reachable place. The optimiser's own success flag
 never decides an outcome; ``converged`` only says whether the cost may not
 be the lowest. Problems are built once per model, variant and grid step and
 remembered on the model's ``SymModel``; ``PROBLEMS_BUILT`` counts them. The
@@ -40,8 +48,8 @@ from typing import Literal
 
 import numpy as np
 
-from easybite.bite import (ConstraintValue, ScoopChoice, Timeline, choice_values, external_force, rule_values,
-                           timeline)
+from easybite.bite import (COLLISION_SCALE_M, ConstraintValue, ScoopChoice, Timeline, choice_values, external_force,
+                           rule_values, timeline)
 from easybite.condition import JOINTS
 from easybite.cost import CostParts, movement_cost
 from easybite.curve import JointCurve, fit_curve
@@ -262,12 +270,45 @@ def _bound_words(sim: SimModel, q: np.ndarray, j: int) -> str:
     return f"at its {side} limit of {math.degrees(bound):.0f}°"
 
 
+_NO_ROOM = "the stroke does not fit in the dish at a reachable place"
+
+
+def _choice_names(sim: SimModel, tl: Timeline, choice: ScoopChoice, defaults: dict) -> set[str]:
+    """Names of the rules on the scoop choice alone (the stroke stays in the dish); none for a fork."""
+    return {v.name for v in choice_values(sim, choice, defaults)} if tl.kind == "spoon" else set()
+
+
+def _no_room(tl: Timeline) -> Blocker:
+    """The blocker when only the rules on the scoop choice fail."""
+    stroke = tl.segments[1]
+    return Blocker("unknown", stroke.phase, "stroke", f"{_NO_ROOM} at {stroke.t0:.2f} s")
+
+
 def _name_blocker(sim: SimModel, tl: Timeline, choice: ScoopChoice, t: float, q: np.ndarray, defaults: dict,
                   s: _Settings) -> Blocker:
-    """What blocks posture ``q`` at instant ``t``: strength, else a collision, else a joint's range, else unknown."""
+    """What blocks posture ``q`` at instant ``t``.
+
+    In order: a locked joint whose release lowers the instant's largest rule
+    value (the one lowering it most), a strength limit, a collision, a free
+    joint near a bound whose release lowers it, else unknown.
+    """
     values = rule_values(sim, tl, choice, t, q, defaults)
     phase = tl.segment_at(t).phase
     over = [v for v in values if v.value > s.feasible_below]
+    largest = _largest(values)
+
+    def most_freeing(joints) -> int | None:
+        best, best_gain = None, 0.0
+        for j in joints:
+            for moved in _release(sim, q, j, s):
+                gain = largest - _largest(rule_values(sim, tl, choice, t, moved, defaults))
+                if gain > best_gain:
+                    best, best_gain = j, gain
+        return best
+
+    locked = most_freeing(j for j in range(len(JOINTS)) if not sim.free[j])
+    if locked is not None:
+        return Blocker("range", phase, JOINTS[locked], f"{_bound_words(sim, q, locked)} at {t:.2f} s")
     strength = [v for v in over if v.group == "strength"]
     if strength:
         worst = max(strength, key=lambda v: v.value)
@@ -277,14 +318,8 @@ def _name_blocker(sim: SimModel, tl: Timeline, choice: ScoopChoice, t: float, q:
     if collision:
         worst = max(collision, key=lambda v: v.value)
         return Blocker("collision", phase, _pair(worst.subject),
-                       f"{worst.value * 2:.1f} mm inside the collision margin at {t:.2f} s")
-    largest = _largest(values)
-    best, best_gain = None, 0.0
-    for j in range(len(JOINTS)):
-        for moved in _release(sim, q, j, s):
-            gain = largest - _largest(rule_values(sim, tl, choice, t, moved, defaults))
-            if gain > best_gain:
-                best, best_gain = j, gain
+                       f"{worst.value * COLLISION_SCALE_M * 1000:.1f} mm inside the collision margin at {t:.2f} s")
+    best = most_freeing(j for j in range(len(JOINTS)) if sim.free[j])
     if best is not None:
         return Blocker("range", phase, JOINTS[best], f"{_bound_words(sim, q, best)} at {t:.2f} s")
     return Blocker("unknown", phase, "working_end", "target out of reach")
@@ -299,6 +334,8 @@ def _sentence(b: Blocker) -> str:
     if b.kind == "collision":
         first, second = b.subject.split("–", 1)
         return f"the {first.replace('_', ' ')} cannot keep clear of the {second.replace('_', ' ')} during {during}"
+    if b.subject == "stroke":
+        return f"{_NO_ROOM} during {during}"
     return f"the target is out of reach during {during}"
 
 
@@ -410,11 +447,21 @@ def _stage_a_variant(sim: SimModel, style: str | None, kind: str, defaults: dict
     if feasible:
         return _Variant(name, tl, "not_refined", "feasible at the key instants", feasible[0].worst, feasible[0]), feasible
     closest = min(attempts, key=lambda a: a.worst)
-    t = next(t for t, v in closest.values if v.value > s.feasible_below)
-    q = closest.Q[list(problem.instants).index(t)] if t in problem.instants else closest.Q[1]
-    blocker = _name_blocker(sim, tl, closest.choice, t, q, defaults, s)
+    blocker = _closest_blocker(sim, tl, problem, closest, defaults, s)
     return _Variant(name, tl, "not_found", f"no starting guess met every rule at the key instants: {_sentence(blocker)}",
                     closest.worst, closest, blocker), []
+
+
+def _closest_blocker(sim: SimModel, tl: Timeline, problem: StageA, closest: _KeyAttempt, defaults: dict,
+                     s: _Settings) -> Blocker:
+    """The blocker of stage A's closest attempt, at its earliest failing instant."""
+    choice_only = _choice_names(sim, tl, closest.choice, defaults)
+    failing = [t for t, v in closest.values if v.value > s.feasible_below and v.name not in choice_only]
+    if not failing:
+        return _no_room(tl)
+    t = min(failing)
+    q = closest.Q[list(problem.instants).index(t)] if t in problem.instants else closest.Q[1]
+    return _name_blocker(sim, tl, closest.choice, t, q, defaults, s)
 
 
 def _measure(sim: SimModel, tl: Timeline, choice: ScoopChoice, curve: JointCurve, times: np.ndarray,
@@ -487,7 +534,7 @@ def _refine_variant(sim: SimModel, v: _Variant, defaults: dict, s: _Settings, pa
         choice = _wrap(choice)
         curve = JointCurve(tl.T, control)
         values = all_rule_values(sim, tl, choice, fine, curve.at(fine), defaults)
-        t_worst, worst = max(values, key=lambda tv: tv[1].value)
+        _, worst = max(values, key=lambda tv: tv[1].value)
         if worst.value <= s.feasible_below:
             measured = _measure(sim, tl, choice, curve, fine, params, defaults)
             reason = "verified on the fine grid" + (f" after {refinements} refinements" if refinements else "")
@@ -503,8 +550,14 @@ def _refine_variant(sim: SimModel, v: _Variant, defaults: dict, s: _Settings, pa
         else:
             dt /= 2
             problem = _stage_b(sim, tl, dt, defaults, s)
-    q = curve.at(np.array([t_worst]))[0]
-    blocker = _name_blocker(sim, tl, choice, t_worst, q, defaults, s)
+    choice_only = _choice_names(sim, tl, choice, defaults)
+    posture_failing = [(t, value) for t, value in values
+                       if value.value > s.feasible_below and value.name not in choice_only]
+    if posture_failing:
+        t_fail = max(posture_failing, key=lambda tv: tv[1].value)[0]
+        blocker = _name_blocker(sim, tl, choice, t_fail, curve.at(np.array([t_fail]))[0], defaults, s)
+    else:
+        blocker = _no_room(tl)
     return dataclasses.replace(
         v, outcome="not_found", worst=worst.value, blocker=blocker, refinements=refinements,
         reason=f"the curve broke a rule on the fine grid after {refinements} refinements: {_sentence(blocker)}")

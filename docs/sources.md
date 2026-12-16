@@ -84,6 +84,7 @@ secondary source named here.
   abstract the design names. Its scoop was "chosen empirically ... based
   on our observations of a normal-looking scooping motion" for a robot
   arm; it is not a measurement of people.
+  Its numbers are recorded beside the scoop rows but not adopted.
 
 ## Values changed by this check
 
@@ -99,9 +100,6 @@ secondary source named here.
 | `joints.shoulder_rotation.weight` | 3 | 4 | [KK] |
 | `joints.forearm_rotation.weight` | 1.5 | 1 | [KK] |
 | `joints.wrist_side.weight` | 2 | 3.5 | [KK] |
-| `bite.scoop_entry_tilt_deg` | 30 | 31 | [LB] |
-| `bite.scoop_stroke_cm` | 4 | 2 | [LB] |
-| `bite.scoop_depth_cm` | 1 | 0.5 | [LB] |
 
 ## Joint weights: mapping from Kee and Karwowski 2003
 
@@ -371,9 +369,9 @@ The bite task (`[bite]`).
 | `bite.position_tolerance_mm` | 3 | estimate | Not checked. | estimate |
 | `bite.stroke_position_tolerance_mm` | 2 | estimate | Not checked. | estimate |
 | `bite.spoon_level_tolerance_deg` | 15 | estimate | Not checked. | estimate |
-| `bite.scoop_entry_tilt_deg` | 31 | Leroux and Brisebois 2018 | §II.B, eq. 7 [LB]: y(z) = −0.025z³ + 0.225z² − 0.6z (cm) starts at slope −0.6, a tilt of arctan 0.6 = 30.96°, rounded. Was 30. | verified |
-| `bite.scoop_stroke_cm` | 2 | Leroux and Brisebois 2018 | §II.B [LB]: 'going down 0.5cm while going forward 2cm'. Was 4. | verified |
-| `bite.scoop_depth_cm` | 0.5 | Leroux and Brisebois 2018 | §II.B [LB], as scoop_stroke_cm. The source's path ends at its lowest point; the model's dips mid-stroke and comes back up. Was 1. | verified |
+| `bite.scoop_entry_tilt_deg` | 30 | estimate | Not adopted: [LB] §II.B, eq. 7, y(z) = −0.025z³ + 0.225z² − 0.6z (cm), starts at slope −0.6, a tilt of arctan 0.6 = 30.96° (31°). That is a robot trajectory chosen by eye for another spoon and food, not a measurement of people, so this stays an estimate. | estimate |
+| `bite.scoop_stroke_cm` | 4 | estimate | Not adopted: [LB] §II.B gives 'going down 0.5cm while going forward 2cm'. Not a measurement of people, and 2 cm is under half the example spoon's 55 mm bowl, so this stays an estimate. | estimate |
+| `bite.scoop_depth_cm` | 1 | estimate | Not adopted: [LB] §II.B gives 0.5 cm (see scoop_stroke_cm), its path ending at its lowest point; this stays an estimate. | estimate |
 | `bite.scoop_drag_n` | 1 | estimate | Not checked. | estimate |
 | `bite.scoop_tilt_tolerance_deg` | 10 | estimate | Not checked. | estimate |
 | `bite.fork_descent_cm` | 2 | estimate | Not checked. | estimate |

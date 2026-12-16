@@ -45,17 +45,17 @@ def test_key_instants():
 C = lambda: sim.dish_centre()                       # heading 0, no offset in the tests below
 def at(style, s): return scoop_target(sim, timeline("spoon", style, D), ScoopChoice(), 0.6 + s * 1.0, D)
 def test_stroke_path_dips_and_travels():
-    assert at("pitch", 0.0)[0] == pytest.approx(C() + [-0.01, 0, 0], abs=1e-9)
-    assert at("pitch", 0.5)[0] == pytest.approx(C() + [0, 0, -0.005], abs=1e-9)
-    assert at("pitch", 1.0)[0] == pytest.approx(C() + [0.01, 0, 0], abs=1e-9)
+    assert at("pitch", 0.0)[0] == pytest.approx(C() + [-0.02, 0, 0], abs=1e-9)
+    assert at("pitch", 0.5)[0] == pytest.approx(C() + [0, 0, -0.01], abs=1e-9)
+    assert at("pitch", 1.0)[0] == pytest.approx(C() + [0.02, 0, 0], abs=1e-9)
 def test_pitch_scoop_enters_tip_down_and_ends_level():
     a0 = at("pitch", 0.0)[1]; a1 = at("pitch", 1.0)[1]
-    assert a0[:, 0] == pytest.approx([math.cos(math.radians(31)), 0, -math.sin(math.radians(31))], abs=1e-9)
+    assert a0[:, 0] == pytest.approx([math.cos(math.radians(30)), 0, -math.sin(math.radians(30))], abs=1e-9)
     assert a1[:, 0] == pytest.approx([1, 0, 0], abs=1e-9) and a1[:, 2] == pytest.approx([0, 0, 1], abs=1e-9)
 def test_roll_left_leads_with_its_left_edge_down():
     a0 = at("roll_left", 0.0)[1]; a1 = at("roll_left", 1.0)[1]
     assert a0[:, 0] == pytest.approx([0, -1, 0], abs=1e-9)                    # handle level, across the travel
-    assert a0[:, 1] == pytest.approx([math.cos(math.radians(31)), 0, -math.sin(math.radians(31))], abs=1e-9)
+    assert a0[:, 1] == pytest.approx([math.cos(math.radians(30)), 0, -math.sin(math.radians(30))], abs=1e-9)
     assert a1[:, 2] == pytest.approx([0, 0, 1], abs=1e-9)
 def test_roll_right_leads_with_its_right_edge_down():
     a0 = at("roll_right", 0.0)[1]; right = -a0[:, 1]
@@ -66,7 +66,7 @@ def test_axes_are_rotations():
 def test_heading_and_offset_move_the_stroke():
     tl = timeline("spoon", "pitch", D)
     p, _ = scoop_target(sim, tl, ScoopChoice(heading=math.pi / 2, offset_x=0.01), 0.6, D)
-    assert p == pytest.approx(C() + [0.01, -0.01, 0], abs=1e-9)
+    assert p == pytest.approx(C() + [0.01, -0.02, 0], abs=1e-9)
 def test_no_target_outside_the_stroke():
     tl = timeline("spoon", "pitch", D); assert scoop_target(sim, tl, ScoopChoice(), 3.0, D) is None
 def test_press_target_descends_two_centimetres():
@@ -228,7 +228,7 @@ def test_press_and_edge_numbers_come_from_the_defaults():
     assert external_force(fork_sim, tf, ScoopChoice(), 0.9, with_overrides(D, {"bite.fork_press_fraction": 0.6})) \
         == pytest.approx([0, 0, 5])                                    # s = 0.5, inside the last 60%
     assert external_force(fork_sim, tf, ScoopChoice(), 0.9, D) == pytest.approx([0, 0, 0])
-    wide = with_overrides(D, {"bite.scoop_edge_margin_cm": 4})        # r = 10 − 4 − 1 = 5 cm
+    wide = with_overrides(D, {"bite.scoop_edge_margin_cm": 3})        # r = 10 − 3 − 2 = 5 cm
     assert choice_values(sim, ScoopChoice(offset_x=0.06), D)[0].value <= 0
     assert choice_values(sim, ScoopChoice(offset_x=0.06), wide)[0].value > 0
     q = ik(fork_sim, press_target(fork_sim, tf, 0.9, D) + [0.004, 0, 0])   # 4 mm off the press path

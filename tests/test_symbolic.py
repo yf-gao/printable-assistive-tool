@@ -113,7 +113,12 @@ def test_params_vector_round_trips_through_unpack():
 
 def test_clearance_follows_the_dish_parameter():
     # One posture and one expression; only the dish's place in p changes.
-    q = ik(sim, sim.dish_centre() + np.array([0.0, 0.0, 0.02]))     # spoon just above the food
+    # The spoon's axes are given as well as its place, so the spoon (and so
+    # every distance from it) does not depend on which posture ik returns:
+    # pointing left (+y), tip 50° down.
+    tilt = math.radians(50)
+    axes = np.array([[0.0, -1.0, 0.0], [math.cos(tilt), 0.0, math.sin(tilt)], [-math.sin(tilt), 0.0, math.cos(tilt)]])
+    q = ik(sim, sim.dish_centre() + np.array([0.0, 0.0, 0.02]), axes)   # spoon just above the food
     expr = sym.clearance(sym_q, sym_p, ("utensil", "dish_floor"))
     near = params_of(sim, D).vector(); d_near = sim.distances(q, [("utensil", "dish_floor")])[0]
     sim.set_dish("plate", 0.45, -0.40); far = params_of(sim, D).vector()

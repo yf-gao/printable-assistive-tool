@@ -193,9 +193,9 @@ clearance_cm                 = { value = 5, source = "estimate" }
 position_tolerance_mm        = { value = 3, source = "estimate" }
 stroke_position_tolerance_mm = { value = 2, source = "estimate" }
 spoon_level_tolerance_deg    = { value = 15, source = "estimate" }
-scoop_entry_tilt_deg         = { value = 31, source = "Leroux and Brisebois 2018" }
-scoop_stroke_cm              = { value = 2, source = "Leroux and Brisebois 2018" }
-scoop_depth_cm               = { value = 0.5, source = "Leroux and Brisebois 2018" }
+scoop_entry_tilt_deg         = { value = 30, source = "estimate" }
+scoop_stroke_cm              = { value = 4, source = "estimate" }
+scoop_depth_cm               = { value = 1, source = "estimate" }
 scoop_drag_n                 = { value = 1, source = "estimate" }
 scoop_tilt_tolerance_deg     = { value = 10, source = "estimate" }
 fork_descent_cm              = { value = 2, source = "estimate" }
