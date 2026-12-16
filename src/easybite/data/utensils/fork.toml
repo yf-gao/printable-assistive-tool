@@ -1,0 +1,9 @@
+# Example fork shipped with easybite, built by tools/make_example_utensils.py.
+kind = "fork"
+units = "mm"
+handle_seat = [40, 0, 1.25]   # on the handle's axis, 40 mm from its free end
+handle_direction = [1, 0, 0]
+working_end = [180, 0, -11.12]
+up = [0, 0, 1]
+press_direction = [0.94, 0, -0.34]
+mass_g = 30

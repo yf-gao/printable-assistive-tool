@@ -1,0 +1,8 @@
+# Example spoon shipped with easybite, built by tools/make_example_utensils.py.
+kind = "spoon"
+units = "mm"
+handle_seat = [40, 0, 1.25]   # on the handle's axis, 40 mm from its free end
+handle_direction = [1, 0, 0]
+working_end = [152.5, 0, -1.25]
+up = [0, 0, 1]
+mass_g = 35
