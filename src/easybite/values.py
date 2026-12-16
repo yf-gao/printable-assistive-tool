@@ -1,0 +1,141 @@
+"""Sourced numbers, unit conversions, default loading and notice text.
+
+Every number easybite uses carries a source: a citation, "estimate",
+"definition" or "user". In TOML files a number is written
+``{ value = ..., source = "..." }``; in Python it becomes a ``Sourced``.
+"""
+
+from __future__ import annotations
+
+import copy
+import math
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass
+from importlib import resources
+
+NOTICE = (
+    "These results come from a model that uses typical condition values which have not "
+    "been validated on people with these conditions. This is not a medical device and "
+    "does not replace an occupational therapist."
+)
+
+TABLE_REST_NOTE = (
+    "The arm cannot rest on the table in this version, so shoulder effort is overstated "
+    "for people who would prop their elbow."
+)
+
+# Override keys with these prefixes belong to condition settings, not to the defaults.
+_CONDITION_OVERRIDE_PREFIXES = ("joint.", "hand_posture")
+
+
+class ConfigError(ValueError):
+    """A configuration value is missing, malformed or out of range."""
+
+
+@dataclass(frozen=True)
+class Sourced:
+    """A number, or a tuple of numbers, together with where it comes from."""
+
+    value: float | tuple[float, ...]
+    source: str
+
+
+def _number(x: object, where: str) -> float:
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        raise ConfigError(f"{where}: value must be a number, got {x!r}")
+    return float(x)
+
+
+def _to_value(raw: object, where: str) -> float | tuple[float, ...]:
+    if isinstance(raw, (list, tuple)):
+        return tuple(_number(x, where) for x in raw)
+    return _number(raw, where)
+
+
+def _sourced(entry: object, where: str) -> Sourced:
+    if not isinstance(entry, Mapping):
+        raise ConfigError(f"{where}: must be written {{ value = ..., source = \"...\" }}, got {entry!r}")
+    if "value" not in entry:
+        raise ConfigError(f"{where}: missing value")
+    source = entry.get("source")
+    if not isinstance(source, str) or not source.strip():
+        raise ConfigError(f"{where}: missing source (a citation, \"estimate\", \"definition\" or \"user\")")
+    extra = set(entry) - {"value", "source"}
+    if extra:
+        raise ConfigError(f"{where}: unexpected fields {sorted(extra)}")
+    return Sourced(_to_value(entry["value"], where), source)
+
+
+def read_sourced(table: Mapping, key: str) -> Sourced:
+    """Read ``table[key]``, which must be ``{ value = ..., source = "..." }``."""
+    if key not in table:
+        raise ConfigError(f"{key}: missing")
+    return _sourced(table[key], key)
+
+
+def _convert(node: Mapping, path: str) -> dict:
+    out: dict = {}
+    for key, v in node.items():
+        where = f"{path}.{key}" if path else key
+        if isinstance(v, Mapping) and ("value" in v or "source" in v):
+            out[key] = _sourced(v, where)
+        elif isinstance(v, Mapping):
+            out[key] = _convert(v, where)
+        elif isinstance(v, str):
+            out[key] = v
+        else:
+            raise ConfigError(f"{where}: number without a source; write {{ value = ..., source = \"...\" }}")
+    return out
+
+
+def load_defaults() -> dict:
+    """The packaged defaults.toml, every number a ``Sourced``. A fresh copy each call."""
+    text = resources.files("easybite").joinpath("data/defaults.toml").read_text(encoding="utf-8")
+    return _convert(tomllib.loads(text), "")
+
+
+def with_overrides(defaults: dict, overrides: Mapping[str, float]) -> dict:
+    """A copy of ``defaults`` with dotted keys such as ``"bite.food_mass_g"`` replaced.
+
+    Each replaced number gets source ``"user"``. Keys starting ``"joint."`` or
+    ``"hand_posture"`` are condition overrides and are ignored here. An unknown
+    key raises ``ConfigError`` naming it.
+    """
+    out = copy.deepcopy(defaults)
+    for key, new in overrides.items():
+        if key.startswith(_CONDITION_OVERRIDE_PREFIXES):
+            continue
+        *parents, leaf = key.split(".")
+        node = out
+        for part in parents:
+            node = node.get(part) if isinstance(node, dict) else None
+        old = node.get(leaf) if isinstance(node, dict) else None
+        if not isinstance(old, Sourced):
+            raise ConfigError(f"unknown setting {key}")
+        if isinstance(old.value, tuple):
+            value = _to_value(new, key)
+            if not isinstance(value, tuple) or len(value) != len(old.value):
+                raise ConfigError(f"{key}: expected {len(old.value)} numbers, got {new!r}")
+        else:
+            value = _number(new, key)
+        node[leaf] = Sourced(value, "user")
+    return out
+
+
+def deg2rad(x):
+    return x * (math.pi / 180.0)
+
+
+def rad2deg(x):
+    return x * (180.0 / math.pi)
+
+
+def mm(x_m) -> float:
+    """Metres to millimetres."""
+    return float(x_m) * 1000.0
+
+
+def from_mm(x_mm) -> float:
+    """Millimetres to metres."""
+    return float(x_mm) / 1000.0

@@ -1,0 +1,33 @@
+[project]
+name = "easybite"
+version = "0.1.0"
+description = "Simulates a seated person eating with a spoon or fork to judge how comfortable a holder's utensil pose is."
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "mujoco>=4.1",
+    "casadi>=3.8",
+    "numpy",
+    "scipy",
+    "trimesh",
+    "manifold3d",
+    "matplotlib",
+    "nicegui>=4.2",
+]
+
+[project.scripts]
+easybite = "easybite.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/easybite"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
