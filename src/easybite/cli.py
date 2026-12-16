@@ -1,0 +1,366 @@
+"""The ``easybite`` command: score one pose, search poses, look at the model, start the interface, list presets.
+
+``easybite score --pose TF,OP,TT,SW,TU,RO`` scores one pose over every
+ticked dish and tested dish position and prints the results table;
+``easybite search`` searches poses and prints the short list. Both take
+the common options, which describe the run: the person (``--height`` in
+centimetres, ``--weight`` in kilograms, ``--arm``), the conditions, any
+``--set KEY=VALUE`` overrides, the utensil, the scoop styles allowed, the
+dishes and the scene (every distance in centimetres). The six pose numbers
+are millimetres and degrees, in the order of ``pose.POSE_FIELDS``.
+``--out DIR`` writes ``result.json`` and ``report.html`` there.
+
+Exit codes: 0 when the run finished (a pose with no movement found is a
+result); 2 for a mistake in what was asked (a ``ConfigError``: the message
+on standard error, no traceback); 1 for an internal error, and also when
+the scored pose (or, in a search, every pose) ended in an ``error``.
+
+Nothing runs at import: the search's worker processes are started with
+``spawn``, which may import this module again.
+"""
+
+from __future__ import annotations
+
+import argparse
+import math
+import sys
+from collections.abc import Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import TextIO
+
+from easybite import model
+from easybite.condition import list_presets, load_condition
+from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_settings
+from easybite.person import ARMS, Person
+from easybite.pose import POSE_FIELDS, Pose
+from easybite.reference import export_reference
+from easybite.report import terminal_table, write_report_html, write_result_json
+from easybite.scene import DISHES, SceneSetup
+from easybite.search import Robustness, SearchProgress, SearchResult, search, search_settings
+from easybite.utensil import KINDS
+from easybite.values import ConfigError
+
+YOUR_POSE = "your pose"                  # the label of the pose given on the command line
+SCOOP_STYLES = ("pitch", "roll")
+RESULT_FILE = "result.json"
+REPORT_FILE = "report.html"
+# The scene options: (option, SceneSetup field), every value in centimetres.
+_SCENE_OPTIONS = (
+    ("--from-edge", "from_edge_cm", "distance from the table's near edge to the dish centre"),
+    ("--sideways", "sideways_cm", "distance of the dish centre from the table's centre line, toward the eating arm"),
+    ("--radius", "radius_cm", "radius of the ring of further tested dish positions (0: the selected one only)"),
+    ("--seat-height", "seat_height_cm", "seat height"),
+    ("--table-height", "table_height_cm", "table height"),
+    ("--edge-distance", "edge_distance_cm", "distance from the front of the trunk to the table's near edge"),
+)
+
+
+# --- reading the command line ----------------------------------------------------------------------
+
+def _words(field: str) -> tuple[str, str]:
+    """A pose field's name in words and its unit: ``"tilt_up_deg"`` gives ``("tilt up", "°")``."""
+    name, unit = field.rsplit("_", 1)
+    return name.replace("_", " "), "°" if unit == "deg" else f" {unit}"
+
+
+_POSE_HELP = ", ".join(f"{name} ({unit.strip()})" for name, unit in map(_words, POSE_FIELDS))
+
+
+def _number(text: str, where: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise ConfigError(f"{where}: {text.strip()!r} is not a number") from None
+    if not math.isfinite(value):
+        raise ConfigError(f"{where}: the value must be a finite number, got {text.strip()!r}")
+    return value
+
+
+def _pose(text: str, option: str) -> Pose:
+    parts = text.split(",")
+    if len(parts) != len(POSE_FIELDS):
+        raise ConfigError(f"{option} takes {len(POSE_FIELDS)} numbers separated by commas: {_POSE_HELP}; "
+                          f"got {text!r}")
+    return Pose(*(_number(p, f"{option} {field}") for p, field in zip(parts, POSE_FIELDS)))
+
+
+def _override(text: str) -> tuple[str, float | str]:
+    key, sep, value = text.partition("=")
+    key, value = key.strip(), value.strip()
+    if not sep or not key or not value:
+        raise ConfigError(f"--set takes KEY=VALUE, such as joint.elbow_bend.range_max=100; got {text!r}")
+    if key == "hand_posture":
+        return key, value
+    return key, _number(value, f"--set {key}")
+
+
+def _search_counts(text: str) -> tuple[int, int]:
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) != 2 or not all(p.isdecimal() for p in parts):
+        raise ConfigError(f"--poses takes two whole numbers separated by a comma (round 1, round 2), got {text!r}")
+    return int(parts[0]), int(parts[1])
+
+
+def _config(args: argparse.Namespace) -> RunConfig:
+    """The run the common options describe; an option not given keeps ``RunConfig``'s default."""
+    person = Person(**{name: value for name, value in (("height_cm", args.height), ("weight_kg", args.weight),
+                                                       ("arm", args.arm)) if value is not None})
+    scene = SceneSetup(**{field: getattr(args, field) for _, field, _ in _SCENE_OPTIONS
+                          if getattr(args, field) is not None})
+    if args.dish:
+        scene = replace(scene, dishes=tuple(args.dish))
+    if args.utensil not in KINDS and not Path(args.utensil).is_file():
+        raise ConfigError(f"utensil file {args.utensil} not found; give spoon, fork or the path of an STL file")
+    cfg = RunConfig(person=person, overrides=tuple(_override(s) for s in args.set), utensil=args.utensil,
+                    scene=scene, check_hand=not args.no_hand_check)
+    if args.condition:
+        cfg = replace(cfg, conditions=tuple(args.condition))
+    if args.scoop:
+        cfg = replace(cfg, scoop_styles=tuple(dict.fromkeys(args.scoop)))
+    return cfg
+
+
+# --- writing ---------------------------------------------------------------------------------------
+
+def _pose_numbers(pose: Pose) -> str:
+    return ", ".join(f"{name} {round(getattr(pose, field), 1) + 0.0:.1f}{unit}"
+                     for field, (name, unit) in zip(POSE_FIELDS, map(_words, POSE_FIELDS)))
+
+
+def _pose_option(pose: Pose) -> str:
+    """``pose`` as a ``--pose`` value that gives back exactly the same numbers."""
+    return "--pose " + ",".join(repr(float(getattr(pose, field))) for field in POSE_FIELDS)
+
+
+def _check_words(r: Robustness) -> str:
+    return f"held {r.n_feasible}/{r.n_tried}" if r.holds else f"did not hold: {r.n_feasible}/{r.n_tried}"
+
+
+def _write(folder: str, cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]], extra: dict | None = None) -> None:
+    out = Path(folder)
+    out.mkdir(parents=True, exist_ok=True)
+    write_result_json(out / RESULT_FILE, cfg, rows, extra)
+    write_report_html(out / REPORT_FILE, cfg, rows, extra)
+    print(f"\nWrote {out / RESULT_FILE} and {out / REPORT_FILE}.")
+
+
+class _ProgressLine:
+    """The search's progress as one line on ``stream``: rewritten in place on a terminal, else one line each."""
+
+    def __init__(self, stream: TextIO) -> None:
+        self.stream, self.in_place, self.written = stream, stream.isatty(), False
+
+    def __call__(self, p: SearchProgress) -> None:
+        text = f"Scored {p.done} of {p.total} poses"
+        self.stream.write(f"\r{text}" if self.in_place else f"{text}\n")
+        self.stream.flush()
+        self.written = True
+
+    def end(self) -> None:
+        if self.in_place and self.written:
+            self.stream.write("\n")
+            self.stream.flush()
+
+
+# --- the commands ----------------------------------------------------------------------------------
+
+def _presets(args: argparse.Namespace) -> int:
+    names = list_presets()
+    width = max(map(len, names))
+    for name in names:
+        print(f"{name.ljust(width)}  {load_condition(name).description}")
+    return 0
+
+
+def _score(args: argparse.Namespace) -> int:
+    cfg = _config(args)
+    pose = _pose(args.pose, "--pose")
+    result = evaluate_pose(cfg, pose)
+    rows = [(YOUR_POSE, result)]
+    print(terminal_table(rows, run_settings(cfg)))
+    if args.out is not None:
+        _write(args.out, cfg, rows)
+    if args.export_reference is not None:
+        folder = Path(args.export_reference)
+        export_reference(folder, cfg, pose, label=YOUR_POSE)
+        print(f"\nWrote the reference files to {folder}.")
+    return 1 if result.status == "error" else 0
+
+
+def _label(i: int) -> str:
+    """The label of the ``i``-th short-listed pose: A to Z, then AA, AB, …"""
+    label = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        label = chr(ord("A") + r) + label
+    return label
+
+
+def _search_lines(result: SearchResult, labeled: Sequence[tuple[str, PoseResult, Robustness | None]]) -> list[str]:
+    """Each pose's six numbers and pose-error check, then the counts by status and the caveat."""
+    width = max((len(label) for label, _, _ in labeled), default=0)
+    lines = ["", "Poses (millimetres and degrees in the palm frame; the --pose value repeats them exactly):"]
+    for label, r, check in labeled:
+        tail = "" if check is None else f", pose-error check: {_check_words(check)}"
+        lines.append(f"{label.ljust(width)}  {_pose_numbers(r.pose)}{tail}")
+        lines.append(f"{''.ljust(width)}  {_pose_option(r.pose)}")
+    if not result.shortlist:
+        lines.append("No pose was feasible, so the short list is empty.")
+    lines += ["", "Tried poses by status: " + ", ".join(f"{n} {status}" for status, n in result.counts.items()) + ".",
+              result.caveat]
+    return lines
+
+
+def _search(args: argparse.Namespace) -> int:
+    cfg = _config(args)
+    baseline = None if args.baseline is None else _pose(args.baseline, "--baseline")
+    settings = search_settings(run_defaults(cfg))
+    if args.poses is not None:
+        n1, n2 = _search_counts(args.poses)
+        settings = replace(settings, n_round1=n1, n_round2=n2)
+    if args.workers is not None:
+        settings = replace(settings, workers=args.workers)
+    build(cfg)          # a mistake in the run is reported here, once, rather than by every worker
+    progress = _ProgressLine(sys.stderr)
+    try:
+        result = search(cfg, settings, baseline=baseline, progress=progress)
+    finally:
+        progress.end()
+    shortlist = [(_label(i), r, check) for i, (r, check) in enumerate(zip(result.shortlist, result.robustness))]
+    labeled = ([(YOUR_POSE, result.baseline, None)] if result.baseline is not None else []) + shortlist
+    rows = [(label, r) for label, r, _ in labeled]
+    print(terminal_table(rows, run_settings(cfg)))
+    print("\n".join(_search_lines(result, labeled)))
+    if args.out is not None:
+        extra = {"caveat": result.caveat, "counts": result.counts,
+                 "pose_error_checks": {label: check for label, _, check in shortlist}}
+        _write(args.out, cfg, rows, extra)
+    every = [*result.all_results, *([result.baseline] if result.baseline is not None else [])]
+    return 1 if every and all(r.status == "error" for r in every) else 0
+
+
+def _view(args: argparse.Namespace) -> int:
+    sim = build(_config(args))
+    if args.pose is not None:
+        sim.set_pose(_pose(args.pose, "--pose"))
+    model.view(sim, sim.neutral_q())
+    return 0
+
+
+def _gui(args: argparse.Namespace) -> int:
+    try:
+        from easybite.gui import app
+    except ModuleNotFoundError as e:
+        if e.name not in ("easybite.gui", "easybite.gui.app"):
+            raise
+        print("easybite: error: the graphical interface is not installed in this build", file=sys.stderr)
+        return 2
+    app.run(host=args.host, port=args.port)
+    return 0
+
+
+# --- the parser ------------------------------------------------------------------------------------
+
+def _common() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(add_help=False)
+    run = p.add_argument_group("the run")
+    run.add_argument("--condition", action="append", default=[], metavar="NAME",
+                     help="a condition preset (see 'easybite presets') or a condition file; repeat to combine "
+                          "(default: healthy)")
+    run.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
+                     help="override one setting, such as joint.elbow_bend.range_max=100 (degrees) or "
+                          "hand_posture=relaxed; repeatable")
+    run.add_argument("--utensil", default=RunConfig().utensil, metavar="spoon|fork|PATH",
+                     help="an example utensil or the path of an STL with its .toml description beside it "
+                          "(default: %(default)s)")
+    run.add_argument("--scoop", action="append", choices=SCOOP_STYLES, default=[],
+                     help="a scoop style the spoon may use; repeatable (default: both)")
+    run.add_argument("--no-hand-check", action="store_true",
+                     help="score poses where the utensil passes through the hand instead of rejecting them")
+    person = p.add_argument_group("the person")
+    person.add_argument("--height", type=float, metavar="CM", help=f"height in centimetres "
+                                                                   f"(default: {Person().height_cm:g})")
+    person.add_argument("--weight", type=float, metavar="KG", help=f"weight in kilograms "
+                                                                   f"(default: {Person().weight_kg:g})")
+    person.add_argument("--arm", choices=ARMS, help=f"the eating arm (default: {Person().arm})")
+    scene = p.add_argument_group("the scene (centimetres)")
+    scene.add_argument("--dish", action="append", choices=DISHES, default=[],
+                       help="a dish to test; repeatable (default: plate)")
+    setup = SceneSetup()
+    for option, field, words in _SCENE_OPTIONS:
+        scene.add_argument(option, dest=field, type=float, metavar="CM",
+                           help=f"{words}, in centimetres (default: {getattr(setup, field):g})")
+    return p
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="easybite", description="Simulate a seated person eating with a utensil fixed to the palm, "
+                                     "and score utensil poses.")
+    commands = parser.add_subparsers(title="commands", metavar="COMMAND", required=True)
+    common = _common()
+    pose_help = f"the six pose numbers separated by commas: {_POSE_HELP}"
+
+    score = commands.add_parser("score", parents=[common], help="score one pose",
+                                description="Score one pose over every ticked dish and tested dish position.")
+    score.add_argument("--pose", required=True, metavar="TF,OP,TT,SW,TU,RO", help=pose_help)
+    score.add_argument("--out", metavar="DIR", help=f"write {RESULT_FILE} and {REPORT_FILE} into DIR")
+    score.add_argument("--export-reference", metavar="DIR",
+                       help="write the hand and the utensil at the pose as STL files (palm frame, millimetres) "
+                            "into DIR")
+    score.set_defaults(run=_score)
+
+    found = commands.add_parser("search", parents=[common], help="search poses for a short list",
+                                description="Search utensil poses and print a short list, each pose checked "
+                                            "for pose errors.")
+    found.add_argument("--baseline", metavar="TF,OP,TT,SW,TU,RO", help=f"your own pose, scored beside the "
+                                                                         f"search: {pose_help}")
+    found.add_argument("--poses", metavar="N1,N2", help="how many poses to try in round 1 and in round 2")
+    found.add_argument("--workers", type=int, metavar="N",
+                       help="how many worker processes score poses (default: the CPU count minus 2)")
+    found.add_argument("--out", metavar="DIR", help=f"write {RESULT_FILE} and {REPORT_FILE} into DIR")
+    found.set_defaults(run=_search)
+
+    view = commands.add_parser("view", parents=[common], help="open the MuJoCo viewer on the model",
+                               description="Open MuJoCo's viewer on the model at the neutral posture.")
+    view.add_argument("--pose", metavar="TF,OP,TT,SW,TU,RO", help=f"{pose_help} (default: all zero)")
+    view.set_defaults(run=_view)
+
+    gui = commands.add_parser("gui", help="start the graphical interface in the browser")
+    gui.add_argument("--port", type=int, default=8080, help="(default: %(default)s)")
+    gui.add_argument("--host", default="127.0.0.1",
+                     help="the address to listen on (default: %(default)s, this machine only)")
+    gui.set_defaults(run=_gui)
+
+    presets = commands.add_parser("presets", help="list the condition presets")
+    presets.set_defaults(run=_presets)
+    return parser
+
+
+def _one_line(e: BaseException) -> str:
+    return " ".join(str(e).split())
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the command ``argv`` (default: the process's arguments) and return its exit code."""
+    try:
+        args = _parser().parse_args(argv)
+    except SystemExit as e:             # argparse has printed its message (or the help)
+        return e.code if isinstance(e.code, int) else 0 if e.code is None else 2
+    try:
+        return args.run(args)
+    except ConfigError as e:
+        print(f"easybite: error: {_one_line(e)}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("easybite: interrupted", file=sys.stderr)
+        return 130
+    except Exception as e:
+        print(f"easybite: internal error: {type(e).__name__}: {_one_line(e)}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

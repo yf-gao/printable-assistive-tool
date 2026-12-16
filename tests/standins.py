@@ -67,6 +67,11 @@ def nothing_found_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) 
     return PoseResult(pose, "infeasible", (), None, None, None, _reason(stop_at_first_failure), ())
 
 
+def error_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseResult:
+    """Every pose ends in an ``error`` (a crash or timeout as the search reports one)."""
+    return PoseResult(pose, "error", (), None, None, None, _reason(stop_at_first_failure), ())
+
+
 def environment_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseResult:
     """Feasible; the reason names the worker's process id, the model it was given and its OMP_NUM_THREADS."""
     return fake(30.0, 3.0, pose=pose, reason=f"pid={os.getpid()} sim={type(sim).__name__}:{id(sim)} "
