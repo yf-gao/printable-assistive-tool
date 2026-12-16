@@ -1,20 +1,22 @@
 import base64
 import json
 import math
+import re
 from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from conftest import TEST_POSE, Qn, found, not_found_result
+from conftest import TEST_POSE, Qn, assert_no_network_references, found, not_found_result
 from easybite.bite import ScoopChoice, timeline
 from easybite.condition import JOINTS, apply_conditions, load_condition
 from easybite.curve import JointCurve, n_control
 from easybite.evaluate import FEASIBLE_REASON, REJECTED_REASON, PointResult, PoseResult, RunConfig, build, \
     run_defaults
 from easybite.measures import Headline, measure_bite
+from easybite.person import Person
 from easybite.problems import segment_grid
-from easybite.report import COLUMNS, SCHEMA_VERSION, _base64, notices, result_cells, result_dict, terminal_table, \
+from easybite.report import COLUMNS, SCHEMA_VERSION, notices, result_cells, result_dict, terminal_table, \
     write_report_html, write_result_json
 from easybite.scene import SceneSetup
 from easybite.solver import BiteResult, StyleAttempt, _measure, phase_at
@@ -193,7 +195,8 @@ def test_json_is_complete_and_stable(tmp_path, cfg, rows):
 
 def test_html_has_table_plots_and_notice(tmp_path, cfg, rows):
     write_report_html(tmp_path / "r.html", cfg, rows); h = (tmp_path / "r.html").read_text()
-    assert NOTICE in h and "sort order (not a verdict)" in h and h.count("<img") >= 11 and "http" not in h.split("<body")[1]
+    assert NOTICE in h and "sort order (not a verdict)" in h and h.count("<img") >= 11
+    assert_no_network_references(h)
 
 
 # --- cells ---------------------------------------------------------------------------------------
@@ -354,8 +357,37 @@ def test_html_escapes_text(tmp_path, cfg, feasible):
     assert "<b>&" not in h and "&lt;b&gt;&amp;" in h
 
 
-def test_embedded_images_never_spell_http():
-    data = base64.b64decode("AAhttpBBHTTPCC==")
-    text = _base64(data)
-    assert "http" not in text.lower() and base64.b64decode(text.replace("\n", "")) == data
+def test_the_html_is_the_same_bytes_each_time(tmp_path, cfg, rows):
+    write_report_html(tmp_path / "a.html", cfg, rows); write_report_html(tmp_path / "b.html", cfg, rows)
+    assert (tmp_path / "a.html").read_bytes() == (tmp_path / "b.html").read_bytes()
+    png = re.search(r'base64,([^"]*)"', (tmp_path / "a.html").read_text()).group(1)
+    assert b"Matplotlib" not in base64.b64decode(png)          # no version in the images
 
+
+def test_a_cited_address_is_text_not_a_reference(tmp_path, feasible):
+    condition = tmp_path / "cited.toml"
+    condition.write_text('name = "Cited"\ndescription = "A citation with an address."\n[joint.elbow_bend]\n'
+                         'range_max = { value = 120, source = "Study, https://example.org/s?a=1&b=2" }\n',
+                         encoding="utf-8")
+    cfg = RunConfig(conditions=("healthy", str(condition)), scene=SceneSetup(radius_cm=0.0))
+    write_report_html(tmp_path / "r.html", cfg, [("A", feasible)])
+    h = (tmp_path / "r.html").read_text(encoding="utf-8")
+    assert "Study, https://example.org/s?a=1&amp;b=2" in h
+    assert_no_network_references(h)
+
+
+def test_the_network_check_catches_references():
+    assert_no_network_references('<img src="data:image/png;base64,AAAA"><a href="#x">x</a><p>see https://a.org</p>')
+    for page in ('<script>1</script>', '<link rel="stylesheet" href="s.css">', '<style>@import "s.css";</style>',
+                 '<img src="https://a.org/i.png">', "<a href='//a.org'>a</a>", '<img src=pic.png>',
+                 '<div style="background: url(https://a.org/b.png)"></div>'):
+        with pytest.raises(AssertionError):
+            assert_no_network_references(page)
+
+
+def test_sources_of_the_person(feasible):
+    default = result_dict(CFG, [("A", feasible)])["sources"]["person"]
+    assert default == {"height_cm": "estimate", "weight_kg": "estimate", "arm": "definition"}
+    cfg = RunConfig(person=Person(height_cm=158.0, arm="left"), scene=SceneSetup(radius_cm=0.0))
+    assert result_dict(cfg, [("A", feasible)])["sources"]["person"] == \
+        {"height_cm": "user", "weight_kg": "estimate", "arm": "user"}

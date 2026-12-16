@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from importlib import resources
 from pathlib import Path
@@ -279,3 +280,24 @@ def variant(tmp_path: Path, base: str = "spoon", **changes) -> tuple[Path, Path]
     description_path.write_text(
         "".join(f"{k} = {_toml_value(v)}\n" for k, v in desc.items()), encoding="utf-8")
     return stl_path, description_path
+
+
+_LINK = re.compile(r"""\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
+_CSS_URL = re.compile(r"""url\(\s*["']?([^"')]*)""", re.IGNORECASE)
+
+
+def assert_no_network_references(html: str) -> None:
+    """Fail if a browser showing ``html`` would fetch anything.
+
+    No ``<script``, ``<link`` or ``@import``; every ``src=`` and ``href=``
+    value starts with ``data:`` or ``#``; every CSS ``url(`` is a ``data:`` URL.
+    Text that merely mentions an address, such as an escaped citation, passes.
+    """
+    lowered = html.lower()
+    for marker in ("<script", "<link", "@import"):
+        assert marker not in lowered, f"the page has {marker}"
+    for match in _LINK.finditer(html):
+        value = next(v for v in match.groups() if v is not None).strip()
+        assert value.lower().startswith(("data:", "#")), f"the page refers to {value[:80]!r}"
+    for match in _CSS_URL.finditer(html):
+        assert match.group(1).strip().lower().startswith("data:"), f"the page's CSS refers to {match.group(1)[:80]!r}"

@@ -24,8 +24,11 @@ curve is sampled at the stored instants and the torques and wrench are
 computed on the run's model as the solver computes them. ``sources`` gives
 where every number of the run came from: the defaults after overrides
 (``"user"`` for an overridden one), the joints after conditions and
-overrides, a hand posture table, and the scene setup (a dish position or
-chair or table height that differs from its default is ``"user"``).
+overrides, a hand posture table, the scene setup (a dish position or
+chair or table height that differs from its default is ``"user"``) and the
+person (height, weight and arm: ``"user"`` where they differ from
+``Person()``'s, otherwise ``"estimate"`` for the numbers and
+``"definition"`` for the arm).
 Numbers are rounded to 6 decimals, keys are sorted, and nothing depends on
 the clock, so the same run writes the same bytes. A value that is not
 finite, such as the margin of a body with no free joint, is written
@@ -46,7 +49,6 @@ import html
 import io
 import json
 import math
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -59,6 +61,7 @@ from easybite.condition import JOINTS, Settings
 from easybite.evaluate import PointResult, PoseResult, RunConfig, as_dict, build, config_to_dict, run_defaults, \
     run_settings
 from easybite.measures import Headline
+from easybite.person import Person
 from easybite.pose import Pose
 from easybite.scene import SceneSetup
 from easybite.solver import BiteResult, phase_at
@@ -82,6 +85,8 @@ UNCONVERGED = "Cost may not be the lowest: the optimiser stopped early."
 STORE_STEP_S = 0.1          # the result file stores the movement at this step, and at the last instant
 _ON_GRID_S = 1e-9           # a fine-grid instant this close to a stored instant is that instant
 _DECIMALS = 6
+# Where the default person's numbers come from; a value that differs from ``Person()``'s is "user".
+_PERSON_SOURCES = {"height_cm": "estimate", "weight_kg": "estimate", "arm": "definition"}
 _PHASE_COLOURS = {"load": "#dbe9f6", "carry": "#e5f3dc", "mouth": "#fbe4d0", "return": "#ece1f3"}
 
 
@@ -259,6 +264,9 @@ def _sources(cfg: RunConfig, defaults: dict, settings: Settings) -> dict:
     out["joints"] = {name: dict(joint.sources) for name, joint in settings.joints.items()}
     if isinstance(settings.hand_posture, Mapping):
         out["hand_posture"] = {k: v.source for k, v in settings.hand_posture.items() if isinstance(v, Sourced)}
+    person = Person()
+    out["person"] = {name: "user" if getattr(cfg.person, name) != getattr(person, name) else default
+                     for name, default in _PERSON_SOURCES.items()}
     scene = out.setdefault("scene", {})
     for f in dataclasses.fields(SceneSetup):
         default = defaults.get("scene", {}).get(f.name)
@@ -328,19 +336,11 @@ def _results_table(rows: Sequence[tuple[str, PoseResult]]) -> str:
     return f"<table><tr>{head}</tr>{body}</table>"
 
 
-def _base64(data: bytes) -> str:
-    """``data`` in base64 for a ``data:`` URL, with a newline breaking any "http" the encoding happens to spell.
-
-    URL parsers drop newlines from a URL, so the image stays the same and the
-    file holds nothing that reads as a network address.
-    """
-    return re.sub(r"(?i)(ht)(tp)", "\\1\n\\2", base64.b64encode(data).decode("ascii"))
-
-
 def _png(fig: Figure) -> str:
     buffer = io.BytesIO()
-    FigureCanvasAgg(fig).print_png(buffer)
-    return _base64(buffer.getvalue())
+    # No Software text chunk: it names matplotlib's version and web address, so the bytes would change with it.
+    FigureCanvasAgg(fig).print_png(buffer, metadata={"Software": None})
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 def _scoop_words(bite: BiteResult) -> str:
