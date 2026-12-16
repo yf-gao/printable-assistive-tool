@@ -7,7 +7,8 @@ import pytest
 import easybite.evaluate
 from conftest import TEST_POSE, StandInSolver
 from easybite.condition import JOINTS, load_condition
-from easybite.evaluate import RunConfig, as_dict, build, config_from_dict, config_to_dict, evaluate_pose
+from easybite.evaluate import RunConfig, as_dict, build, config_from_dict, config_to_dict, evaluate_pose, \
+    run_settings
 from easybite.person import Person
 from easybite.pose import Pose
 from easybite.scene import SceneSetup, dish_points
@@ -226,6 +227,14 @@ def test_build_follows_the_config():
                           scene=SceneSetup(table_height_cm=70)))
     assert sim.utensil.kind == "fork" and sim.settings.condition_names == (load_condition("stiff-elbow").name,)
     assert sim.setup.table_height_cm == 70 and sim.dims.upper_arm < build(RunConfig()).dims.upper_arm
+
+
+def test_run_settings_follow_the_config():
+    cfg = RunConfig(conditions=("weak-shoulder",), overrides=(("joint.elbow_bend.range_max", 120.0),))
+    s = run_settings(cfg)
+    assert s.strength_reduced and s.condition_names == ("Weak shoulder",)
+    assert s.joints["elbow_bend"].sources["range_max"] == "user"
+    assert math.degrees(s.joints["elbow_bend"].hi) == pytest.approx(120.0)
 
 
 def test_config_round_trip():

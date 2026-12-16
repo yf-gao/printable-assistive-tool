@@ -21,7 +21,8 @@ order only) and a RULA number (the largest).
 
 ``as_dict`` turns any of these results into plain data for comparison and
 reports; ``config_to_dict`` and ``config_from_dict`` do the same for a
-``RunConfig`` and back.
+``RunConfig`` and back. ``run_defaults`` and ``run_settings`` give the
+defaults and the joint settings a run is built from.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from typing import Literal
 
 import numpy as np
 
-from easybite.condition import apply_conditions, load_condition
+from easybite.condition import Settings, apply_conditions, load_condition
 from easybite.measures import BiteMeasures, Headline, measure_bite, worst
 from easybite.model import SimModel, build_sim
 from easybite.person import Person
@@ -129,10 +130,20 @@ def _utensil(name_or_path: str) -> Utensil:
     return load_utensil(Path(name_or_path))
 
 
-def _build(cfg: RunConfig, defaults: dict) -> SimModel:
+def run_settings(cfg: RunConfig, defaults: dict | None = None) -> Settings:
+    """The joints and hand posture of ``cfg``: its conditions in order, then its condition overrides.
+
+    The conditions and the ``joint.*`` and ``hand_posture`` overrides are
+    layered on ``defaults``, ``run_defaults(cfg)`` when ``None``; these are
+    the settings ``build`` gives the model.
+    """
+    defaults = run_defaults(cfg) if defaults is None else defaults
     conditions = [load_condition(c) for c in cfg.conditions]
-    settings = apply_conditions(defaults, conditions, {k: v for k, v in cfg.overrides if _is_condition_key(k)})
-    return build_sim(cfg.person, settings, cfg.scene, _utensil(cfg.utensil), defaults)
+    return apply_conditions(defaults, conditions, {k: v for k, v in cfg.overrides if _is_condition_key(k)})
+
+
+def _build(cfg: RunConfig, defaults: dict) -> SimModel:
+    return build_sim(cfg.person, run_settings(cfg, defaults), cfg.scene, _utensil(cfg.utensil), defaults)
 
 
 def build(cfg: RunConfig) -> SimModel:
