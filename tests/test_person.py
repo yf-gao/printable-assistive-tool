@@ -11,6 +11,7 @@ def test_lengths_scale_with_height():
     assert d.hand_length == pytest.approx(0.108 * 1.70)
     assert d.trunk_length == pytest.approx(0.288 * 1.70)
     assert d.shoulder_half_width == pytest.approx(0.129 * 1.70)
+    assert d.trunk_side_offset == pytest.approx(0.04 * 1.70)
 
 
 def test_masses_scale_with_weight():

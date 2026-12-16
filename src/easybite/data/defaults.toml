@@ -108,6 +108,7 @@ upper_arm           = { value = 0.186, source = "estimate" }
 forearm             = { value = 0.146, source = "estimate" }
 hand_length         = { value = 0.108, source = "estimate" }
 trunk_half_depth    = { value = 0.06, source = "estimate" }
+trunk_side_offset   = { value = 0.04, source = "estimate" }
 head_radius         = { value = 0.055, source = "estimate" }
 head_centre_up      = { value = 0.105, source = "estimate" }
 head_centre_forward = { value = 0.02, source = "estimate" }
@@ -155,7 +156,8 @@ thumb   = { value = [40, 30, 30, 30], source = "estimate" }
 
 # Chair, table and tested dish positions. from_edge_cm is the distance from
 # the near table edge to the dish centre; sideways_cm is positive toward the
-# eating arm; radius_cm is the radius of the ring of extra tested positions.
+# eating arm; radius_cm is the radius of the ring of extra tested positions;
+# rim_tube_radius_mm is the radius of the spheres that model each dish's rim.
 [scene]
 seat_height_cm   = { value = 45, source = "estimate" }
 table_height_cm  = { value = 74, source = "estimate" }
@@ -166,6 +168,7 @@ from_edge_cm     = { value = 20, source = "estimate" }
 sideways_cm      = { value = 5, source = "estimate" }
 radius_cm        = { value = 5, source = "estimate" }
 ring_points      = { value = 6, source = "definition" }
+rim_tube_radius_mm = { value = 3, source = "definition" }
 
 # Dishes. food_surface_cm is the height of the food's surface above the table.
 [scene.plate]

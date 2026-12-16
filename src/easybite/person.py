@@ -20,7 +20,7 @@ ARMS = ("right", "left")
 # [body] fractions multiplied by stature (metres).
 _LENGTHS = (
     "hip_above_seat", "trunk_length", "shoulder_half_width",
-    "upper_arm", "forearm", "hand_length", "trunk_half_depth",
+    "upper_arm", "forearm", "hand_length", "trunk_half_depth", "trunk_side_offset",
     "head_radius", "head_centre_up", "head_centre_forward",
     "mouth_up", "mouth_forward", "upper_arm_radius", "forearm_radius",
 )
@@ -47,6 +47,7 @@ class BodyDims:
     forearm: float
     hand_length: float
     trunk_half_depth: float
+    trunk_side_offset: float  # sideways offset of the trunk's two side capsules
     head_radius: float
     head_centre_up: float
     head_centre_forward: float

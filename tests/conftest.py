@@ -9,6 +9,69 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
+from easybite.condition import JOINTS, apply_conditions, load_condition
+from easybite.person import Person
+from easybite.pose import Pose
+from easybite.scene import SceneSetup
+from easybite.utensil import example_utensil
+from easybite.values import load_defaults, with_overrides
+
+TEST_POSE = Pose(0, 15, 20, 20, 0, 0)
+
+
+def build(conditions=(), utensil="spoon", pose=TEST_POSE, dish=("plate", 0.20, 0.05),
+          person=Person(), **overrides):
+    """A ``SimModel`` with the example utensil at ``pose`` and one dish ``(kind, from_edge_m, sideways_m)``.
+
+    Overrides are dotted keys, passed as ``**{"joint.elbow_bend.range_max": 90}``.
+    Keys starting ``joint.`` or equal to ``hand_posture`` go to ``apply_conditions``;
+    the rest go to ``values.with_overrides``. Chair, table and edge come from
+    the (overridden) ``[scene]`` defaults.
+    """
+    from easybite.model import build_sim
+
+    condition_keys = {k: v for k, v in overrides.items() if k.startswith("joint.") or k == "hand_posture"}
+    default_keys = {k: v for k, v in overrides.items() if k not in condition_keys}
+    defaults = with_overrides(load_defaults(), default_keys)
+    settings = apply_conditions(defaults, [load_condition(c) for c in conditions], condition_keys)
+    kind, from_edge_m, sideways_m = dish
+    scene = defaults["scene"]
+    setup = SceneSetup(dishes=(kind,), from_edge_cm=from_edge_m * 100.0, sideways_cm=sideways_m * 100.0,
+                       radius_cm=0.0,
+                       seat_height_cm=scene["seat_height_cm"].value,
+                       table_height_cm=scene["table_height_cm"].value,
+                       edge_distance_cm=scene["edge_distance_cm"].value)
+    sim = build_sim(person, settings, setup, example_utensil(utensil), defaults)
+    sim.set_pose(pose)
+    return sim
+
+
+def _angles(base: np.ndarray, angles_deg: dict) -> np.ndarray:
+    q = np.array(base, dtype=float)
+    for name, deg in angles_deg.items():
+        if name not in JOINTS:
+            raise KeyError(f"unknown joint {name!r}")
+        q[JOINTS.index(name)] = np.radians(deg)
+    return q
+
+
+def Q(sim=None, **angles_deg) -> np.ndarray:
+    """A posture with every joint at zero except those named (degrees)."""
+    return _angles(np.zeros(len(JOINTS)), angles_deg)
+
+
+_default_sim = None
+
+
+def Qn(sim=None, **angles_deg) -> np.ndarray:
+    """A posture with every joint at ``sim``'s neutral except those named (degrees)."""
+    global _default_sim
+    if sim is None:
+        if _default_sim is None:
+            _default_sim = build()
+        sim = _default_sim
+    return _angles(sim.neutral_q(), angles_deg)
+
 
 def _toml_value(v) -> str:
     if isinstance(v, str):

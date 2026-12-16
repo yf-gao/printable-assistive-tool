@@ -7,20 +7,41 @@ middle of the person's body) to the dish centre, positive toward the eating
 arm. The table is ``table_width_cm`` wide, centred on that line, and
 ``table_depth_cm`` deep. Setups are described in centimetres, as the field
 names say; positions and dishes are returned in metres.
+
+``add_scene`` builds the chair, table and dishes into a MuJoCo model, in the
+world frame (x forward, y to the person's left, z up, origin on the floor
+under the hips). The table top's near edge is ``trunk_half_depth`` plus
+``edge_distance`` in front of the hips; a dish at ``sideways`` sits at
+world y = −sideways, because the eating arm is on the −y side. Both dishes
+are always in the model; the one not in use is parked far below the floor.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+import mujoco
 
 from easybite.values import ConfigError, Sourced
+
+if TYPE_CHECKING:
+    from easybite.person import BodyDims
 
 DISHES = ("plate", "bowl")
 _DISH_FIELDS = ("radius_cm", "inner_radius_cm", "rim_height_cm", "floor_thickness_cm", "food_surface_cm")
 # Slack for a rim that lies exactly on a table edge, in metres.
 _EDGE_TOLERANCE_M = 1e-9
+TABLE_THICKNESS_M = 0.03
+RIM_SPHERES = 24
+PARKED_Z_M = -10.0
+# The chair seat is drawn only; it takes no part in distances.
+_SEAT_HALF_SIZE_M = (0.22, 0.22, 0.02)
+_SEAT_CENTRE_X_M = -0.04
+_WOOD = (0.62, 0.45, 0.30, 1.0)
+_CHAIR = (0.40, 0.30, 0.22, 1.0)
+_CHINA = (0.93, 0.93, 0.90, 1.0)
 
 
 @dataclass(frozen=True)
@@ -191,3 +212,56 @@ def validate_scene(setup: SceneSetup, defaults: dict) -> None:
                     f"{from_edge * 100:.3g} cm from the edge, {sideways * 100:.3g} cm sideways; "
                     f"its rim ({d.radius_m * 100:g} cm radius) must lie within {table}"
                 )
+
+
+def dish_origin(setup: SceneSetup, dims: BodyDims, from_edge_m: float, sideways_m: float) -> tuple[float, float, float]:
+    """World position of a dish's centre on the table top, for a dish placed at ``(from_edge, sideways)``."""
+    edge_x = dims.trunk_half_depth + setup.edge_distance_cm / 100.0
+    return (edge_x + from_edge_m, -sideways_m, setup.table_height_cm / 100.0)
+
+
+def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: dict) -> None:
+    """Add the chair seat, the table top and both dishes to ``spec``'s world body.
+
+    The table top is a box whose top face is at table height, 3 cm thick,
+    ``table_width_cm`` wide centred on y = 0 and ``table_depth_cm`` deep (geom
+    group ``table``). A dish is a ring of ``RIM_SPHERES`` spheres of radius
+    ``rim_tube_radius_mm``, centred on a circle of the dish's outer radius
+    with their tops at rim height (group ``rim``), and a flat cylinder of
+    the inner radius and the floor thickness resting on the table (group
+    ``dish_floor``). Each dish is a body named after its kind, its origin at
+    the dish centre on the table top. The first dish of ``setup.dishes``
+    is placed at the setup's position; the other is parked at z = −10 m.
+    """
+    _check_setup(setup)
+    scene = _scene(defaults)
+    depth = _setting(scene, "scene", "table_depth_cm") / 100.0
+    width = _setting(scene, "scene", "table_width_cm") / 100.0
+    tube = _setting(scene, "scene", "rim_tube_radius_mm") / 1000.0
+    if tube <= 0:
+        raise ConfigError(f"scene.rim_tube_radius_mm must be greater than 0, got {tube * 1000:g}")
+    world = spec.worldbody
+    box, sphere, cylinder = mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_SPHERE, mujoco.mjtGeom.mjGEOM_CYLINDER
+
+    seat_z = setup.seat_height_cm / 100.0
+    world.add_geom(name="chair/seat", type=box, size=list(_SEAT_HALF_SIZE_M),
+                   pos=[_SEAT_CENTRE_X_M, 0, seat_z - _SEAT_HALF_SIZE_M[2]], rgba=_CHAIR)
+
+    edge_x, _, table_z = dish_origin(setup, dims, 0.0, 0.0)
+    world.add_geom(name="table/top", type=box, size=[depth / 2, width / 2, TABLE_THICKNESS_M / 2],
+                   pos=[edge_x + depth / 2, 0, table_z - TABLE_THICKNESS_M / 2], rgba=_WOOD)
+
+    for kind in DISHES:
+        d = dish(kind, defaults)
+        if tube >= d.rim_height_m:
+            raise ConfigError(f"scene.rim_tube_radius_mm ({tube * 1000:g}) must be below the "
+                              f"{kind}'s rim height ({d.rim_height_m * 1000:g} mm)")
+        body = world.add_body(name=kind, pos=[0, 0, PARKED_Z_M])
+        for k in range(RIM_SPHERES):
+            angle = 2.0 * math.pi * k / RIM_SPHERES
+            body.add_geom(name=f"rim/{kind}/{k}", type=sphere, size=[tube, 0, 0], rgba=_CHINA,
+                          pos=[d.radius_m * math.cos(angle), d.radius_m * math.sin(angle), d.rim_height_m - tube])
+        body.add_geom(name=f"dish_floor/{kind}", type=cylinder, rgba=_CHINA,
+                      size=[d.inner_radius_m, d.floor_thickness_m / 2, 0], pos=[0, 0, d.floor_thickness_m / 2])
+    spec.body(setup.dishes[0]).pos = list(dish_origin(setup, dims, setup.from_edge_cm / 100.0,
+                                                      setup.sideways_cm / 100.0))
