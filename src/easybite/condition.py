@@ -126,9 +126,11 @@ def apply_conditions(defaults: dict, conditions: Sequence[Condition],
     """The healthy joints of ``defaults`` with ``conditions`` layered on in order, then ``overrides``.
 
     Override keys are ``"joint.<name>.<field>"`` (degrees for angles) and
-    ``"hand_posture"``; each gets source ``"user"``. Other keys belong to
-    ``values.with_overrides`` and are ignored here. A lock sets
-    ``lo == hi == locked_at``, even outside a reduced range.
+    ``"hand_posture"`` (a name, or a table whose numbers each become
+    ``Sourced(..., "user")``); each gets source ``"user"``. Other keys belong
+    to ``values.with_overrides`` and are ignored here. A lock sets
+    ``lo == hi == neutral == locked_at``, even outside a reduced range. A
+    range of zero width without a lock is an error; values must be finite.
     """
     user_joint, user_posture = _parse_overrides(overrides or {})
     layers = [c.joint for c in conditions] + [user_joint]
@@ -158,6 +160,10 @@ def _joint_setting(name: str, healthy: Mapping[str, Sourced], chosen: Mapping[st
     hi = chosen.get("range_max", healthy["range_max"])
     if lo.value > hi.value:
         raise ConfigError(f"joint.{name}: range_min ({lo.value:g}°) is above range_max ({hi.value:g}°)")
+    lock = chosen.get("locked_at")
+    if lock is None and lo.value == hi.value:
+        raise ConfigError(f"joint.{name}: range_min equals range_max ({lo.value:g}°); "
+                          f"to fix the joint at one angle, set joint.{name}.locked_at instead")
     weight = chosen.get("weight", healthy["weight"])
     if weight.value < 0:
         raise ConfigError(f"joint.{name}.weight must not be negative, got {weight.value:g}")
@@ -168,15 +174,16 @@ def _joint_setting(name: str, healthy: Mapping[str, Sourced], chosen: Mapping[st
             raise ConfigError(f"joint.{name}.strength_scale must be greater than 0, got {scale.value:g}")
         strength_pos = Sourced(strength_pos.value * scale.value, scale.source)
         strength_neg = Sourced(strength_neg.value * scale.value, scale.source)
-    lock = chosen.get("locked_at")
+    neutral = healthy["neutral"]
     if lock is not None:
-        lo = hi = lock
+        # A locked joint sits at its lock, so its neutral posture is the lock too.
+        lo = hi = neutral = lock
     return JointSetting(
-        lo=deg2rad(lo.value), hi=deg2rad(hi.value), neutral=deg2rad(healthy["neutral"].value),
+        lo=deg2rad(lo.value), hi=deg2rad(hi.value), neutral=deg2rad(neutral.value),
         strength_pos=strength_pos.value, strength_neg=strength_neg.value, weight=weight.value,
         locked_at=None if lock is None else deg2rad(lock.value),
         sources={
-            "range_min": lo.source, "range_max": hi.source, "neutral": healthy["neutral"].source,
+            "range_min": lo.source, "range_max": hi.source, "neutral": neutral.source,
             "strength_pos": strength_pos.source, "strength_neg": strength_neg.source,
             "weight": weight.source,
             # A joint with no lock is free by definition.
@@ -212,7 +219,8 @@ def _parse_overrides(overrides: Mapping) -> tuple[dict[str, dict[str, Sourced]],
         if key == "hand_posture":
             if not isinstance(new, (str, Mapping)):
                 raise ConfigError(f"hand_posture: must be a posture name or a table, got {new!r}")
-            posture = new if isinstance(new, str) else dict(new)
+            posture = new if isinstance(new, str) else \
+                {k: _user_value(v, f"hand_posture.{k}") for k, v in new.items()}
             continue
         if key.startswith("hand_posture"):
             raise ConfigError(f"unknown setting {key}")
@@ -223,10 +231,26 @@ def _parse_overrides(overrides: Mapping) -> tuple[dict[str, dict[str, Sourced]],
             raise ConfigError(f"{key}: write joint.<name>.<field>")
         _, name, field = parts
         _check_joint_field(name, field, key)
-        if isinstance(new, bool) or not isinstance(new, (int, float)):
-            raise ConfigError(f"{key}: value must be a number, got {new!r}")
-        joint.setdefault(name, {})[field] = Sourced(float(new), "user")
+        if isinstance(new, (list, tuple)):
+            raise ConfigError(f"{key}: value must be a single number, got {new!r}")
+        joint.setdefault(name, {})[field] = _user_value(new, key)
     return joint, posture
+
+
+def _user_value(new: object, where: str) -> Sourced:
+    """An override value, a finite number or list of finite numbers, with source ``"user"``."""
+    items = new if isinstance(new, (list, tuple)) else (new,)
+    if any(isinstance(x, bool) or not isinstance(x, (int, float)) for x in items):
+        raise ConfigError(f"{where}: value must be a number or a list of numbers, got {new!r}")
+    value = tuple(float(x) for x in items) if isinstance(new, (list, tuple)) else float(new)
+    return _finite(Sourced(value, "user"), where)
+
+
+def _finite(entry: Sourced, where: str) -> Sourced:
+    values = entry.value if isinstance(entry.value, tuple) else (entry.value,)
+    if not all(math.isfinite(v) for v in values):
+        raise ConfigError(f"{where}: value must be finite, got {entry.value!r}")
+    return entry
 
 
 def _parse_condition(raw: Mapping, origin: str) -> Condition:
@@ -262,11 +286,12 @@ def _parse_condition(raw: Mapping, origin: str) -> Condition:
 
 
 def _read(table: Mapping, key: str, where: str) -> Sourced:
-    """``read_sourced`` with ``where`` in front of its message."""
+    """``read_sourced`` with ``where`` in front of its message; the value must be finite."""
     try:
-        return read_sourced(table, key)
+        entry = read_sourced(table, key)
     except ConfigError as e:
         raise ConfigError(f"{where}.{e}") from None
+    return _finite(entry, f"{where}.{key}")
 
 
 def _toml_key(key: str) -> str:

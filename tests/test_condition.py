@@ -9,7 +9,7 @@ from easybite.condition import (
     load_condition,
     save_condition,
 )
-from easybite.values import ConfigError, load_defaults
+from easybite.values import ConfigError, Sourced, load_defaults
 
 D = load_defaults()
 def S(*names, **ov): return apply_conditions(D, [load_condition(n) for n in names], ov or None)
@@ -125,6 +125,42 @@ def test_hand_posture_table_round_trips(tmp_path):
     save_condition(tmp_path / "again.toml", c)
     assert load_condition(tmp_path / "again.toml") == c
     assert apply_conditions(D, [c]).hand_posture == c.hand_posture
+
+def test_hand_posture_table_override_is_marked_user():
+    s = S("healthy", hand_posture={"fingers": [1, 2, 3], "thumb": [4, 5, 6, 7]})
+    assert s.hand_posture == {"fingers": Sourced((1.0, 2.0, 3.0), "user"),
+                              "thumb": Sourced((4.0, 5.0, 6.0, 7.0), "user")}
+    with pytest.raises(ConfigError, match="hand_posture.fingers"):
+        S("healthy", hand_posture={"fingers": [1, "a", 3]})
+
+def test_locked_joint_neutral_is_the_lock():
+    j = S("wrist-fixed-angle").joints["wrist_bend"]
+    assert j.neutral == pytest.approx(math.radians(20))
+    assert j.sources["neutral"] == "definition"
+
+def test_zero_width_range_without_lock_is_an_error():
+    with pytest.raises(ConfigError, match="elbow_bend.*locked_at"):
+        S("healthy", **{"joint.elbow_bend.range_min": 90, "joint.elbow_bend.range_max": 90})
+    j = S("healthy", **{"joint.elbow_bend.range_min": 90, "joint.elbow_bend.range_max": 90,
+                        "joint.elbow_bend.locked_at": 90}).joints["elbow_bend"]
+    assert j.lo == j.hi == pytest.approx(math.radians(90))
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_non_finite_override_is_an_error(bad):
+    with pytest.raises(ConfigError, match=r"joint\.elbow_bend\.range_max.*finite"):
+        S("healthy", **{"joint.elbow_bend.range_max": bad})
+    with pytest.raises(ConfigError, match=r"hand_posture\.fingers.*finite"):
+        S("healthy", hand_posture={"fingers": [1, bad, 3]})
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf"])
+def test_non_finite_condition_number_is_an_error(tmp_path, bad):
+    p = tmp_path / "c.toml"
+    p.write_text(f'name="x"\ndescription=""\n[joint.elbow_bend]\nrange_max={{value={bad}, source="estimate"}}\n')
+    with pytest.raises(ConfigError, match=r"joint\.elbow_bend\.range_max.*finite"):
+        load_condition(p)
+    p.write_text(f'name="x"\ndescription=""\n[hand_posture]\nfingers={{value=[1, {bad}, 3], source="estimate"}}\n')
+    with pytest.raises(ConfigError, match=r"hand_posture\.fingers.*finite"):
+        load_condition(p)
 
 def test_defaults_are_not_changed():
     S("weak-shoulder", **{"joint.elbow_bend.range_max": 100})
