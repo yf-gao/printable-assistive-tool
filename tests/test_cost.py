@@ -23,7 +23,7 @@ def test_posture_cost_is_u_shaped_and_steep_at_the_limit():
     assert c(80) < c(110) < c(140) < c(150) and c(150) - c(140) > c(140) - c(130)
     assert c(150) == pytest.approx(1 * (((150 - 80) / 150) ** 2 + 1.0))
 def test_weights_multiply():
-    assert posture_cost(sim, Qn(trunk_lean_forward=20), D)[0] == pytest.approx(4 * (20 / 85) ** 2)
+    assert posture_cost(sim, Qn(trunk_lean_forward=20), D)[0] == pytest.approx(2 * (20 / 85) ** 2)
 def test_locked_joint_costs_nothing():
     s = build(conditions=["wrist-fixed-angle"]); assert posture_cost(s, s.neutral_q(), D)[JOINTS.index("wrist_bend")] == 0
 def test_holding_still_at_neutral_costs_nothing():

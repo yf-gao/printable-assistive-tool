@@ -29,17 +29,6 @@ def test_every_default_has_a_source():
     walk(load_defaults())
 
 
-def test_defaults_start_as_estimates_or_definitions():
-    # Task 18 replaces this test when it verifies sources.
-    seen = set()
-    def walk(node):
-        for v in node.values():
-            if isinstance(v, Sourced): seen.add(v.source)
-            elif isinstance(v, dict): walk(v)
-    walk(load_defaults())
-    assert seen <= {"estimate", "definition"}
-
-
 def test_with_overrides_marks_user_and_rejects_unknown_keys():
     d = with_overrides(load_defaults(), {"bite.food_mass_g": 30, "joint.elbow_bend.range_max": 100})
     assert d["bite"]["food_mass_g"] == Sourced(30.0, "user")

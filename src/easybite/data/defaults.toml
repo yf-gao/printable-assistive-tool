@@ -2,7 +2,9 @@
 #
 # Every number is written { value = ..., source = "..." }. The source is a
 # citation, "estimate", "definition" or "user". A number may carry a citation
-# only after it has been checked against that citation.
+# only after it has been checked against that citation. docs/sources.md
+# lists every number with its full citation, where in the source it was
+# read, and whether it is verified or only an estimate.
 #
 # Units: angles in degrees, torques in N·m, other units as each name states.
 
@@ -15,7 +17,7 @@ range_max    = { value = 60, source = "estimate" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 150, source = "estimate" }
 strength_neg = { value = 150, source = "estimate" }
-weight       = { value = 4, source = "estimate" }
+weight       = { value = 2, source = "Kee and Karwowski 2003" }
 
 [joints.trunk_lean_side]
 range_min    = { value = -35, source = "estimate" }
@@ -23,7 +25,7 @@ range_max    = { value = 35, source = "estimate" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 150, source = "estimate" }
 strength_neg = { value = 150, source = "estimate" }
-weight       = { value = 4, source = "estimate" }
+weight       = { value = 6, source = "Kee and Karwowski 2003" }
 
 [joints.trunk_twist]
 range_min    = { value = -45, source = "estimate" }
@@ -31,15 +33,15 @@ range_max    = { value = 45, source = "estimate" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 150, source = "estimate" }
 strength_neg = { value = 150, source = "estimate" }
-weight       = { value = 4, source = "estimate" }
+weight       = { value = 2, source = "Kee and Karwowski 2003" }
 
 [joints.neck_bend]
-range_min    = { value = -45, source = "estimate" }
-range_max    = { value = 45, source = "estimate" }
+range_min    = { value = -45, source = "AAOS, Botman et al. 2020" }
+range_max    = { value = 45, source = "AAOS, Botman et al. 2020" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 20, source = "estimate" }
 strength_neg = { value = 20, source = "estimate" }
-weight       = { value = 3, source = "estimate" }
+weight       = { value = 2, source = "Kee and Karwowski 2003" }
 
 [joints.shoulder_plane]
 range_min    = { value = -30, source = "estimate" }
@@ -47,66 +49,66 @@ range_max    = { value = 130, source = "estimate" }
 neutral      = { value = 30, source = "estimate" }
 strength_pos = { value = 40, source = "estimate" }
 strength_neg = { value = 40, source = "estimate" }
-weight       = { value = 3, source = "estimate" }
+weight       = { value = 4, source = "Kee and Karwowski 2003" }
 
 [joints.shoulder_lift]
 range_min    = { value = 0, source = "estimate" }
-range_max    = { value = 150, source = "estimate" }
+range_max    = { value = 180, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 50, source = "estimate" }
 strength_neg = { value = 50, source = "estimate" }
-weight       = { value = 3, source = "estimate" }
+weight       = { value = 1.5, source = "Kee and Karwowski 2003" }
 
 [joints.shoulder_rotation]
-range_min    = { value = -90, source = "estimate" }
-range_max    = { value = 70, source = "estimate" }
+range_min    = { value = -90, source = "AAOS, Norkin and White 2016" }
+range_max    = { value = 70, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 30, source = "estimate" }
 strength_neg = { value = 30, source = "estimate" }
-weight       = { value = 3, source = "estimate" }
+weight       = { value = 4, source = "Kee and Karwowski 2003" }
 
 [joints.elbow_bend]
-range_min    = { value = 0, source = "estimate" }
-range_max    = { value = 150, source = "estimate" }
+range_min    = { value = 0, source = "AAOS, Norkin and White 2016" }
+range_max    = { value = 150, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 80, source = "estimate" }
 strength_pos = { value = 50, source = "estimate" }
 strength_neg = { value = 50, source = "estimate" }
-weight       = { value = 1, source = "estimate" }
+weight       = { value = 1, source = "Kee and Karwowski 2003" }
 
 [joints.forearm_rotation]
-range_min    = { value = -80, source = "estimate" }
-range_max    = { value = 80, source = "estimate" }
+range_min    = { value = -80, source = "AAOS, Norkin and White 2016" }
+range_max    = { value = 80, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 7, source = "estimate" }
 strength_neg = { value = 7, source = "estimate" }
-weight       = { value = 1.5, source = "estimate" }
+weight       = { value = 1, source = "Kee and Karwowski 2003" }
 
 [joints.wrist_bend]
-range_min    = { value = -70, source = "estimate" }
-range_max    = { value = 80, source = "estimate" }
+range_min    = { value = -70, source = "AAOS, Norkin and White 2016" }
+range_max    = { value = 80, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 8, source = "estimate" }
 strength_neg = { value = 8, source = "estimate" }
-weight       = { value = 2, source = "estimate" }
+weight       = { value = 2, source = "Kee and Karwowski 2003" }
 
 [joints.wrist_side]
-range_min    = { value = -20, source = "estimate" }
-range_max    = { value = 30, source = "estimate" }
+range_min    = { value = -20, source = "AAOS, Norkin and White 2016" }
+range_max    = { value = 30, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 8, source = "estimate" }
 strength_neg = { value = 8, source = "estimate" }
-weight       = { value = 2, source = "estimate" }
+weight       = { value = 3.5, source = "Kee and Karwowski 2003" }
 
 # Body segments. Lengths are fractions of stature, masses (*_mass) fractions
 # of body mass, and *_com the centre of mass as a fraction of segment length
 # from the near end.
 [body]
 hip_above_seat      = { value = 0.045, source = "estimate" }
-trunk_length        = { value = 0.288, source = "estimate" }
-shoulder_half_width = { value = 0.129, source = "estimate" }
-upper_arm           = { value = 0.186, source = "estimate" }
-forearm             = { value = 0.146, source = "estimate" }
-hand_length         = { value = 0.108, source = "estimate" }
+trunk_length        = { value = 0.288, source = "Winter, Fig. 4.1" }
+shoulder_half_width = { value = 0.129, source = "Winter, Fig. 4.1" }
+upper_arm           = { value = 0.186, source = "Winter, Fig. 4.1" }
+forearm             = { value = 0.146, source = "Winter, Fig. 4.1" }
+hand_length         = { value = 0.108, source = "Winter, Fig. 4.1" }
 trunk_half_depth    = { value = 0.06, source = "estimate" }
 trunk_side_offset   = { value = 0.04, source = "estimate" }
 head_radius         = { value = 0.055, source = "estimate" }
@@ -116,13 +118,13 @@ mouth_up            = { value = 0.078, source = "estimate" }
 mouth_forward       = { value = 0.085, source = "estimate" }
 upper_arm_radius    = { value = 0.027, source = "estimate" }
 forearm_radius      = { value = 0.022, source = "estimate" }
-trunk_mass          = { value = 0.497, source = "estimate" }
-head_mass           = { value = 0.081, source = "estimate" }
-upper_arm_mass      = { value = 0.028, source = "estimate" }
-forearm_mass        = { value = 0.016, source = "estimate" }
-hand_mass           = { value = 0.006, source = "estimate" }
-upper_arm_com       = { value = 0.436, source = "estimate" }
-forearm_com         = { value = 0.430, source = "estimate" }
+trunk_mass          = { value = 0.497, source = "Winter, Table 4.1" }
+head_mass           = { value = 0.081, source = "Winter, Table 4.1" }
+upper_arm_mass      = { value = 0.028, source = "Winter, Table 4.1" }
+forearm_mass        = { value = 0.016, source = "Winter, Table 4.1" }
+hand_mass           = { value = 0.006, source = "Winter, Table 4.1" }
+upper_arm_com       = { value = 0.436, source = "Winter, Table 4.1" }
+forearm_com         = { value = 0.430, source = "Winter, Table 4.1" }
 hand_com            = { value = 0.506, source = "estimate" }
 
 # Hand shape as fractions of hand length. Finger and thumb segment lengths
@@ -134,11 +136,11 @@ palm_thickness    = { value = 0.15, source = "estimate" }
 finger_radius     = { value = 0.045, source = "estimate" }
 finger_spacing    = { value = 0.11, source = "estimate" }
 thumb_base_distal = { value = 0.20, source = "estimate" }
-index             = { value = [0.245, 0.143, 0.097], source = "estimate" }
+index             = { value = [0.245, 0.143, 0.097], source = "Buchholz et al. 1992" }
 middle            = { value = [0.266, 0.170, 0.108], source = "estimate" }
 ring              = { value = [0.244, 0.165, 0.107], source = "estimate" }
 little            = { value = [0.204, 0.117, 0.093], source = "estimate" }
-thumb             = { value = [0.251, 0.196, 0.158], source = "estimate" }
+thumb             = { value = [0.251, 0.196, 0.158], source = "Buchholz et al. 1992" }
 
 # Hand postures in degrees. fingers: MCP, PIP, DIP.
 # thumb: abduction, flexion, MCP, IP.
@@ -191,9 +193,9 @@ clearance_cm                 = { value = 5, source = "estimate" }
 position_tolerance_mm        = { value = 3, source = "estimate" }
 stroke_position_tolerance_mm = { value = 2, source = "estimate" }
 spoon_level_tolerance_deg    = { value = 15, source = "estimate" }
-scoop_entry_tilt_deg         = { value = 30, source = "estimate" }
-scoop_stroke_cm              = { value = 4, source = "estimate" }
-scoop_depth_cm               = { value = 1, source = "estimate" }
+scoop_entry_tilt_deg         = { value = 31, source = "Leroux and Brisebois 2018" }
+scoop_stroke_cm              = { value = 2, source = "Leroux and Brisebois 2018" }
+scoop_depth_cm               = { value = 0.5, source = "Leroux and Brisebois 2018" }
 scoop_drag_n                 = { value = 1, source = "estimate" }
 scoop_tilt_tolerance_deg     = { value = 10, source = "estimate" }
 fork_descent_cm              = { value = 2, source = "estimate" }

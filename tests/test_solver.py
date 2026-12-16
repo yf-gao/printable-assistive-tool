@@ -37,9 +37,9 @@ def test_the_scoop_is_real():
     wp = lambda t: sim.working_point(r.curve.at(np.array([t]))[0])
     (p0, a0), (pm, _), (p1, a1) = wp(seg.t0), wp((seg.t0 + seg.t1) / 2), wp(seg.t1)
     tilt = lambda a: math.degrees(math.acos(np.clip(a[:, 2] @ [0, 0, 1], -1, 1)))
-    assert 19.5 <= tilt(a0) <= 40.5 and tilt(a1) <= 10.5                 # enters tilted, leaves level (rule met to feasible_below)
-    assert np.linalg.norm((p1 - p0)[:2]) >= 0.03                          # travels through the food
-    assert pm[2] <= min(p0[2], p1[2]) - 0.005                             # dips in the middle
+    assert 20.5 <= tilt(a0) <= 41.5 and tilt(a1) <= 10.5                 # enters tilted, leaves level (rule met to feasible_below)
+    assert np.linalg.norm((p1 - p0)[:2]) >= 0.015                         # travels through the food (2 cm stroke)
+    assert pm[2] <= min(p0[2], p1[2]) - 0.0025                            # dips in the middle (0.5 cm deep)
     assert a0[2, 0] < 0                                                   # pitch scoop: the tip is the low end on entry
 @slow
 def test_roll_scoop_leads_with_an_edge():
@@ -126,9 +126,9 @@ def test_no_style_allowed_is_an_error_in_the_call():
 # --- beyond the brief ---------------------------------------------------------------------------
 
 def test_a_stroke_that_cannot_fit_the_dish_is_an_error_in_the_call():
-    # Plate inner radius 10 cm: 10 − 8 − 4/2 = 0 cm of room for the stroke's centre.
+    # Plate inner radius 10 cm: 10 − 9 − 2/2 = 0 cm of room for the stroke's centre.
     with pytest.raises(ConfigError) as caught:
-        solve(**{"bite.scoop_edge_margin_cm": 8})
+        solve(**{"bite.scoop_edge_margin_cm": 9})
     for name in ("bite.scoop_stroke_cm", "bite.scoop_edge_margin_cm", "plate"):
         assert name in str(caught.value)
 

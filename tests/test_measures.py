@@ -36,9 +36,9 @@ def test_margin_names_the_joint_and_skips_locked():
 
 
 def test_a_limit_at_neutral_is_not_a_margin():
-    # shoulder_lift's lower limit (0) is its neutral, where the arm hangs: the margin is to the upper limit (150).
+    # shoulder_lift's lower limit (0) is its neutral, where the arm hangs: the margin is to the upper limit (180).
     m = measure_bite(sim, found(np.stack([Q(shoulder_lift=0, elbow_bend=80)]))).joints["shoulder_lift"]
-    assert m.margin_deg == pytest.approx(150)
+    assert m.margin_deg == pytest.approx(180)
     # A joint whose both limits are its neutral has no margin.
     s = build(**{"joint.forearm_rotation.range_min": 0, "joint.forearm_rotation.range_max": 0.0000000001})
     assert s.free[JOINTS.index("forearm_rotation")]
