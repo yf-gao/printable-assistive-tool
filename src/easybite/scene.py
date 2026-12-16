@@ -34,7 +34,8 @@ _DISH_FIELDS = ("radius_cm", "inner_radius_cm", "rim_height_cm", "floor_thicknes
 # Slack for a rim that lies exactly on a table edge, in metres.
 _EDGE_TOLERANCE_M = 1e-9
 TABLE_THICKNESS_M = 0.03
-RIM_SPHERES = 24
+# The rim is a closed ring of this many capsules joining points on the dish's outer circle.
+RIM_SEGMENTS = 24
 PARKED_Z_M = -10.0
 # The chair seat is drawn only; it takes no part in distances.
 _SEAT_HALF_SIZE_M = (0.22, 0.22, 0.02)
@@ -225,9 +226,10 @@ def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: 
 
     The table top is a box whose top face is at table height, 3 cm thick,
     ``table_width_cm`` wide centred on y = 0 and ``table_depth_cm`` deep (geom
-    group ``table``). A dish is a ring of ``RIM_SPHERES`` spheres of radius
-    ``rim_tube_radius_mm``, centred on a circle of the dish's outer radius
-    with their tops at rim height (group ``rim``), and a flat cylinder of
+    group ``table``). A dish is a closed ring of ``RIM_SEGMENTS`` capsules of
+    radius ``rim_tube_radius_mm`` joining as many evenly spaced points on the
+    circle of the dish's outer radius, the tube's top at rim height (group
+    ``rim``; no gap a handle could pass through), and a flat cylinder of
     the inner radius and the floor thickness resting on the table (group
     ``dish_floor``). Each dish is a body named after its kind, its origin at
     the dish centre on the table top. The first dish of ``setup.dishes``
@@ -241,7 +243,7 @@ def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: 
     if tube <= 0:
         raise ConfigError(f"scene.rim_tube_radius_mm must be greater than 0, got {tube * 1000:g}")
     world = spec.worldbody
-    box, sphere, cylinder = mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_SPHERE, mujoco.mjtGeom.mjGEOM_CYLINDER
+    box, capsule, cylinder = mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_CYLINDER
 
     seat_z = setup.seat_height_cm / 100.0
     world.add_geom(name="chair/seat", type=box, size=list(_SEAT_HALF_SIZE_M),
@@ -257,10 +259,12 @@ def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: 
             raise ConfigError(f"scene.rim_tube_radius_mm ({tube * 1000:g}) must be below the "
                               f"{kind}'s rim height ({d.rim_height_m * 1000:g} mm)")
         body = world.add_body(name=kind, pos=[0, 0, PARKED_Z_M])
-        for k in range(RIM_SPHERES):
-            angle = 2.0 * math.pi * k / RIM_SPHERES
-            body.add_geom(name=f"rim/{kind}/{k}", type=sphere, size=[tube, 0, 0], rgba=_CHINA,
-                          pos=[d.radius_m * math.cos(angle), d.radius_m * math.sin(angle), d.rim_height_m - tube])
+        ring = [(d.radius_m * math.cos(2.0 * math.pi * k / RIM_SEGMENTS),
+                 d.radius_m * math.sin(2.0 * math.pi * k / RIM_SEGMENTS),
+                 d.rim_height_m - tube) for k in range(RIM_SEGMENTS)]
+        for k in range(RIM_SEGMENTS):
+            body.add_geom(name=f"rim/{kind}/{k}", type=capsule, size=[tube, 0, 0], rgba=_CHINA,
+                          fromto=[*ring[k], *ring[(k + 1) % RIM_SEGMENTS]])
         body.add_geom(name=f"dish_floor/{kind}", type=cylinder, rgba=_CHINA,
                       size=[d.inner_radius_m, d.floor_thickness_m / 2, 0], pos=[0, 0, d.floor_thickness_m / 2])
     spec.body(setup.dishes[0]).pos = list(dish_origin(setup, dims, setup.from_edge_cm / 100.0,

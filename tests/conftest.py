@@ -73,6 +73,54 @@ def Qn(sim=None, **angles_deg) -> np.ndarray:
     return _angles(sim.neutral_q(), angles_deg)
 
 
+def random_q(sim, n: int) -> list[np.ndarray]:
+    """``n`` postures drawn uniformly inside ``sim``'s joint ranges (locked joints at their lock), always the same ones."""
+    rng = np.random.default_rng(0)
+    return [rng.uniform(sim.lo, sim.hi) for _ in range(n)]
+
+
+# Where ik starts: the arm forward and raised, the elbow bent, the palm half turned down.
+_IK_START_DEG = {"shoulder_plane": 80, "shoulder_lift": 45, "elbow_bend": 90, "forearm_rotation": 45}
+_IK_POSITION_TOLERANCE_M = 0.0005
+_IK_AXES_TOLERANCE_DEG = 0.5
+
+
+def ik(sim, position, axes=None) -> np.ndarray:
+    """A posture that puts the working end at ``position`` (world, m), and the utensil axes at ``axes`` if given.
+
+    Solved with IPOPT on ``sim``'s symbolic model, within the joint ranges,
+    for the pose and dish currently set on ``sim``. Raises ``RuntimeError``
+    if MuJoCo puts the working end more than 0.5 mm from ``position`` (or
+    the axes more than 0.5° from ``axes``).
+    """
+    import casadi as cs
+
+    from easybite.symbolic import params_of, sym_of
+
+    defaults = load_defaults()
+    position = np.asarray(position, dtype=float)
+    q = cs.SX.sym("q", len(JOINTS))
+    tip, R = sym_of(sim, defaults).working_point(q, cs.DM(params_of(sim, defaults).vector()))
+    cost = cs.sumsqr(tip - position)
+    if axes is not None:
+        cost += cs.sumsqr(R - np.asarray(axes, dtype=float))
+    solver = cs.nlpsol("ik", "ipopt", {"x": q, "f": cost},
+                       {"ipopt.print_level": 0, "ipopt.sb": "yes", "print_time": 0})
+    start = np.clip(Q(**_IK_START_DEG), sim.lo, sim.hi)
+    result = solver(x0=start, lbx=sim.lo, ubx=sim.hi)
+    q_found = np.clip(result["x"].full().ravel(), sim.lo, sim.hi)
+    reached, R_reached = sim.working_point(q_found)
+    miss = float(np.linalg.norm(reached - position))
+    if miss > _IK_POSITION_TOLERANCE_M:
+        raise RuntimeError(f"ik: the working end stays {miss * 1000:.2f} mm from {position}")
+    if axes is not None:
+        cos_angle = (np.trace(R_reached.T @ np.asarray(axes, dtype=float)) - 1.0) / 2.0
+        angle = np.degrees(np.arccos(np.clip(cos_angle, -1.0, 1.0)))
+        if angle > _IK_AXES_TOLERANCE_DEG:
+            raise RuntimeError(f"ik: the utensil axes stay {angle:.2f}° from the ones asked for")
+    return q_found
+
+
 def _toml_value(v) -> str:
     if isinstance(v, str):
         return f'"{v}"'

@@ -28,7 +28,7 @@ from easybite.condition import JOINTS, Settings
 from easybite.hand import HandShape, hand_shape
 from easybite.person import BodyDims, Person, body_dims
 from easybite.pose import Pose, pose_matrix
-from easybite.scene import DISHES, PARKED_Z_M, SceneSetup, add_scene, dish, dish_origin, validate_scene
+from easybite.scene import DISHES, PARKED_Z_M, Dish, SceneSetup, add_scene, dish, dish_origin, validate_scene
 from easybite.utensil import Utensil
 from easybite.values import ConfigError
 
@@ -108,6 +108,8 @@ class SimModel:
                 self._geoms[group].append(i)
         self._palm_in_hand = -np.asarray(hand.wrist_in_palm)
         self._visual: list[VisualGeom] | None = None
+        # Objects derived from this model and built once, such as its symbolic copy (``symbolic.sym_of``).
+        self.derived: dict = {}
         self.active_dish = setup.dishes[0]
         self.pose = _ZERO_POSE
         self.set_pose(_ZERO_POSE)
@@ -187,6 +189,10 @@ class SimModel:
         centre = self.model.body_pos[self._dish_body[self.active_dish]].copy()
         centre[2] += self._dishes[self.active_dish].food_surface_m
         return centre
+
+    def dish_shape(self) -> Dish:
+        """The active dish's shape."""
+        return self._dishes[self.active_dish]
 
     def dish_inner_radius(self) -> float:
         return self._dishes[self.active_dish].inner_radius_m

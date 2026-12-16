@@ -79,19 +79,41 @@ def utensil_hulls_in_world(q):
     return [h.vertices @ R.T + origin for h in sim.utensil.hulls], [h for h in sim.utensil.hulls]
 
 
+def segment_distances(a0, a1, b0, b1):
+    """Distance between segments a0–a1 and b0–b1, for arrays of segments (…, 3) broadcast together."""
+    u, v, w = a1 - a0, b1 - b0, a0 - b0
+    uu, vv, uv = np.sum(u * u, -1), np.sum(v * v, -1), np.sum(u * v, -1)
+    uw, vw = np.sum(u * w, -1), np.sum(v * w, -1)
+    det = uu * vv - uv**2
+    # Closest point on the line through a for the line through b, clamped; then on b for it, clamped; then back.
+    s = np.clip(np.where(det > 1e-18 * uu * vv, (uv * vw - vv * uw) / np.where(det > 0, det, 1.0), 0.0), 0.0, 1.0)
+    t = np.clip((uv * s + vw) / vv, 0.0, 1.0)
+    s = np.clip((uv * t - uw) / uu, 0.0, 1.0)
+    return np.linalg.norm(w + s[..., None] * u - t[..., None] * v, axis=-1)
+
+
 def expected_rim_distance(q, kind, centre_xy):
-    """Smallest distance from the utensil's hulls to a dish's 24 rim spheres, computed here."""
+    """Smallest distance from the utensil's hulls to a dish's rim, a ring of 24 capsules, computed here.
+
+    The rim's axis is the closed 24-sided polygon on the dish's outer
+    circle; for a convex hull clear of it, the closest pair is at a polygon
+    corner against the hull's surface or on a polygon side against a hull edge.
+    """
     d = dish_shape(kind, _D)
     angles = 2 * np.pi * np.arange(24) / 24
-    centres = np.column_stack([centre_xy[0] + d.radius_m * np.cos(angles), centre_xy[1] + d.radius_m * np.sin(angles),
+    corners = np.column_stack([centre_xy[0] + d.radius_m * np.cos(angles), centre_xy[1] + d.radius_m * np.sin(angles),
                                np.full(24, TABLE_Z + d.rim_height_m - TUBE)])
+    sides = (corners, np.roll(corners, -1, axis=0))
     best = np.inf
     for vertices, hull in zip(*utensil_hulls_in_world(q)):
         triangles = vertices[hull.faces]
-        for c in centres:            # each centre lies outside the hull, so its distance to the surface is the gap
+        for c in corners:
             closest = trimesh.triangles.closest_point(triangles, np.tile(c, (len(triangles), 1)))
-            best = min(best, float(np.min(np.linalg.norm(closest - c, axis=1))) - TUBE)
-    return best
+            best = min(best, float(np.min(np.linalg.norm(closest - c, axis=1))))
+        edges = vertices[hull.edges_unique]
+        gaps = segment_distances(sides[0][:, None], sides[1][:, None], edges[None, :, 0], edges[None, :, 1])
+        best = min(best, float(gaps.min()))
+    return best - TUBE
 
 
 def test_dish_distances_follow_the_active_dish():

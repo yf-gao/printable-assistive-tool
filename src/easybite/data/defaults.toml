@@ -157,7 +157,7 @@ thumb   = { value = [40, 30, 30, 30], source = "estimate" }
 # Chair, table and tested dish positions. from_edge_cm is the distance from
 # the near table edge to the dish centre; sideways_cm is positive toward the
 # eating arm; radius_cm is the radius of the ring of extra tested positions;
-# rim_tube_radius_mm is the radius of the spheres that model each dish's rim.
+# rim_tube_radius_mm is the tube radius of each dish's rim, a ring of capsules.
 [scene]
 seat_height_cm   = { value = 45, source = "estimate" }
 table_height_cm  = { value = 74, source = "estimate" }
@@ -235,3 +235,8 @@ toward_thumb_mm          = { value = [-40, 60], source = "estimate" }
 swing_toward_fingers_deg = { value = [-90, 90], source = "estimate" }
 tilt_up_deg              = { value = [-60, 60], source = "estimate" }
 roll_deg                 = { value = [-90, 90], source = "estimate" }
+
+# The optimiser. clearance_softness_mm is the width over which the smooth
+# smallest distance blends the distances it is taken over.
+[solver]
+clearance_softness_mm = { value = 0.5, source = "definition" }
