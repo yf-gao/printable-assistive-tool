@@ -227,11 +227,20 @@ limit_penalty      = { value = 1.0, source = "estimate" }
 # Pose search: sample counts, short-list size, pose-error shifts, and the
 # bounds of the six pose numbers. A pose is rejected before any bite is
 # solved when the utensil overlaps the hand or forearm by more than
-# hand_overlap_mm at the neutral posture.
+# hand_overlap_mm at the neutral posture. A pose still running after
+# pose_timeout_s is stopped and reported as an error. Round 2 moves each
+# number of a round 1 pose by a random amount whose standard deviation is
+# round2_spread times the width of that number's bounds. Thinning measures
+# how far apart two poses are with offsets in units of thin_unit_mm and
+# angles in units of thin_unit_deg.
 [search]
 n_round1                 = { value = 200, source = "definition" }
 n_round2                 = { value = 100, source = "definition" }
 shortlist                = { value = 5, source = "definition" }
+pose_timeout_s           = { value = 900, source = "definition" }
+round2_spread            = { value = 0.1, source = "definition" }
+thin_unit_mm             = { value = 100, source = "definition" }
+thin_unit_deg            = { value = 90, source = "definition" }
 shift_mm                 = { value = 5, source = "definition" }
 shift_deg                = { value = 5, source = "definition" }
 toward_fingers_mm        = { value = [-40, 60], source = "estimate" }
