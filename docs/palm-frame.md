@@ -1,0 +1,49 @@
+# The palm frame and the utensil pose
+
+A pose says where the utensil sits on the hand. It is six numbers: three
+distances and three angles, all measured in the **palm frame**.
+
+![Relaxed right hand in the palm frame with the example spoon at pose (0, 15, 20, 20, 0, 0)](palm-frame.png)
+
+The picture shows the relaxed right hand of a 1.70 m person and the example
+spoon at pose (0, 15, 20, 20, 0, 0). It is drawn by
+`uv run python tools/draw_palm_frame.py`.
+
+## The palm frame
+
+- **Origin:** the centre of the palm, on the skin of the palm.
+- **Toward fingers (x):** along the palm from the wrist to the knuckles.
+- **Out of palm (y):** straight out of the palm skin, the way the fingers curl.
+  The opposite way is the back of the hand.
+- **Toward thumb (z):** across the palm from the little finger side to the
+  thumb side.
+
+## The three distances
+
+The point on the utensil's handle that the holder grips (the handle seat)
+sits at `toward_fingers_mm`, `out_of_palm_mm` and `toward_thumb_mm` from the
+origin, along these three directions. Zero for all three puts the handle seat
+on the palm skin at the centre of the palm.
+
+## The three angles and their zero
+
+At zero for all three angles the handle lies flat across the palm and points
+toward the thumb, and the utensil's up side (the side that carries food, the
+open side of a spoon's bowl) faces the back of the hand.
+
+- **Swing toward fingers** (`swing_toward_fingers_deg`): turns the handle
+  within the plane of the palm, from pointing toward the thumb to pointing
+  toward the fingers. At 90° the handle points along the fingers.
+- **Tilt up** (`tilt_up_deg`): lifts the working end away from the palm plane
+  toward the back of the hand. At 90° the handle stands straight up from the
+  back of the hand.
+- **Roll** (`roll_deg`): turns the utensil about its own handle. Positive roll
+  turns the up side from facing the back of the hand toward facing the
+  fingers.
+
+The angles are applied in this order: swing, then tilt, then roll, each about
+the utensil's own axes.
+
+In the picture the spoon is 15 mm out of the palm and 20 mm toward the thumb,
+swung 20° toward the fingers. It leaves the hand on the thumb side, and its up
+side (the arrow) faces the back of the hand.
