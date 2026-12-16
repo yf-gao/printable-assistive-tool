@@ -211,12 +211,25 @@ class SymModel:
     Every method takes expressions (or numbers) for ``q`` (the 11 joint
     angles in ``JOINTS`` order, locked joints included) and ``p``
     (``Params.vector``) and returns ``casadi.SX`` expressions of them.
+
+    It also carries the numbers of ``sim`` that rules built on it need:
+    ``free``, ``cap_pos`` and ``cap_neg`` per joint (as ``SimModel``), the
+    utensil's ``utensil_kind`` and its ``press_direction`` (utensil frame;
+    ``None`` for a spoon), and ``derived``, where functions built from its
+    expressions are remembered (``bite.py``).
     """
 
     def __init__(self, sim: SimModel, defaults: dict) -> None:
         self.softness_m = _setting(defaults, "solver", "clearance_softness_mm") / 1000.0
         if self.softness_m <= 0:
             raise ConfigError(f"solver.clearance_softness_mm must be greater than 0, got {self.softness_m * 1000:g}")
+        self.free = sim.free.copy()
+        self.cap_pos = sim.cap_pos.copy()
+        self.cap_neg = sim.cap_neg.copy()
+        self.utensil_kind = sim.utensil.kind
+        press = sim.utensil.press_direction
+        self.press_direction = None if press is None else np.array(press, dtype=float)
+        self.derived: dict = {}
         m = sim.model
         self._m = m
         self._check_joints(m)
