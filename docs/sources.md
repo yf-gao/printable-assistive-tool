@@ -324,7 +324,7 @@ Hand shape and postures (`[hand]`, `[hand.postures.*]`).
 | `hand.middle` | [0.266, 0.17, 0.108] | estimate | [PA] Table 5 has the middle and distal values but proximal 0.277; its index proximal (0.265) contradicts [BU] (0.245), so its proximal column is not trusted. Not changed. | estimate |
 | `hand.ring` | [0.244, 0.165, 0.107] | estimate | As hand.middle; [PA] gives proximal 0.259. | estimate |
 | `hand.little` | [0.204, 0.117, 0.093] | estimate | As hand.middle; [PA] gives proximal 0.206. | estimate |
-| `hand.thumb` | [0.251, 0.196, 0.158] | Buchholz et al. 1992 | Tables 4 and 5 [PA]: metacarpal 0.251, proximal 0.196, distal 0.158, attributed to Buchholz et al. 1992. | verified |
+| `hand.thumb` | [0.251, 0.196, 0.158] | estimate | [PA] Tables 4 and 5 give metacarpal 0.251, proximal 0.196, distal 0.158, attributed to Buchholz et al. 1992; the proximal value is from the column not trusted (see hand.middle), and no other retrieved source gives the thumb. Not relied on. | estimate |
 | `hand.postures.flat.fingers` | [0, 0, 0] | estimate | Not checked. | estimate |
 | `hand.postures.flat.thumb` | [0, 0, 0, 0] | estimate | Not checked. | estimate |
 | `hand.postures.relaxed.fingers` | [30, 40, 20] | estimate | Not checked. | estimate |

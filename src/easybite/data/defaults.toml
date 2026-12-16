@@ -140,7 +140,7 @@ index             = { value = [0.245, 0.143, 0.097], source = "Buchholz et al. 1
 middle            = { value = [0.266, 0.170, 0.108], source = "estimate" }
 ring              = { value = [0.244, 0.165, 0.107], source = "estimate" }
 little            = { value = [0.204, 0.117, 0.093], source = "estimate" }
-thumb             = { value = [0.251, 0.196, 0.158], source = "Buchholz et al. 1992" }
+thumb             = { value = [0.251, 0.196, 0.158], source = "estimate" }
 
 # Hand postures in degrees. fingers: MCP, PIP, DIP.
 # thumb: abduction, flexion, MCP, IP.
