@@ -84,7 +84,7 @@ the wrist-fixed and fork bites, which it did not give, were measured at
 commit 06d2f8c with this tool's counting. They come from those separate
 runs, not from this one.
 
-Feasible starts over the four bites: 10 before, 10 after.
+Feasible starts over the four bites: 10 before, 10 after. No net gain: as many starts are feasible as before.
 
 | bite | | pitch | roll_left | roll_right | fork | feasible starts | outcome | bite once built (s) |
 |---|---|---|---|---|---|---|---|---|

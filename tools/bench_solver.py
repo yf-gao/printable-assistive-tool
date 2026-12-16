@@ -164,6 +164,14 @@ def clear_rows(name: str, kind: str, result, second_s: float, feasible_below: fl
     return rows, sum(counts), sum(after)
 
 
+def verdict(before: int, after: int) -> str:
+    """The before-and-after totals of feasible starts in words."""
+    if after == before:
+        return "No net gain: as many starts are feasible as before."
+    change = abs(after - before)
+    return f"A net {'gain' if after > before else 'loss'} of {change} feasible start{'s' if change != 1 else ''}."
+
+
 def main() -> None:
     defaults = load_defaults()
     feasible_below = defaults["solver"]["feasible_below"].value
@@ -211,6 +219,9 @@ def main() -> None:
                 f"CasADi {cs.__version__}, one thread",
         rows="\n".join(rows), details="\n".join(details), changes="\n".join(changes), fork=fork,
         clear="\n".join(clear), clear_before=clear_before, clear_after=clear_after,
+        verdict=verdict(clear_before, clear_after),
+        raise_step=defaults["solver"]["start_raise_step_deg"].value,
+        raise_steps=defaults["solver"]["start_raise_max_steps"].value,
         slowest=max(solved), fastest=min(solved),
         target=TARGET_S, factor=max(solved) / TARGET_S)
     OUT.write_text(text, encoding="utf-8")
@@ -283,8 +294,8 @@ distance was −29 mm for `arm_forward`, −140 mm for `lean_in` and −126 mm
 for `neutral`; `elbow_out` was 55 mm clear. Task 17a moves each start clear
 of the table before stage A uses it: while the hand, forearm, upper arm or
 utensil is closer than `start_table_clearance_mm` to the table, the elbow
-bend or the shoulder lift, whichever leaves the most room, is raised by 5°
-(at most 30 steps, within the joint ranges; a locked joint is not moved).
+bend or the shoulder lift, whichever leaves the most room, is raised by {raise_step:g}°
+(at most {raise_steps:g} steps, within the joint ranges; a locked joint is not moved).
 The columns count the stage A starts (of 4) per variant whose rule values,
 re-measured with MuJoCo's exact distances, are all at most
 `feasible_below`; "Per solve" below names which starts they were. The
@@ -294,7 +305,7 @@ the wrist-fixed and fork bites, which it did not give, were measured at
 commit 06d2f8c with this tool's counting. They come from those separate
 runs, not from this one.
 
-Feasible starts over the four bites: {clear_before} before, {clear_after} after.
+Feasible starts over the four bites: {clear_before} before, {clear_after} after. {verdict}
 
 | bite | | pitch | roll_left | roll_right | fork | feasible starts | outcome | bite once built (s) |
 |---|---|---|---|---|---|---|---|---|

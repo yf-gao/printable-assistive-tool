@@ -218,6 +218,9 @@ def test_a_warm_start_is_not_moved():
     assert np.allclose(Q0, inside)
 
 
-def test_start_table_clearance_is_checked():
-    with pytest.raises(ConfigError, match="solver.start_table_clearance_mm must not be negative"):
-        solve(**{"solver.start_table_clearance_mm": -1})
+@pytest.mark.parametrize("key, bad, words", [("solver.start_table_clearance_mm", -1, "must not be negative"),
+                                             ("solver.start_raise_step_deg", 0, "must be greater than 0"),
+                                             ("solver.start_raise_max_steps", 2.5, "must be a whole number")])
+def test_start_table_clearance_is_checked(key, bad, words):
+    with pytest.raises(ConfigError, match=f"{key} {words}"):
+        solve(**{key: bad})

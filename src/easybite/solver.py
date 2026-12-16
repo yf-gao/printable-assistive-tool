@@ -63,10 +63,8 @@ START_POSTURES: dict[str, dict[str, float]] = {
     "neutral": {},
 }
 START_HEADINGS_DEG: tuple[float, ...] = (0.0, 90.0, 180.0, 270.0)
-# How a start is raised clear of the table: these joints, one step at a time, at most this many steps.
+# The joints that raise a start clear of the table, one step at a time ([solver] start_raise_*).
 _RAISING_JOINTS = ("elbow_bend", "shoulder_lift")
-_RAISE_STEP_DEG = 5.0
-_RAISE_MAX_STEPS = 30
 _START_TABLE_PAIRS = tuple((group, "table") for group in ("hand", "forearm", "upper_arm", "utensil"))
 _NO_ROOM_M = 1e-9                      # a stroke-centre radius this small is no room (rounding of cm sums)
 _PHASE_WORDS = {"load": "loading the food", "carry": "the carry", "mouth": "the approach to the mouth",
@@ -125,6 +123,8 @@ class _Settings:
     near_bound: float               # radians: a joint this close to a bound counts as at it
     release: float                  # radians: how far past its bound a joint is moved to see if it blocks
     start_table_clearance: float    # metres: how far each start keeps the arm and utensil from the table
+    start_raise_step: float         # radians: one step of raising a start clear of the table
+    start_raise_max_steps: int      # at most this many steps
     ipopt: IpoptSettings
 
 
@@ -158,6 +158,8 @@ def _settings(defaults: dict) -> _Settings:
         near_bound=math.radians(number(defaults, "solver", "near_bound_deg", least="zero")),
         release=math.radians(positive("release_deg")),
         start_table_clearance=number(defaults, "solver", "start_table_clearance_mm", least="zero") / 1000.0,
+        start_raise_step=math.radians(positive("start_raise_step_deg")),
+        start_raise_max_steps=_whole(defaults, "start_raise_max_steps"),
         ipopt=IpoptSettings(max_iter, positive("ipopt_tol"), positive("acceptable_tol"),
                             positive("acceptable_constr_viol_tol"), positive("acceptable_compl_inf_tol"),
                             positive("acceptable_obj_change_tol"), acceptable_iter, positive("mu_init")))
@@ -336,23 +338,22 @@ def _start_posture(sim: SimModel, name: str) -> np.ndarray:
     return np.clip(q, sim.lo, sim.hi)
 
 
-def _clear_of_table(sim: SimModel, q: np.ndarray, clearance: float) -> np.ndarray:
+def _clear_of_table(sim: SimModel, q: np.ndarray, clearance: float, step: float, max_steps: int) -> np.ndarray:
     """``q`` raised until the hand, forearm, upper arm and utensil are each ``clearance`` (m) from the table.
 
-    Each step raises one of ``_RAISING_JOINTS`` by ``_RAISE_STEP_DEG`` (up to
+    Each step raises one of ``_RAISING_JOINTS`` by ``step`` (radians, up to
     its upper bound; a locked joint is never moved), whichever leaves the
     largest smallest distance, the first of them on a tie. ``q`` comes back
-    as it is when it is already clear; after ``_RAISE_MAX_STEPS`` steps, or
-    when no joint can be raised further, the clearest posture reached does.
+    as it is when it is already clear; after ``max_steps`` steps, or when no
+    joint can be raised further, the clearest posture reached does.
     """
     def smallest(p: np.ndarray) -> float:
         return float(sim.distances(p, _START_TABLE_PAIRS).min())
 
-    step = math.radians(_RAISE_STEP_DEG)
     raising = [j for j in (JOINTS.index(name) for name in _RAISING_JOINTS) if sim.free[j]]
     best = current = q
     best_d = smallest(q)
-    for _ in range(_RAISE_MAX_STEPS):
+    for _ in range(max_steps):
         if best_d >= clearance:
             break
         moves = []
@@ -376,7 +377,8 @@ def _starts(sim: SimModel, tl: Timeline, n_starts: int, warm_start: BiteResult |
     A ``warm_start``'s postures and scoop replace the first start as they are.
     """
     K = len(tl.key_instants())
-    starts = [(np.tile(_clear_of_table(sim, _start_posture(sim, name), s.start_table_clearance), (K, 1)),
+    starts = [(np.tile(_clear_of_table(sim, _start_posture(sim, name), s.start_table_clearance, s.start_raise_step,
+                                       s.start_raise_max_steps), (K, 1)),
                ScoopChoice(math.radians(heading)))
               for name, heading in zip(START_POSTURES, START_HEADINGS_DEG)][:n_starts]
     if warm_start is not None and warm_start.curve is not None:
