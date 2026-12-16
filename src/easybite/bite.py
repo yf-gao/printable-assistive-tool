@@ -38,7 +38,7 @@ import numpy as np
 from easybite.condition import JOINTS
 from easybite.model import SimModel
 from easybite.symbolic import Params, SymModel, params_of, sym_of
-from easybite.values import ConfigError, Sourced
+from easybite.values import ConfigError, Sourced, number
 
 ScoopStyle = Literal["pitch", "roll_left", "roll_right"]
 STYLES: tuple[str, ...] = ("pitch", "roll_left", "roll_right")
@@ -114,18 +114,7 @@ class ConstraintValue:
 # --- numbers from [bite] --------------------------------------------------------------------
 
 def _bite(defaults: dict, key: str, least: Literal["any", "zero", "positive"] = "positive") -> float:
-    table = defaults.get("bite")
-    entry = table.get(key) if isinstance(table, dict) else None
-    if not isinstance(entry, Sourced) or isinstance(entry.value, tuple):
-        raise ConfigError(f"bite.{key}: missing or not a single number")
-    value = float(entry.value)
-    if not math.isfinite(value):
-        raise ConfigError(f"bite.{key}: value must be finite, got {entry.value!r}")
-    if least == "positive" and not value > 0:
-        raise ConfigError(f"bite.{key} must be greater than 0, got {value:g}")
-    if least == "zero" and value < 0:
-        raise ConfigError(f"bite.{key} must not be negative, got {value:g}")
-    return value
+    return number(defaults, "bite", key, least=None if least == "any" else least)
 
 
 def _press_fraction(defaults: dict) -> float:

@@ -13,6 +13,7 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
+from typing import Literal
 
 NOTICE = (
     "These results come from a model that uses typical condition values which have not "
@@ -128,6 +129,28 @@ def with_overrides(defaults: dict, overrides: Mapping[str, float]) -> dict:
             value = _number(new, key)
         node[leaf] = Sourced(value, "user")
     return out
+
+
+def number(defaults: Mapping, table: str, key: str, *,
+           least: Literal["zero", "positive"] | None = None) -> float:
+    """The single number at ``[table] key`` of ``defaults``, checked to be finite.
+
+    ``least="zero"`` also refuses a negative value, ``least="positive"`` a
+    value at or below 0. Every refusal is a ``ConfigError`` naming
+    ``table.key``.
+    """
+    section = defaults.get(table)
+    entry = section.get(key) if isinstance(section, Mapping) else None
+    if not isinstance(entry, Sourced) or isinstance(entry.value, tuple):
+        raise ConfigError(f"{table}.{key}: missing or not a single number")
+    value = float(entry.value)
+    if not math.isfinite(value):
+        raise ConfigError(f"{table}.{key}: value must be finite, got {entry.value!r}")
+    if least == "positive" and not value > 0:
+        raise ConfigError(f"{table}.{key} must be greater than 0, got {value:g}")
+    if least == "zero" and value < 0:
+        raise ConfigError(f"{table}.{key} must not be negative, got {value:g}")
+    return value
 
 
 def deg2rad(x):

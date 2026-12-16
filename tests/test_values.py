@@ -5,6 +5,7 @@ from easybite.values import (
     ConfigError,
     Sourced,
     load_defaults,
+    number,
     read_sourced,
     with_overrides,
 )
@@ -50,6 +51,35 @@ def test_with_overrides_marks_user_and_rejects_unknown_keys():
 def test_with_overrides_rejects_plural_joints_prefix():
     with pytest.raises(ConfigError, match=r"joints\.elbow_bend\.range_max.*joint\.elbow_bend\.range_max"):
         with_overrides(load_defaults(), {"joints.elbow_bend.range_max": 100})
+
+
+def test_number_reads_one_checked_value():
+    d = load_defaults()
+    assert number(d, "bite", "stroke_s") == d["bite"]["stroke_s"].value
+    assert number(with_overrides(d, {"bite.stroke_s": -2}), "bite", "stroke_s") == -2.0   # no bound asked for
+    assert number(with_overrides(d, {"cost.balance_spoon_jerk": 0}), "cost", "balance_spoon_jerk", least="zero") == 0
+
+
+@pytest.mark.parametrize("table, key, value, least, message", [
+    ("bite", "stroke_s", 0, "positive", r"bite\.stroke_s must be greater than 0, got 0"),
+    ("bite", "stroke_s", -1, "zero", r"bite\.stroke_s must not be negative, got -1"),
+    ("cost", "limit_zone", float("nan"), None, r"cost\.limit_zone: value must be finite, got nan"),
+    ("cost", "limit_zone", float("inf"), "positive", r"cost\.limit_zone: value must be finite"),
+])
+def test_number_refuses_values_out_of_bounds(table, key, value, least, message):
+    d = with_overrides(load_defaults(), {f"{table}.{key}": value})
+    with pytest.raises(ConfigError, match=message):
+        number(d, table, key, least=least)
+
+
+def test_number_refuses_missing_or_list_values():
+    d = load_defaults()
+    with pytest.raises(ConfigError, match=r"bite\.nothing: missing or not a single number"):
+        number(d, "bite", "nothing")
+    with pytest.raises(ConfigError, match=r"nowhere\.x: missing or not a single number"):
+        number(d, "nowhere", "x")
+    with pytest.raises(ConfigError, match=r"search\.toward_fingers_mm: missing or not a single number"):
+        number(d, "search", "toward_fingers_mm")
 
 
 def test_notice_text_is_exact():

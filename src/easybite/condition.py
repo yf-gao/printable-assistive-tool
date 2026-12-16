@@ -130,6 +130,8 @@ def apply_conditions(defaults: dict, conditions: Sequence[Condition],
     ``Sourced(..., "user")``); each gets source ``"user"``. Other keys belong
     to ``values.with_overrides`` and are ignored here. A lock sets
     ``lo == hi == neutral == locked_at``, even outside a reduced range. A
+    range narrowed so that neutral falls outside it moves neutral to the
+    nearest limit, with that limit's source. A
     range of zero width without a lock is an error; values must be finite.
     """
     user_joint, user_posture = _parse_overrides(overrides or {})
@@ -178,6 +180,11 @@ def _joint_setting(name: str, healthy: Mapping[str, Sourced], chosen: Mapping[st
     if lock is not None:
         # A locked joint sits at its lock, so its neutral posture is the lock too.
         lo = hi = neutral = lock
+    elif neutral.value < lo.value:
+        # A narrowed range that leaves neutral outside moves it to the nearest limit.
+        neutral = lo
+    elif neutral.value > hi.value:
+        neutral = hi
     return JointSetting(
         lo=deg2rad(lo.value), hi=deg2rad(hi.value), neutral=deg2rad(neutral.value),
         strength_pos=strength_pos.value, strength_neg=strength_neg.value, weight=weight.value,

@@ -12,6 +12,7 @@ range.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -59,18 +60,26 @@ def basis_derivative(T: float, n: int, times: np.ndarray) -> np.ndarray:
     return BSpline(_knots(T, n), np.eye(n), DEGREE).derivative()(times)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class JointCurve:
-    """Every joint's curve over a bite of ``T`` seconds; ``control`` is ``(n, 11)``, radians, in ``JOINTS`` order."""
+    """Every joint's curve over a bite of ``T`` seconds; ``control`` is ``(n, 11)``, radians, in ``JOINTS`` order.
+
+    ``control`` is a read-only copy of the array given. Curves compare by identity.
+    """
 
     T: float
     control: np.ndarray
 
     def __post_init__(self) -> None:
-        control = np.asarray(self.control, dtype=float)
+        if not math.isfinite(self.T):
+            raise ValueError(f"T must be finite, got {self.T!r}")
+        control = np.array(self.control, dtype=float)
         if control.ndim != 2 or control.shape[1] != len(JOINTS):
             raise ValueError(f"control points are (n, {len(JOINTS)}), got shape {control.shape}")
+        if not np.all(np.isfinite(control)):
+            raise ValueError("control points must be finite")
         _knots(self.T, control.shape[0])
+        control.flags.writeable = False
         object.__setattr__(self, "control", control)
 
     def at(self, times: np.ndarray) -> np.ndarray:

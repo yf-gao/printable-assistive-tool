@@ -12,8 +12,9 @@ For joint j with range ``r = hi − lo``:
   ``z_lo = min(limit_zone, (neutral − lo) / r)`` and
   ``z_hi = min(limit_zone, (hi − neutral) / r)`` never reach past neutral, so
   posture costs nothing at neutral even where neutral sits on a limit; a side
-  whose zone is 0 (or below 0, where an override puts neutral outside the
-  range) adds nothing.
+  whose zone is 0 adds nothing. Neutral lies inside ``[lo, hi]`` for every
+  free joint (``condition.apply_conditions`` moves it there), so no zone is
+  below 0.
 - effort: ``(max(τ, 0) / cap_pos)² + (max(−τ, 0) / cap_neg)²``.
 - smoothness: ``(q̇ / r)²``.
 
@@ -31,7 +32,6 @@ All numbers come from ``[cost]`` of the defaults each call.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -40,7 +40,7 @@ import numpy as np
 
 from easybite.condition import JOINTS
 from easybite.model import SimModel
-from easybite.values import ConfigError, Sourced
+from easybite.values import Sourced, number
 
 PARTS: tuple[str, ...] = ("posture", "effort", "smoothness", "spoon_jerk", "total")
 
@@ -57,18 +57,7 @@ class CostParts:
 # --- numbers from [cost] -----------------------------------------------------------------------
 
 def _cost(defaults: dict, key: str, *, positive: bool = False) -> float:
-    table = defaults.get("cost")
-    entry = table.get(key) if isinstance(table, dict) else None
-    if not isinstance(entry, Sourced) or isinstance(entry.value, tuple):
-        raise ConfigError(f"cost.{key}: missing or not a single number")
-    value = float(entry.value)
-    if not math.isfinite(value):
-        raise ConfigError(f"cost.{key}: value must be finite, got {entry.value!r}")
-    if positive and not value > 0:
-        raise ConfigError(f"cost.{key} must be greater than 0, got {value:g}")
-    if value < 0:
-        raise ConfigError(f"cost.{key} must not be negative, got {value:g}")
-    return value
+    return number(defaults, "cost", key, least="positive" if positive else "zero")
 
 
 # --- per-joint constants -------------------------------------------------------------------------
@@ -79,15 +68,23 @@ def _range(sim: SimModel) -> np.ndarray:
 
 
 def _limit_side(zone: np.ndarray, sim: SimModel) -> tuple[np.ndarray, np.ndarray]:
-    """A side's zone, made safe to divide by, and 1 where the side counts (free joint, zone above 0), else 0."""
-    on = sim.free & (zone > 0)
+    """A side's zone, made safe to divide by, and 1 where the side counts (free joint, zone not 0), else 0."""
+    on = sim.free & (zone != 0)
     return np.where(on, zone, 1.0), on.astype(float)
+
+
+def _check_neutral(sim: SimModel) -> None:
+    outside = sim.free & ((sim.neutral < sim.lo) | (sim.neutral > sim.hi))
+    if np.any(outside):
+        names = ", ".join(name for name, out in zip(JOINTS, outside) if out)
+        raise ValueError(f"neutral lies outside the joint range for {names}")
 
 
 # --- the formulas, written once ------------------------------------------------------------------
 
 def posture_expression(sim: SimModel, q: cs.SX, defaults: dict) -> cs.SX:
     """Each joint's weighted posture cost at posture ``q``, an (11,) expression; 0 for locked joints."""
+    _check_neutral(sim)
     zone, penalty = _cost(defaults, "limit_zone", positive=True), _cost(defaults, "limit_penalty")
     r = _range(sim)
     z_lo, lo_on = _limit_side(np.minimum(zone, (sim.neutral - sim.lo) / r), sim)
@@ -169,7 +166,12 @@ def cost_expression(sim: SimModel, times: np.ndarray, Q: Sequence[cs.SX], Qdot: 
 # --- the same formulas at numbers --------------------------------------------------------------
 
 def _posture_function(sim: SimModel, defaults: dict) -> cs.Function:
-    """``posture_expression`` as a function of q, built once per [cost] numbers and remembered on ``sim``."""
+    """``posture_expression`` as a function of q, built once per [cost] numbers and remembered on ``sim``.
+
+    The cache key holds only the [cost] numbers: a ``SimModel``'s joint arrays
+    (``lo``, ``hi``, ``neutral``, ``weight``, ``free``, caps) are fixed once it is
+    built, and must not be changed afterwards.
+    """
     key = ("cost.posture", tuple(sorted((k, v.value) for k, v in defaults.get("cost", {}).items()
                                         if isinstance(v, Sourced))))
     if key not in sim.derived:

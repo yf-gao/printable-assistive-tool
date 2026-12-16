@@ -1,11 +1,16 @@
+from types import SimpleNamespace
+
 import casadi as cs
 import numpy as np
 import pytest
 
 from conftest import Qn, build
-from easybite.condition import JOINTS
-from easybite.cost import CostParts, cost_expression, movement_cost, posture_cost
-from easybite.values import ConfigError, load_defaults, with_overrides
+from easybite.condition import JOINTS, apply_conditions
+from easybite.cost import CostParts, cost_expression, movement_cost, posture_cost, posture_expression
+from easybite.model import build_sim
+from easybite.person import Person
+from easybite.utensil import example_utensil
+from easybite.values import ConfigError, Sourced, load_defaults, with_overrides
 
 D = load_defaults()
 sim = build()
@@ -48,15 +53,32 @@ def test_shoulder_lift_costs_nothing_at_its_neutral_on_the_lower_limit():
     assert c(0) == 0 and 0 < c(10) < c(30) < c(60)
 
 
+def _sim_with_cap_neg(joint: str, cap: float):
+    """A model of its own whose ``joint`` has strength ``cap`` (N·m) against its positive direction only.
+
+    No override sets one direction alone (``strength_scale`` scales both), so the
+    model is built from defaults whose healthy value is changed.
+    """
+    defaults = load_defaults(); defaults["joints"][joint]["strength_neg"] = Sourced(cap, "user")
+    return build_sim(Person(), apply_conditions(defaults, []), sim.setup, example_utensil("spoon"), defaults)
+
+
 def test_effort_uses_the_cap_of_the_torque_direction():
-    s = build(); i = JOINTS.index("shoulder_lift")
-    s.cap_neg = s.cap_neg.copy(); s.cap_neg[i] = 25.0    # conditions scale both directions alike, so set it here
-    assert s.cap_pos[i] != 25.0
+    i = JOINTS.index("shoulder_lift"); s = _sim_with_cap_neg("shoulder_lift", 25.0)
+    assert s.cap_neg[i] == 25.0 and s.cap_pos[i] != 25.0
     t = np.linspace(0, 1, 11); Qs = np.tile(s.neutral_q(), (11, 1))
     Z = np.zeros_like(Qs); up, down = Z.copy(), Z.copy()
     up[:, i] = 25.0; down[:, i] = -25.0
     assert movement_cost(s, t, Qs, Z, up, D).effort == pytest.approx((25 / s.cap_pos[i]) ** 2)
     assert movement_cost(s, t, Qs, Z, down, D).effort == pytest.approx(1.0)
+
+
+def test_neutral_outside_the_range_is_refused():
+    """``apply_conditions`` keeps neutral in range; a model that breaks this is refused, not silently costed."""
+    i = JOINTS.index("elbow_bend"); neutral = sim.neutral.copy(); neutral[i] = sim.lo[i] - 0.1
+    broken = SimpleNamespace(lo=sim.lo, hi=sim.hi, neutral=neutral, weight=sim.weight, free=sim.free)
+    with pytest.raises(ValueError, match="elbow_bend"):
+        posture_expression(broken, cs.SX.sym("q", 11), D)
 
 
 def test_locked_joint_adds_no_effort_or_smoothness():

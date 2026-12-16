@@ -138,6 +138,17 @@ def test_locked_joint_neutral_is_the_lock():
     assert j.neutral == pytest.approx(math.radians(20))
     assert j.sources["neutral"] == "definition"
 
+def test_neutral_outside_a_narrowed_range_moves_to_the_nearest_limit():
+    j = S("healthy", **{"joint.elbow_bend.range_min": 90}).joints["elbow_bend"]       # neutral 80
+    assert j.neutral == j.lo == pytest.approx(math.radians(90)) and j.sources["neutral"] == "user"
+    j = S("healthy", **{"joint.shoulder_plane.range_max": 20}).joints["shoulder_plane"]  # neutral 30
+    assert j.neutral == j.hi == pytest.approx(math.radians(20)) and j.sources["neutral"] == "user"
+    j = S("stiff-elbow").joints["elbow_bend"]                                           # 80 inside 30..110
+    assert j.neutral == pytest.approx(math.radians(80)) and j.sources["neutral"] == "estimate"
+    for name in list_presets():
+        for joint in S(name).joints.values():
+            assert joint.lo <= joint.neutral <= joint.hi
+
 def test_zero_width_range_without_lock_is_an_error():
     with pytest.raises(ConfigError, match="elbow_bend.*locked_at"):
         S("healthy", **{"joint.elbow_bend.range_min": 90, "joint.elbow_bend.range_max": 90})

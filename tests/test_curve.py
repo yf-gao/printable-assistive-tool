@@ -56,6 +56,28 @@ def test_control_points_must_have_one_column_per_joint():
         JointCurve(T, np.zeros((n, 10)))
 
 
+def test_control_points_are_a_read_only_copy():
+    given = np.zeros((n, 11)); c = JointCurve(T, given)
+    given[0, 0] = 1.0
+    assert c.control[0, 0] == 0.0
+    with pytest.raises(ValueError):
+        c.control[0, 0] = 1.0
+
+
+def test_curves_compare_by_identity():
+    a = JointCurve(T, np.zeros((n, 11))); b = JointCurve(T, np.zeros((n, 11)))
+    assert a == a and a != b
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_non_finite_values_are_refused(bad):
+    with pytest.raises(ValueError):
+        JointCurve(bad, np.zeros((n, 11)))
+    control = np.zeros((n, 11)); control[3, 4] = bad
+    with pytest.raises(ValueError):
+        JointCurve(T, control)
+
+
 def test_fit_needs_enough_times():
     few = np.linspace(0, T, n - 1)
     with pytest.raises(ValueError):
