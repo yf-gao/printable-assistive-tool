@@ -1,3 +1,4 @@
+import html
 import json
 import multiprocessing
 import re
@@ -75,12 +76,16 @@ def scoring_gives(monkeypatch, outcome):
 
 @pytest.fixture
 def searched(monkeypatch):
-    """Search commands run the real search with ``stand_in_evaluate`` in its workers; (config, settings) recorded."""
+    """Search commands run the real search with ``stand_in_evaluate`` in its workers.
+
+    Each search is recorded as (config, settings, result).
+    """
     seen = []
 
     def stand_in_search(cfg, settings=None, **kw):
-        seen.append((cfg, settings))
-        return search(cfg, settings, evaluate=stand_in_evaluate, **kw)
+        result = search(cfg, settings, evaluate=stand_in_evaluate, **kw)
+        seen.append((cfg, settings, result))
+        return result
 
     monkeypatch.setattr("easybite.cli.search", stand_in_search)
     return seen
@@ -220,7 +225,7 @@ def test_search_small(capsys, searched, tmp_path):
     code, out, err = cli(capsys, "search", "--poses", "8,4", "--workers", "2", "--radius", "0",
                          "--condition", "wrist-fixed-straight", "--out", str(tmp_path))
     assert code == 0 and "12 poses were tried" in out and "sort order (not a verdict)" in out
-    ((cfg, settings),) = searched
+    ((cfg, settings, _),) = searched
     assert cfg.conditions == ("wrist-fixed-straight",)
     assert (settings.n_round1, settings.n_round2, settings.workers, settings.shortlist) == (8, 4, 2, 5)
     assert (tmp_path / "result.json").exists() and (tmp_path / "report.html").exists()
@@ -230,8 +235,9 @@ def test_search_small(capsys, searched, tmp_path):
     assert re.search(r"Scored \d+ of \d+ poses", err)
 
 
-def test_search_lists_baseline_then_short_list(capsys, searched):
-    code, out, err = cli(capsys, "search", "--baseline", POSE, "--poses", "8,4", "--workers", "2", "--radius", "0")
+def test_search_lists_baseline_then_short_list(capsys, searched, tmp_path):
+    code, out, err = cli(capsys, "search", "--baseline", POSE, "--poses", "8,4", "--workers", "2", "--radius", "0",
+                         "--out", str(tmp_path))
     assert code == 0
     table = out.split(NOTICE)[0].splitlines()[2:]
     labels = [line.split("  ")[0] for line in table if line.strip()]
@@ -243,10 +249,17 @@ def test_search_lists_baseline_then_short_list(capsys, searched):
     for label in labels[1:]:
         assert re.search(rf"^{label} +toward fingers -?\d+\.\d mm, .*pose-error check: (held 12/12|did not hold: "
                          rf"\d+/12)$", out, re.MULTILINE)
-    assert "--pose 0.0,15.0,20.0,20.0,0.0,0.0" in out
+    assert "--pose=0.0,15.0,20.0,20.0,0.0,0.0" in out
     assert re.search(r"Tried poses by status: \d+ feasible, \d+ infeasible, \d+ rejected, 0 error", out)
     # a stderr that is not a terminal gets one line per scored pose
     assert len(re.findall(r"^Scored \d+ of \d+ poses$", err, re.MULTILINE)) > 12
+    # both files say which pose each label is, with the same exact --pose line as the screen
+    lines = dict(re.findall(r"^(your pose|[A-Z]+) +toward fingers .*\n +(--pose=\S+)$", out, re.MULTILINE))
+    assert list(lines) == labels
+    assert json.loads((tmp_path / "result.json").read_text())["extra"]["poses"] == lines
+    page = (tmp_path / "report.html").read_text()
+    for label, line in lines.items():
+        assert html.escape(f'"{label}": "{line}"') in page
 
 
 def test_search_where_every_pose_ends_in_error_is_exit_one(capsys, monkeypatch):
@@ -272,6 +285,88 @@ def test_bad_search_input_is_exit_two(capsys, searched, argv, words):
 
 def test_short_list_labels():
     assert [_label(i) for i in (0, 1, 25, 26, 27, 52)] == ["A", "B", "Z", "AA", "AB", "BA"]
+
+
+def test_printed_pose_lines_can_be_typed_back(capsys, searched, monkeypatch):
+    code, out, _ = cli(capsys, "search", "--poses", "8,4", "--workers", "2", "--radius", "0")
+    assert code == 0
+    ((_, _, result),) = searched
+    printed = re.findall(r"^ +(--pose=\S+)$", out, re.MULTILINE)
+    assert len(printed) == len(result.shortlist)
+    negative = [(line, r.pose) for line, r in zip(printed, result.shortlist) if r.pose.toward_fingers_mm < 0]
+    assert negative, "the stand-in search should short-list a pose with a negative first number"
+    poses = []
+    monkeypatch.setattr("easybite.cli.evaluate_pose", lambda cfg, pose, sim=None, **kw: poses.append(pose) or
+                        PoseResult(pose, "rejected", (), None, None, None, "Rejected.", ()))
+    for line, pose in negative:
+        for typed in ([line], line.split("=", 1)):       # as printed, and with a space instead of "="
+            assert cli(capsys, "score", *typed, "--radius", "0")[0] == 0
+            assert poses.pop() == pose                   # exactly the short-listed numbers
+
+
+# --- negative pose numbers, output folders ----------------------------------------------------------
+
+NEGATIVE = "-5,15,20,20,0,-7.5"
+NEGATIVE_POSE = Pose(-5, 15, 20, 20, 0, -7.5)
+
+
+@pytest.mark.parametrize("form", [["--pose", NEGATIVE], ["--pose=" + NEGATIVE]])
+def test_negative_first_number_is_accepted_by_score(capsys, monkeypatch, form):
+    poses = []
+    monkeypatch.setattr("easybite.cli.evaluate_pose", lambda cfg, pose, sim=None, **kw: poses.append(pose) or
+                        PoseResult(pose, "rejected", (), None, None, None, "Rejected.", ()))
+    assert cli(capsys, "score", *form, "--radius", "0")[0] == 0
+    assert poses == [NEGATIVE_POSE]
+
+
+@pytest.mark.parametrize("form", [["--baseline", NEGATIVE], ["--baseline=" + NEGATIVE]])
+def test_negative_first_number_is_accepted_by_search(capsys, searched, form):
+    code, out, err = cli(capsys, "search", *form, "--poses", "4,0", "--workers", "1", "--radius", "0")
+    assert code == 0, err
+    ((_, _, result),) = searched
+    assert result.baseline.pose == NEGATIVE_POSE
+    assert "--pose=-5.0,15.0,20.0,20.0,0.0,-7.5" in out
+
+
+@pytest.mark.parametrize("form", [["--pose", NEGATIVE], ["--pose=" + NEGATIVE]])
+def test_negative_first_number_is_accepted_by_view(capsys, monkeypatch, form):
+    shown = []
+    monkeypatch.setattr("easybite.model.view", lambda sim, q: shown.append(sim))
+    assert cli(capsys, "view", *form)[0] == 0
+    assert shown[0].pose == NEGATIVE_POSE
+
+
+def test_a_negative_value_that_is_not_a_pose_is_still_reported(capsys, scored):
+    code, _, err = cli(capsys, "score", "--pose", "-5,15,20,20,0,x")
+    assert code == 2 and "roll_deg" in err and scored == []
+
+
+@pytest.mark.parametrize("option", ["--out", "--export-reference"])
+def test_score_folder_that_cannot_be_made_stops_before_solving(capsys, scored, tmp_path, option):
+    taken = tmp_path / "taken"
+    taken.write_text("a file, not a folder")
+    code, _, err = cli(capsys, "score", "--pose", POSE, "--radius", "0", option, str(taken))
+    assert code == 2 and str(taken) in err and option in err and len(err.strip().splitlines()) == 1
+    assert scored == []
+
+
+def test_search_folder_that_cannot_be_made_stops_before_searching(capsys, searched, tmp_path):
+    taken = tmp_path / "taken"
+    taken.write_text("a file, not a folder")
+    code, _, err = cli(capsys, "search", "--poses", "4,0", "--radius", "0", "--out", str(taken / "inside"))
+    assert code == 2 and str(taken / "inside") in err
+    assert searched == []
+
+
+@pytest.mark.parametrize("command", [["score", "--pose", POSE], ["search", "--poses", "4,0"]])
+@pytest.mark.parametrize("mistake", [["--height", "1.7"], ["--from-edge", "500"]])
+def test_no_folder_is_made_for_a_run_that_is_refused(capsys, scored, searched, tmp_path, command, mistake):
+    folders = ["--out", str(tmp_path / "out")]
+    if command[0] == "score":
+        folders += ["--export-reference", str(tmp_path / "ref")]
+    assert cli(capsys, *command, "--radius", "0", *mistake, *folders)[0] == 2
+    assert list(tmp_path.iterdir()) == []
+    assert scored == [] and searched == []
 
 
 # --- view, gui --------------------------------------------------------------------------------------

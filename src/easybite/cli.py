@@ -13,7 +13,15 @@ are millimetres and degrees, in the order of ``pose.POSE_FIELDS``.
 Exit codes: 0 when the run finished (a pose with no movement found is a
 result); 2 for a mistake in what was asked (a ``ConfigError``: the message
 on standard error, no traceback); 1 for an internal error, and also when
-the scored pose (or, in a search, every pose) ended in an ``error``.
+the scored pose (or, in a search, every pose) ended in an ``error``; 130
+when interrupted (Ctrl-C).
+
+A pose may be given as ``--pose -5,15,20,20,0,0`` as well as
+``--pose=-5,15,20,20,0,0`` (the same for ``--baseline``): ``main`` joins
+the option with a following value that starts like a number, which argparse
+would otherwise take for an option. The ``--out`` and ``--export-reference``
+folders are created once the run and pose have been checked and before
+anything is solved, so a folder that cannot be made stops the run at once.
 
 Nothing runs at import: the search's worker processes are started with
 ``spawn``, which may import this module again.
@@ -23,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import re
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
@@ -32,11 +41,12 @@ from typing import TextIO
 from easybite import model
 from easybite.condition import list_presets, load_condition
 from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_settings
+from easybite.model import SimModel
 from easybite.person import ARMS, Person
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.reference import export_reference
 from easybite.report import terminal_table, write_report_html, write_result_json
-from easybite.scene import DISHES, SceneSetup
+from easybite.scene import DISHES, SceneSetup, validate_scene
 from easybite.search import Robustness, SearchProgress, SearchResult, search, search_settings
 from easybite.utensil import KINDS
 from easybite.values import ConfigError
@@ -45,6 +55,8 @@ YOUR_POSE = "your pose"                  # the label of the pose given on the co
 SCOOP_STYLES = ("pitch", "roll")
 RESULT_FILE = "result.json"
 REPORT_FILE = "report.html"
+POSE_OPTIONS = ("--pose", "--baseline")     # options whose value is six numbers, the first possibly negative
+_STARTS_LIKE_A_NUMBER = re.compile(r"\s*[-+]?\.?\d")
 # The scene options: (option, SceneSetup field), every value in centimetres.
 _SCENE_OPTIONS = (
     ("--from-edge", "from_edge_cm", "distance from the table's near edge to the dish centre"),
@@ -121,6 +133,37 @@ def _config(args: argparse.Namespace) -> RunConfig:
     return cfg
 
 
+def _joined_pose_values(argv: Sequence[str]) -> list[str]:
+    """``argv`` with ``--pose VALUE`` written ``--pose=VALUE`` when VALUE starts like a number (``-5,15,…``)."""
+    out: list[str] = []
+    i = 0
+    while i < len(argv):
+        if argv[i] in POSE_OPTIONS and i + 1 < len(argv) and _STARTS_LIKE_A_NUMBER.match(argv[i + 1]):
+            out.append(f"{argv[i]}={argv[i + 1]}")
+            i += 2
+        else:
+            out.append(argv[i])
+            i += 1
+    return out
+
+
+def _checked_model(cfg: RunConfig) -> SimModel:
+    """The run's model, built after its scene is checked: a mistake in the run is reported before anything else."""
+    validate_scene(cfg.scene, run_defaults(cfg))
+    return build(cfg)
+
+
+def _make_folder(folder: str | None, option: str) -> Path | None:
+    if folder is None:
+        return None
+    path = Path(folder)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ConfigError(f"{option} {folder}: cannot create the folder: {e.strerror or e}") from None
+    return path
+
+
 # --- writing ---------------------------------------------------------------------------------------
 
 def _pose_numbers(pose: Pose) -> str:
@@ -129,17 +172,15 @@ def _pose_numbers(pose: Pose) -> str:
 
 
 def _pose_option(pose: Pose) -> str:
-    """``pose`` as a ``--pose`` value that gives back exactly the same numbers."""
-    return "--pose " + ",".join(repr(float(getattr(pose, field))) for field in POSE_FIELDS)
+    """``pose`` as a ``--pose`` option that gives back exactly the same numbers."""
+    return "--pose=" + ",".join(repr(float(getattr(pose, field))) for field in POSE_FIELDS)
 
 
 def _check_words(r: Robustness) -> str:
     return f"held {r.n_feasible}/{r.n_tried}" if r.holds else f"did not hold: {r.n_feasible}/{r.n_tried}"
 
 
-def _write(folder: str, cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]], extra: dict | None = None) -> None:
-    out = Path(folder)
-    out.mkdir(parents=True, exist_ok=True)
+def _write(out: Path, cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]], extra: dict | None = None) -> None:
     write_result_json(out / RESULT_FILE, cfg, rows, extra)
     write_report_html(out / REPORT_FILE, cfg, rows, extra)
     print(f"\nWrote {out / RESULT_FILE} and {out / REPORT_FILE}.")
@@ -176,15 +217,17 @@ def _presets(args: argparse.Namespace) -> int:
 def _score(args: argparse.Namespace) -> int:
     cfg = _config(args)
     pose = _pose(args.pose, "--pose")
-    result = evaluate_pose(cfg, pose)
+    sim = _checked_model(cfg)
+    out = _make_folder(args.out, "--out")
+    reference = _make_folder(args.export_reference, "--export-reference")
+    result = evaluate_pose(cfg, pose, sim)
     rows = [(YOUR_POSE, result)]
     print(terminal_table(rows, run_settings(cfg)))
-    if args.out is not None:
-        _write(args.out, cfg, rows)
-    if args.export_reference is not None:
-        folder = Path(args.export_reference)
-        export_reference(folder, cfg, pose, label=YOUR_POSE)
-        print(f"\nWrote the reference files to {folder}.")
+    if out is not None:
+        _write(out, cfg, rows)
+    if reference is not None:
+        export_reference(reference, cfg, pose, label=YOUR_POSE)
+        print(f"\nWrote the reference files to {reference}.")
     return 1 if result.status == "error" else 0
 
 
@@ -201,7 +244,7 @@ def _label(i: int) -> str:
 def _search_lines(result: SearchResult, labeled: Sequence[tuple[str, PoseResult, Robustness | None]]) -> list[str]:
     """Each pose's six numbers and pose-error check, then the counts by status and the caveat."""
     width = max((len(label) for label, _, _ in labeled), default=0)
-    lines = ["", "Poses (millimetres and degrees in the palm frame; the --pose value repeats them exactly):"]
+    lines = ["", "Poses (millimetres and degrees in the palm frame; the --pose option repeats them exactly):"]
     for label, r, check in labeled:
         tail = "" if check is None else f", pose-error check: {_check_words(check)}"
         lines.append(f"{label.ljust(width)}  {_pose_numbers(r.pose)}{tail}")
@@ -222,7 +265,8 @@ def _search(args: argparse.Namespace) -> int:
         settings = replace(settings, n_round1=n1, n_round2=n2)
     if args.workers is not None:
         settings = replace(settings, workers=args.workers)
-    build(cfg)          # a mistake in the run is reported here, once, rather than by every worker
+    _checked_model(cfg)         # a mistake in the run is reported here, once, rather than by every worker
+    out = _make_folder(args.out, "--out")
     progress = _ProgressLine(sys.stderr)
     try:
         result = search(cfg, settings, baseline=baseline, progress=progress)
@@ -233,16 +277,17 @@ def _search(args: argparse.Namespace) -> int:
     rows = [(label, r) for label, r, _ in labeled]
     print(terminal_table(rows, run_settings(cfg)))
     print("\n".join(_search_lines(result, labeled)))
-    if args.out is not None:
+    if out is not None:
         extra = {"caveat": result.caveat, "counts": result.counts,
-                 "pose_error_checks": {label: check for label, _, check in shortlist}}
-        _write(args.out, cfg, rows, extra)
+                 "pose_error_checks": {label: check for label, _, check in shortlist},
+                 "poses": {label: _pose_option(r.pose) for label, r, _ in labeled}}
+        _write(out, cfg, rows, extra)
     every = [*result.all_results, *([result.baseline] if result.baseline is not None else [])]
     return 1 if every and all(r.status == "error" for r in every) else 0
 
 
 def _view(args: argparse.Namespace) -> int:
-    sim = build(_config(args))
+    sim = _checked_model(_config(args))
     if args.pose is not None:
         sim.set_pose(_pose(args.pose, "--pose"))
     model.view(sim, sim.neutral_q())
@@ -346,7 +391,7 @@ def _one_line(e: BaseException) -> str:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command ``argv`` (default: the process's arguments) and return its exit code."""
     try:
-        args = _parser().parse_args(argv)
+        args = _parser().parse_args(_joined_pose_values(sys.argv[1:] if argv is None else list(argv)))
     except SystemExit as e:             # argparse has printed its message (or the help)
         return e.code if isinstance(e.code, int) else 0 if e.code is None else 2
     try:
