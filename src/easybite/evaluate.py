@@ -24,13 +24,16 @@ reports; ``config_to_dict`` and ``config_from_dict`` do the same for a
 ``RunConfig`` and back. ``run_defaults`` and ``run_settings`` give the
 defaults and the joint settings a run is built from; ``run_files`` gives
 what a run names by file and is not packaged (a user's condition, an
-uploaded utensil), so that a saved result can be run again elsewhere.
+uploaded utensil), so that a saved result can be run again elsewhere, and
+``saved_config`` is the configuration as a saved result writes it: a file
+by its name only, never by a path that would show the user's folders.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import hashlib
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -38,7 +41,8 @@ from typing import Literal
 
 import numpy as np
 
-from easybite.condition import Settings, apply_conditions, condition_text, load_condition, packaged_presets
+from easybite.condition import Settings, apply_conditions, condition_text, is_condition_file, load_condition, \
+    packaged_presets
 from easybite.measures import BiteMeasures, Headline, measure_bite, worst
 from easybite.model import SimModel, build_sim
 from easybite.person import Person
@@ -145,19 +149,59 @@ def run_settings(cfg: RunConfig, defaults: dict | None = None) -> Settings:
     return apply_conditions(defaults, conditions, {k: v for k, v in cfg.overrides if _is_condition_key(k)})
 
 
+def _file_name(path: str) -> str:
+    """The last part of ``path``, whether its folders are separated by ``/`` or ``\\``."""
+    return re.split(r"[\\/]", path)[-1]
+
+
+def saved_name(name_or_path: str, kind: str) -> str:
+    """How a saved result names a condition (``kind`` ``"condition"``) or a utensil (``"utensil"``).
+
+    A packaged preset, one of the user's own conditions and an example
+    utensil keep their names; a file given by path is named by its file name
+    alone, so no folder of the user's reaches a saved file.
+    """
+    if kind == "utensil":
+        return name_or_path if name_or_path in KINDS else _file_name(name_or_path)
+    return _file_name(str(name_or_path)) if is_condition_file(name_or_path) else name_or_path
+
+
+def saved_config(cfg: RunConfig) -> dict:
+    """``config_to_dict(cfg)`` with every condition and the utensil as ``saved_name`` gives them.
+
+    A run of packaged presets and an example utensil gives exactly
+    ``config_to_dict(cfg)``. The contents of the files named go with it
+    (``run_files``).
+    """
+    d = config_to_dict(cfg)
+    d["conditions"] = [saved_name(name, "condition") for name in cfg.conditions]
+    d["utensil"] = saved_name(cfg.utensil, "utensil")
+    return d
+
+
 def run_files(cfg: RunConfig) -> dict:
     """What ``cfg`` names by file and is not packaged, with enough to run it again on another computer.
 
     ``"user_conditions"``: each condition that is not a packaged preset (one
-    of the user's own, or a condition file), by the name the run gives it,
-    as the TOML text ``condition.save_condition`` writes. ``"utensil_files"``:
-    for a utensil given by path, the STL's file name and SHA-256 and its
-    description's file name and text. A key is left out when there is
-    nothing to keep. Raises ``ConfigError`` when a file cannot be read.
+    of the user's own, or a condition file), by its ``saved_name``, as the
+    TOML text ``condition.save_condition`` writes. ``"utensil_files"``: for
+    a utensil given by path, the STL's file name and SHA-256 and its
+    description's file name and text. No path is kept. A key is left out
+    when there is nothing to keep. The files are read when this is called.
+    Raises ``ConfigError`` when a file cannot be read, or when two condition
+    files of the run have the same file name (they could not be told apart).
     """
     out: dict = {}
     packaged = packaged_presets()
-    user = {name: condition_text(load_condition(name)) for name in cfg.conditions if name not in packaged}
+    user: dict[str, str] = {}
+    for name in cfg.conditions:
+        if name in packaged:
+            continue
+        key = saved_name(name, "condition")
+        text = condition_text(load_condition(name))
+        if user.get(key, text) != text:
+            raise ConfigError(f"two conditions of the run are both called {key}; rename one of the files")
+        user[key] = text
     if user:
         out["user_conditions"] = user
     if cfg.utensil not in KINDS:

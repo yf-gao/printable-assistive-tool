@@ -128,11 +128,16 @@ def save_user_condition(condition: Condition) -> str:
     return stem
 
 
+def is_condition_file(name_or_path: str | Path) -> bool:
+    """Whether ``load_condition`` reads ``name_or_path`` as a file's path rather than a condition's name."""
+    return isinstance(name_or_path, Path) or "/" in name_or_path or "\\" in name_or_path \
+        or name_or_path.endswith(".toml")
+
+
 def load_condition(name_or_path: str | Path) -> Condition:
     """A condition by name (a packaged preset such as ``"stiff-elbow"``, or one of the user's own) or by path."""
     path: Path | None = None
-    if isinstance(name_or_path, Path) or "/" in name_or_path or "\\" in name_or_path \
-            or name_or_path.endswith(".toml"):
+    if is_condition_file(name_or_path):
         path, origin = Path(name_or_path), str(name_or_path)
     elif name_or_path in packaged_presets():
         origin = name_or_path

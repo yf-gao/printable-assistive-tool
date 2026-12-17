@@ -906,7 +906,26 @@ script; screenshots `task20-*.png` under
   (the row highlighted, B's bite playing); a row expanded to its seven
   tested points; a column heading clicked twice sorting the list by
   shoulder lift, largest first; pose A drawn faintly as a ghost beside B;
-  a page opened again after the search showing the watched row playing.
+  a page opened again after the search showing the watched row playing;
+- a **real search** started from the page of `easybite gui` (the console
+  script, real solver; default person, fork, plate, radius 0, the default
+  `[search]` settings, 22 worker processes on this 24-core machine): the
+  22 workers started (each a `multiprocessing` spawn process; none opened
+  a port or a page, and the server alone listened on its port); after
+  9 min 13 s it had scored 205 of the 301 poses of its two rounds (the
+  rejected poses go in well under a second each, so the first 11 were
+  scored within the first second). A page opened during the run showed
+  the run with "Scored 204 of 301 poses · 0:09:04 elapsed", Cancel and the
+  poses found so far (`task20-real-search-running.png`). After Cancel, within
+  a few seconds the page showed the short list built from the 204 poses
+  that had finished (A to E and "your pose", A playing), "204 poses were
+  tried. A better pose outside those tried may exist. The search was
+  cancelled before it finished." and "106 feasible, 5 infeasible,
+  93 rejected, 0 error" (`task20-real-search-cancelled.png`); all 22
+  worker processes had ended. The pose-error checks had not started, so
+  each short-listed pose reads "did not hold: 0/0" (the search's own
+  wording for an unchecked pose, as on the command line). The search was
+  not let run to its end.
 
 **Left for the owner**, in a desktop browser (`uv run easybite gui`):
 

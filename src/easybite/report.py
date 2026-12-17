@@ -30,7 +30,8 @@ person (height, weight and arm: ``"user"`` where they differ from
 ``Person()``'s, otherwise ``"estimate"`` for the numbers and
 ``"definition"`` for the arm). A run that names a user's condition or an
 uploaded utensil also keeps their contents (``evaluate.run_files``), so the
-file is enough to run it again elsewhere.
+file is enough to run it again elsewhere; such files are named by their file
+names alone (``evaluate.saved_config``), never by a path.
 Numbers are rounded to 6 decimals, keys are sorted, and nothing depends on
 the clock, so the same run writes the same bytes. A value that is not
 finite, such as the margin of a body with no free joint, is written
@@ -60,8 +61,8 @@ from matplotlib.figure import Figure
 
 from easybite.bite import external_force
 from easybite.condition import JOINTS, Settings
-from easybite.evaluate import PointResult, PoseResult, RunConfig, as_dict, build, config_to_dict, run_defaults, \
-    run_files, run_settings
+from easybite.evaluate import PointResult, PoseResult, RunConfig, as_dict, build, run_defaults, run_files, \
+    run_settings, saved_config
 from easybite.measures import Headline
 from easybite.person import Person
 from easybite.pose import POSE_FIELDS, Pose
@@ -326,7 +327,7 @@ def result_dict(cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]], extra: d
     defaults = run_defaults(cfg)
     settings = run_settings(cfg, defaults)
     model = _RunModel(cfg, defaults)
-    d = {"schema_version": SCHEMA_VERSION, "notices": notices(settings), "config": config_to_dict(cfg),
+    d = {"schema_version": SCHEMA_VERSION, "notices": notices(settings), "config": saved_config(cfg),
          "sources": _sources(cfg, defaults, settings),
          "poses": [_pose_dict(label, r, model) for label, r in rows], **run_files(cfg)}
     if extra is not None:

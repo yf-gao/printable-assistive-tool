@@ -8,6 +8,8 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
+import tempfile
 import zipfile
 
 import numpy as np
@@ -15,17 +17,17 @@ import pytest
 
 from conftest import variant
 from easybite import cli
-from easybite.condition import JOINTS, load_condition, save_user_condition
-from easybite.evaluate import RunConfig, build, run_defaults
+from easybite.condition import JOINTS, load_condition, save_condition, save_user_condition
+from easybite.evaluate import RunConfig, build, config_to_dict, run_defaults, saved_config, saved_name
 from easybite.gui.state import (RUN_IN_PROGRESS, GuiState, RunState, can_start, condition_to_save, first_to_watch,
                                 frames_for, idle_posture, playback_times, point_rows, reference_zip, report_files,
-                                save_uploaded_utensil, table_rows, to_config)
+                                save_uploaded_utensil, table_rows, to_config, utensils_folder)
 from easybite.model import SimModel
 from easybite.pose import Pose
 from easybite.reference import POSE_FILE, export_reference
-from easybite.report import COLUMNS, result_cells, result_dict, write_report_html, write_result_json
-from easybite.values import ConfigError
-from standins import played_pose
+from easybite.report import COLUMNS, YOUR_POSE, result_cells, result_dict, write_report_html, write_result_json
+from easybite.values import ConfigError, config_folder
+from standins import played_evaluate, played_pose
 
 
 @pytest.fixture(scope="module")
@@ -253,6 +255,92 @@ def test_a_result_keeps_an_uploaded_utensils_files(tmp_path, feasible):
 def test_a_packaged_run_keeps_no_extra_files(feasible):
     d = result_dict(RunConfig(conditions=("stiff-elbow",)), [("A", feasible)])
     assert "user_conditions" not in d and "utensil_files" not in d
+
+
+# --- a saved result names no folder of the user's (fix round 1) -----------------------------------------
+
+def _saved_files(cfg: RunConfig, result) -> dict[str, bytes]:
+    """Every file the page saves for ``result``: result.json, report.html and the reference zip's files."""
+    files = report_files(cfg, [(YOUR_POSE, result)], None)
+    archive = zipfile.ZipFile(io.BytesIO(reference_zip(cfg, result.pose, YOUR_POSE)))
+    return {**files, **{name: archive.read(name) for name in archive.namelist()}}
+
+
+def _assert_no_folders(files: dict[str, bytes], *folders) -> None:
+    for name, data in files.items():
+        for folder in folders:
+            assert str(folder).encode() not in data, f"{name} holds {folder}"
+
+
+# The folders TemporaryDirectory makes, as reference_zip and report_files use them.
+_TEMPORARY = os.path.join(tempfile.gettempdir(), "tmp")
+
+
+def test_a_saved_result_names_an_uploaded_utensil_by_its_file_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "config"))
+    stl, toml = variant(tmp_path, base="fork")
+    kept = save_uploaded_utensil("my fork.stl", stl.read_bytes(), toml.read_bytes(), utensils_folder())
+    cfg = to_config(GuiState(utensil=str(kept), radius_cm=0.0))
+    files = _saved_files(cfg, played_pose(kind="fork", setup=cfg.scene))
+    _assert_no_folders(files, tmp_path, config_folder(), _TEMPORARY)
+    result = json.loads(files["result.json"])
+    assert result["config"]["utensil"] == "my_fork.stl"
+    assert result["utensil_files"]["description"] == toml.read_text(encoding="utf-8")     # still carried
+    assert result["utensil_files"]["stl_sha256"] == hashlib.sha256(stl.read_bytes()).hexdigest()
+    assert json.loads(files[POSE_FILE])["utensil_files"] == result["utensil_files"]
+    assert b"my_fork.stl" in files["report.html"]
+
+
+def test_a_saved_result_names_a_user_condition_by_its_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "config"))
+    stem = save_user_condition(condition_to_save(GuiState(ticked_conditions=["stiff-elbow"],
+                                                          edits={"joint.elbow_bend.range_max": 100.0}), "My elbow"))
+    cfg = to_config(GuiState(ticked_conditions=[stem], radius_cm=0.0))
+    files = _saved_files(cfg, played_pose(setup=cfg.scene))
+    _assert_no_folders(files, tmp_path, config_folder(), _TEMPORARY)
+    text = (config_folder() / "conditions" / f"{stem}.toml").read_text(encoding="utf-8")
+    result = json.loads(files["result.json"])
+    assert result["config"]["conditions"] == [stem] and result["user_conditions"] == {stem: text}
+    assert json.loads(files[POSE_FILE])["user_conditions"] == {stem: text}
+
+
+def test_the_command_line_names_files_given_by_path_by_their_file_names(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("easybite.cli.evaluate_pose", played_evaluate)
+    (tmp_path / "conditions").mkdir()
+    (tmp_path / "utensils").mkdir()
+    condition = tmp_path / "conditions" / "my-elbow.toml"
+    save_condition(condition, load_condition("stiff-elbow"))
+    stl, toml = variant(tmp_path / "utensils")
+    out, ref = tmp_path / "out", tmp_path / "ref"
+    assert cli.main(["score", "--condition", str(condition), "--utensil", str(stl), "--radius", "0",
+                     "--pose", "0,15,20,20,0,0", "--out", str(out), "--export-reference", str(ref)]) == 0
+    files = {p.name: p.read_bytes() for folder in (out, ref) for p in folder.iterdir()}
+    assert len(files) == 7
+    _assert_no_folders(files, tmp_path)
+    result = json.loads(files["result.json"])
+    assert result["config"]["conditions"] == ["my-elbow.toml"] and result["config"]["utensil"] == "spoon.stl"
+    assert result["user_conditions"] == {"my-elbow.toml": condition.read_text(encoding="utf-8")}
+    assert result["utensil_files"]["description"] == toml.read_text(encoding="utf-8")
+    pose_json = json.loads(files[POSE_FILE])
+    assert pose_json["conditions"] == ["my-elbow.toml"] and pose_json["user_conditions"] == result["user_conditions"]
+
+
+def test_saved_names_keep_names_and_drop_folders():
+    assert saved_name("stiff-elbow", "condition") == "stiff-elbow"
+    assert saved_name("/home/someone/conditions/mine.toml", "condition") == "mine.toml"
+    assert saved_name("C:\\Users\\someone\\mine.toml", "condition") == "mine.toml"
+    assert saved_name("fork", "utensil") == "fork"
+    assert saved_name("/home/someone/.config/easybite/utensils/my_fork.stl", "utensil") == "my_fork.stl"
+    assert saved_config(RunConfig(conditions=("stiff-elbow",), utensil="fork")) == \
+        config_to_dict(RunConfig(conditions=("stiff-elbow",), utensil="fork"))
+
+
+def test_two_condition_files_of_one_name_are_refused(tmp_path):
+    for folder, name in (("a", "stiff-elbow"), ("b", "weak-shoulder")):
+        (tmp_path / folder).mkdir()
+        save_condition(tmp_path / folder / "mine.toml", load_condition(name))
+    with pytest.raises(ConfigError, match="both called mine.toml"):
+        result_dict(RunConfig(conditions=(str(tmp_path / "a" / "mine.toml"), str(tmp_path / "b" / "mine.toml"))), [])
 
 
 # --- uploads (ruling R12) -------------------------------------------------------------------------------
