@@ -34,7 +34,7 @@ off the model in your CAD tool.
 | `units` | the unit of the STL file and of every point below: `"mm"`, `"cm"`, `"m"` or `"inch"` |
 | `handle_seat` | `[x, y, z]`: the point on the handle that the holder grips. It must lie within 5 mm of the utensil's surface. The pose places this point on the hand. |
 | `handle_direction` | `[x, y, z]`: the direction along the handle, pointing toward the working end. It need not have length 1. |
-| `working_end` | `[x, y, z]`: the centre of the spoon's bowl, or the centre of the fork's tine tips |
+| `working_end` | `[x, y, z]`: the centre of the spoon's bowl, or the centre of the fork's tine tips. It must lie within 15 mm of the utensil's surface. |
 | `up` | `[x, y, z]`: the direction the food-carrying side faces (the open side of a spoon's bowl). It must be more than 5° away from the handle's line. |
 | `press_direction` | fork only, and required for a fork: `[x, y, z]`, the direction the tines push into food |
 | `mass_g` | the utensil's mass in grams |
@@ -108,6 +108,10 @@ for each joint it changes, with any of these fields:
 |---|---|
 | `range_min`, `range_max` | the joint's range, in degrees |
 | `locked_at` | locks the joint at this angle, in degrees; a locked joint does not move at all |
+
+A range limit or lock more than 30° outside the joint's healthy range (in
+`defaults.toml`), or beyond ±180°, is refused as a typing mistake, with a
+message that gives the allowed span.
 | `strength_scale` | the joint's strength as a fraction of the healthy strength, in both directions (0.3 is 30%); greater than 0 |
 | `weight` | how much the simulated person avoids moving this joint, relative to the other joints; not negative |
 
@@ -168,7 +172,9 @@ Use it with `--condition my-condition.toml` (any name ending in `.toml`,
 or containing a `/`, is read as a file). Several `--condition` options
 combine in order: a field set by a later condition replaces the same field
 set by an earlier one. `--set joint.elbow_bend.range_max=90` changes one
-value on top of them all, with source `"user"`.
+value on top of them all, with source `"user"`. A lock set by one
+condition cannot be undone by a later one or by `--set`; they can only
+move it to another angle.
 
 In the interface, tick conditions, open "edit values" to change their
 numbers, and "Save as my condition" to keep the result. Saved conditions
@@ -556,7 +562,8 @@ feasible pose you are watching. It writes five files:
 
 Every mesh is in millimetres, in the palm frame
 ([palm-frame.md](palm-frame.md)). For a left arm the meshes are mirrored,
-so the left hand's thumb is on the −z side. The export holds no time
+so the left hand's thumb is on the −z side, and `pose.json` says
+`"mirrored": true` (`false` for a right arm). The export holds no time
 stamps, so the same export gives the same bytes.
 
 The complete `README.txt` and `pose.json` of the README's first example
@@ -599,6 +606,7 @@ These results come from a model that uses typical condition values which have no
   ]
  },
  "label": "your pose",
+ "mirrored": false,
  "notes": [],
  "notice": "These results come from a model that uses typical condition values which have not been validated on people with these conditions. This is not a medical device and does not replace an occupational therapist.",
  "person": {

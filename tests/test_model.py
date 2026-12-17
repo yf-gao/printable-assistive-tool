@@ -195,4 +195,5 @@ def test_the_palm_pose_of_a_drawing_frame_is_the_palm_site():
     for _ in range(5):
         q = sim.lo + rng.random(len(sim.lo)) * (sim.hi - sim.lo)
         origin, R = sim.palm_pose(sim.frame(q))
-        assert np.allclose(origin, sim.site_pos("palm"), atol=1e-12) and np.allclose(R, sim.site_mat("palm"), atol=1e-12)
+        assert np.allclose(origin, sim.site_pos("palm"), atol=1e-12)
+        assert np.allclose(R, sim.site_mat("palm"), atol=1e-12)

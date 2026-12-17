@@ -222,3 +222,34 @@ def test_a_user_condition_may_not_take_a_packaged_name(tmp_path, monkeypatch):
     folder.mkdir()
     (folder / "stiff-elbow.toml").write_text('name = "Not the preset"\ndescription = ""\n')
     assert list_presets() == PACKAGED and load_condition("stiff-elbow").name == "Stiff elbow"
+
+
+# --- final review M2: a lock or range far outside the body is a typing mistake ---------------------------
+
+@pytest.mark.parametrize("key, value, words", [
+    ("joint.wrist_bend.locked_at", 500, r"joint\.wrist_bend\.locked_at must be between -100° and 110° \(the healthy "
+                                        r"range -70° to 80°, widened by 30° on each side\), got 500°"),
+    ("joint.elbow_bend.range_max", 1500, r"joint\.elbow_bend\.range_max must be between -30° and 180° \(the healthy "
+                                         r"range 0° to 150°, widened by 30° on each side\), got 1500°"),
+    ("joint.shoulder_lift.range_max", 181, r"joint\.shoulder_lift\.range_max must be between -30° and 180° \(the "
+                                           r"healthy range 0° to 180°, widened by 30° on each side and kept within "
+                                           r"±180°\)"),
+    ("joint.shoulder_rotation.range_min", -121, r"joint\.shoulder_rotation\.range_min must be between -120° and 100°"),
+])
+def test_a_lock_or_range_outside_a_sane_bound_is_refused(key, value, words):
+    with pytest.raises(ConfigError, match=words):
+        S("healthy", **{key: value})
+
+
+def test_the_bound_allows_the_healthy_range_widened_by_the_allowance():
+    j = S("healthy", **{"joint.wrist_bend.range_min": -100, "joint.wrist_bend.range_max": 110}).joints["wrist_bend"]
+    assert (j.lo, j.hi) == (pytest.approx(math.radians(-100)), pytest.approx(math.radians(110)))
+    assert S("healthy", **{"joint.elbow_bend.locked_at": 180}).joints["elbow_bend"].locked_at == \
+        pytest.approx(math.pi)
+
+
+def test_a_condition_file_with_a_value_outside_the_bound_is_refused(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('name="x"\ndescription=""\n[joint.wrist_bend]\nlocked_at={value=-500, source="user"}\n')
+    with pytest.raises(ConfigError, match=r"joint\.wrist_bend\.locked_at must be between"):
+        apply_conditions(load_defaults(), [load_condition(str(p))])

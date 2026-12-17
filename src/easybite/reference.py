@@ -8,7 +8,8 @@
 - ``reference.stl``: both in one file, as two separate bodies (not joined),
   so a designer can import the scene at once and still tell them apart;
 - ``pose.json``: the six pose numbers, the person, the conditions, the hand
-  posture, the utensil and the notice, with sorted keys and no time stamps,
+  posture, the utensil and the notice, and ``"mirrored"`` (true for a left
+  arm, whose meshes are mirrored in z), with sorted keys and no time stamps,
   so the same export gives the same bytes; a user's condition and an
   uploaded utensil are kept in it too (``evaluate.run_files``), named by
   their file names, never by a path;
@@ -122,7 +123,7 @@ def export_reference(folder: Path, cfg: RunConfig, pose: Pose, label: str = "pos
 
     posture = _posture_dict(settings.hand_posture, defaults)
     notes = [TABLE_REST_NOTE] if settings.strength_reduced else []
-    data = {"label": label, "units": "mm", "frame": "palm", "arm": cfg.person.arm,
+    data = {"label": label, "units": "mm", "frame": "palm", "mirrored": left, "arm": cfg.person.arm,
             "pose": asdict(pose), "person": asdict(cfg.person),
             "conditions": [saved_name(c, "condition") for c in cfg.conditions],
             "hand_posture": posture, "utensil": {"name": utensil.name, "kind": utensil.kind},

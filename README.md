@@ -129,6 +129,9 @@ These results come from a model that uses typical condition values which have no
 The six pose numbers are, in order: toward fingers (mm), out of palm (mm),
 toward thumb (mm), swing toward fingers (°), tilt up (°), roll (°). They
 are explained, with a picture, in [docs/palm-frame.md](docs/palm-frame.md).
+For a left arm they mean the same on the left hand (toward its own
+fingers, palm and thumb); the left hand is the right one mirrored, so each
+angle turns the opposite way when seen from the same side.
 
 The command line, the interface and the search give the same numbers for
 the same setup, whatever the number of processor cores: easybite solves

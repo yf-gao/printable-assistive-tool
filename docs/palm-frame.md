@@ -52,6 +52,14 @@ end by that much.
 The angles are applied in this order: swing, then tilt, then roll, each about
 the utensil's own axes.
 
+**A left arm.** easybite simulates a right arm and draws a left one as its
+mirror image. For a left arm the six numbers mean what they mean above,
+measured toward that hand's own fingers, out of its own palm and toward
+its own thumb; seen from the same side, each angle turns the opposite way
+to the right hand's. The exported files use one right-handed frame for
+both, so a left hand's thumb lies on their −z side and `pose.json` says
+`"mirrored": true`.
+
 In the picture the spoon is 15 mm out of the palm and 20 mm toward the thumb,
 swung 20° toward the fingers. It leaves the hand on the thumb side, and its up
 side (the arrow) faces the back of the hand.

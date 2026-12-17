@@ -37,6 +37,10 @@ CONDITION_FIELDS: tuple[str, ...] = ("range_min", "range_max", "locked_at", "str
 # Fields each joint has in the defaults' [joints.<name>] tables.
 _DEFAULT_FIELDS = ("range_min", "range_max", "neutral", "strength_pos", "strength_neg", "weight")
 DEFAULT_HAND_POSTURE = "relaxed"
+# A range limit or a lock may lie at most this far outside the joint's healthy range, and never beyond
+# ±ANGLE_LIMIT_DEG: a value beyond that is taken for a typing mistake, not a body.
+RANGE_ALLOWANCE_DEG = 30.0
+ANGLE_LIMIT_DEG = 180.0
 _TOP_LEVEL = ("name", "description", "hand_posture", "joint")
 _PRESET_FOLDER = "data/conditions"
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
@@ -196,7 +200,10 @@ def apply_conditions(defaults: dict, conditions: Sequence[Condition],
     ``lo == hi == neutral == locked_at``, even outside a reduced range. A
     range narrowed so that neutral falls outside it moves neutral to the
     nearest limit, with that limit's source. A
-    range of zero width without a lock is an error; values must be finite.
+    range of zero width without a lock is an error; values must be finite. A
+    range limit or lock more than ``RANGE_ALLOWANCE_DEG`` outside the
+    joint's healthy range, or beyond ±180°, is an error. A lock set by one
+    layer cannot be cleared by a later one; a later layer can only move it.
     """
     user_joint, user_posture = _parse_overrides(overrides or {})
     layers = [c.joint for c in conditions] + [user_joint]
@@ -227,6 +234,9 @@ def _joint_setting(name: str, healthy: Mapping[str, Sourced], chosen: Mapping[st
     if lo.value > hi.value:
         raise ConfigError(f"joint.{name}: range_min ({lo.value:g}°) is above range_max ({hi.value:g}°)")
     lock = chosen.get("locked_at")
+    for field, entry in (("range_min", lo), ("range_max", hi), ("locked_at", lock)):
+        if entry is not None:
+            _check_angle(name, field, entry.value, healthy)
     if lock is None and lo.value == hi.value:
         raise ConfigError(f"joint.{name}: range_min equals range_max ({lo.value:g}°); "
                           f"to fix the joint at one angle, set joint.{name}.locked_at instead")
@@ -261,6 +271,19 @@ def _joint_setting(name: str, healthy: Mapping[str, Sourced], chosen: Mapping[st
             "locked_at": "definition" if lock is None else lock.source,
         },
     )
+
+
+def _check_angle(name: str, field: str, value: float, healthy: Mapping[str, Sourced]) -> None:
+    """A range limit or lock outside the healthy range widened by ``RANGE_ALLOWANCE_DEG`` (within ±180°) is refused."""
+    h_lo, h_hi = healthy["range_min"].value, healthy["range_max"].value
+    lo = max(h_lo - RANGE_ALLOWANCE_DEG, -ANGLE_LIMIT_DEG)
+    hi = min(h_hi + RANGE_ALLOWANCE_DEG, ANGLE_LIMIT_DEG)
+    if not lo <= value <= hi:
+        widened = (h_lo - RANGE_ALLOWANCE_DEG, h_hi + RANGE_ALLOWANCE_DEG)
+        clipped = " and kept within ±180°" if (lo, hi) != widened else ""
+        raise ConfigError(f"joint.{name}.{field} must be between {lo:g}° and {hi:g}° (the healthy range "
+                          f"{h_lo:g}° to {h_hi:g}°, widened by {RANGE_ALLOWANCE_DEG:g}° on each side{clipped}), "
+                          f"got {value:g}°; angles are in degrees")
 
 
 def _healthy_joint(defaults: Mapping, name: str) -> dict[str, Sourced]:

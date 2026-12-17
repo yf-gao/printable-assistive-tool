@@ -107,6 +107,21 @@ def test_presets(capsys):
     assert [line.split()[0] for line in out.splitlines()] == list_presets()
 
 
+def test_presets_go_on_past_an_unreadable_condition_of_your_own(capsys, monkeypatch, tmp_path):
+    # Deferred [253]: one broken file of the user's stopped the list part-way with exit 2.
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    folder = tmp_path / "conditions"
+    folder.mkdir()
+    (folder / "a-broken.toml").write_text("name = \n", encoding="utf-8")
+    save_condition(folder / "b-fine.toml", load_condition("stiff-elbow"))
+    code, out, err = cli(capsys, "presets")
+    lines = out.splitlines()
+    assert [line.split()[0] for line in lines] == list_presets() and list_presets()[-2:] == ["a-broken", "b-fine"]
+    assert "cannot be read:" in lines[-2] and lines[-1].split(None, 1)[1] == load_condition("stiff-elbow").description
+    assert code == 2 and err.strip() == ("easybite: error: 1 condition of your own could not be read; "
+                                         "its line above says why")
+
+
 def test_score_prints_table_and_notice(capsys, scored, tmp_path):
     code, out, err = cli(capsys, "score", "--pose", POSE, "--radius", "0", "--out", str(tmp_path))
     assert code == 0 and "shoulder lift" in out and NOTICE in out

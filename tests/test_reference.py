@@ -115,6 +115,7 @@ def test_left_arm_is_mirrored(tmp_path):
     assert np.linalg.norm(closest_point(ut, np.array([0.0, 15.0, -20.0])) - [0, 15, -20]) < 6
     d = json.loads((tmp_path / "l" / "pose.json").read_text())
     assert d["arm"] == "left" and d["person"]["arm"] == "left"
+    assert d["mirrored"] is True and json.loads((tmp_path / "r" / "pose.json").read_text())["mirrored"] is False
     assert d["pose"]["toward_thumb_mm"] == 20
     assert "left" in (tmp_path / "l" / "README.txt").read_text()
 

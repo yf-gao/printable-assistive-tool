@@ -6,7 +6,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "yunfan" }]
-requires-python = ">=3.12,<3.14"
+requires-python = ">=3.12,<3.13"
 keywords = ["assistive technology", "utensil holder", "eating", "biomechanics", "simulation", "MuJoCo"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -15,18 +15,19 @@ classifiers = [
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering",
 ]
+# Each direct dependency is held below its next major version: the numbers depend on MuJoCo's and CasADi's
+# behaviour, and the interface uses NiceGUI closely. uv.lock pins the versions the tests were run with.
 dependencies = [
-    "mujoco>=4.1",
-    "casadi>=3.8",
-    "numpy",
-    "scipy",
-    "trimesh",
-    "manifold3d",
-    "matplotlib",
-    "nicegui>=4.2",
+    "mujoco>=4.1,<5",
+    "casadi>=3.8,<4",
+    "numpy<3",
+    "scipy<2",
+    "trimesh<6",
+    "manifold3d<5",
+    "matplotlib<4",
+    "nicegui>=4.2,<5",
 ]
 
 [project.scripts]

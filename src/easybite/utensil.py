@@ -43,6 +43,9 @@ _FIELDS = {"kind", "units", "handle_seat", "handle_direction", "working_end", "u
 # Unit sanity check: a utensil's longest side, in millimetres, after conversion.
 _LENGTH_RANGE_MM = (50.0, 400.0)
 _SEAT_MAX_DISTANCE_MM = 5.0
+# The working end is the centre of a spoon's bowl (above the bowl's floor) or of the tine tips: further from the
+# utensil's surface than this, it is taken for a typing mistake.
+_WORKING_END_MAX_DISTANCE_MM = 15.0
 _UP_MIN_ANGLE_DEG = 5.0
 _HULL_SLICES = 4
 
@@ -106,7 +109,7 @@ def _choice(desc: dict, key: str, options) -> str:
 def _read_description(path: Path) -> dict:
     if not path.is_file():
         raise ConfigError(f"description file {path} not found; put a .toml description "
-                          "beside the STL with the same name, or give its path")
+                          "beside the STL with the same name")
     try:
         desc = tomllib.loads(path.read_text(encoding="utf-8"))
     except (tomllib.TOMLDecodeError, UnicodeDecodeError) as e:
@@ -228,6 +231,11 @@ def load_utensil(stl_path: Path, description_path: Path | None = None) -> Utensi
                           f"{_SEAT_MAX_DISTANCE_MM:g} mm of the utensil's surface")
     R, W = _frames(desc)
     working_end = _vector(desc, "working_end") * scale
+    end_mm = _distance_to_surface(mesh, working_end) * 1000.0
+    if end_mm > _WORKING_END_MAX_DISTANCE_MM:
+        raise ConfigError(f"working_end is {end_mm:.1f} mm from the mesh; it must lie within "
+                          f"{_WORKING_END_MAX_DISTANCE_MM:g} mm of the utensil's surface (the centre of the "
+                          "spoon's bowl or of the fork's tine tips)")
     press = _unit(desc, "press_direction") @ R if kind == "fork" else None
 
     to_utensil = np.eye(4)

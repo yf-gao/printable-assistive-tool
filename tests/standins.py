@@ -118,13 +118,13 @@ def raising_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> Pos
 
 
 def near_limit_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseResult:
-    """Takes ``NEAR_LIMIT_S`` at ``FIRST_POSE`` (just inside a 1 s timeout); every other pose is feasible at once."""
+    """Takes ``NEAR_LIMIT_S`` at ``FIRST_POSE`` (well inside a 2 s timeout); every other pose is feasible at once."""
     if pose == FIRST_POSE:
         time.sleep(NEAR_LIMIT_S)
     return _feasible(pose, stop_at_first_failure)
 
 
-NEAR_LIMIT_S = 0.8
+NEAR_LIMIT_S = 0.5
 CALL_LOG = "EASYBITE_TEST_CALL_LOG"      # environment variable naming the file logging_evaluate appends to
 
 

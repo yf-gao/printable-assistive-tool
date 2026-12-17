@@ -41,3 +41,16 @@ def test_the_command_pins_one_thread_before_numpy_is_loaded():
     assert got["after_import"] == ones and got["after_main"] == ones and got["code"] == 0
     if got["numpy_threads"] is not None:                # found only where /proc and NumPy's OpenBLAS are as here
         assert got["numpy_threads"] == 1
+
+
+def test_the_tests_run_with_one_numerical_thread():
+    # Deferred [288]: tests/conftest.py pins the variables before it loads NumPy, so every test runs as a
+    # command does, whichever test file is run alone.
+    import ctypes
+    assert all(os.environ[name] == "1" for name in THREAD_VARIABLES)
+    maps = "/proc/self/maps"
+    for line in open(maps) if os.path.exists(maps) else ():
+        path = line.split()[-1]
+        if "libscipy_openblas64_" in path and path.endswith(".so"):
+            assert ctypes.CDLL(path).scipy_openblas_get_num_threads64_() == 1
+            break

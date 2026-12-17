@@ -12,9 +12,10 @@ are millimetres and degrees, in the order of ``pose.POSE_FIELDS``.
 
 Exit codes: 0 when the run finished (a pose with no movement found is a
 result); 2 for a mistake in what was asked (a ``ConfigError``: the message
-on standard error, no traceback); 1 for an internal error, and also when
-the scored pose (or, in a search, every pose) ended in an ``error``; 130
-when interrupted (Ctrl-C).
+on standard error, no traceback), and for ``presets`` when a condition of
+the user's own could not be read (the rest are still listed); 1 for an
+internal error, and also when the scored pose (or, in a search, every
+pose) ended in an ``error``; 130 when interrupted (Ctrl-C).
 
 A pose may be given as ``--pose -5,15,20,20,0,0`` as well as
 ``--pose=-5,15,20,20,0,0`` (the same for ``--baseline``): ``main`` joins
@@ -209,10 +210,25 @@ class _ProgressLine:
 # --- the commands ----------------------------------------------------------------------------------
 
 def _presets(args: argparse.Namespace) -> int:
+    """Every condition with its description; one that cannot be read says why on its own line.
+
+    The list goes on past an unreadable condition of the user's own; the
+    exit code is then 2, as for any mistake in what easybite was given.
+    """
     names = list_presets()
     width = max(map(len, names))
+    unreadable = 0
     for name in names:
-        print(f"{name.ljust(width)}  {load_condition(name).description}")
+        try:
+            text = load_condition(name).description
+        except ConfigError as e:
+            unreadable += 1
+            text = f"cannot be read: {_one_line(e)}"
+        print(f"{name.ljust(width)}  {text}")
+    if unreadable:
+        what = ("condition of your own could not be read; its line above says why" if unreadable == 1 else
+                "conditions of your own could not be read; their lines above say why")
+        raise ConfigError(f"{unreadable} {what}")
     return 0
 
 

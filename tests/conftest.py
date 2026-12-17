@@ -1,6 +1,15 @@
-"""Shared test helpers. Each is added by the task that first needs it."""
+"""Shared test helpers. Each is added by the task that first needs it.
+
+The thread-count variables are set to one before anything else here, so
+NumPy, SciPy, CasADi and MuJoCo are loaded with one numerical thread in
+every test, as every ``easybite`` command runs (``easybite.threads``).
+"""
 
 from __future__ import annotations
+
+from easybite.threads import one_numerical_thread
+
+one_numerical_thread()      # before the imports below load the numerical libraries
 
 import os
 import re

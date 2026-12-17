@@ -17,9 +17,9 @@ from easybite.search import Robustness, SearchSettings, check_pose_error, nondom
     search_settings, thin
 from easybite.threads import THREAD_VARIABLES
 from easybite.values import ConfigError, load_defaults, with_overrides
-from standins import CALL_LOG, FIRST_POSE, crashing_evaluate, environment_evaluate, fake, logging_evaluate, \
-    near_limit_evaluate, never_ready, nothing_found_evaluate, raising_evaluate, sleeping_evaluate, spread_of_ten, \
-    stand_in_evaluate, stops_at_start
+from standins import CALL_LOG, FIRST_POSE, NEAR_LIMIT_S, crashing_evaluate, environment_evaluate, fake, \
+    logging_evaluate, near_limit_evaluate, never_ready, nothing_found_evaluate, raising_evaluate, sleeping_evaluate, \
+    spread_of_ten, stand_in_evaluate, stops_at_start
 
 slow = pytest.mark.slow
 D = load_defaults()
@@ -247,13 +247,16 @@ def test_a_worker_that_stops_or_raises_gives_an_error():
 
 
 def test_a_result_that_arrives_during_a_slow_progress_callback_is_not_a_timeout():
-    # FIRST_POSE takes 0.8 s of a 1 s limit. While it runs, the other worker's results come in and
-    # each slow callback runs past the limit, after FIRST_POSE's result has reached the pipe.
+    # FIRST_POSE takes NEAR_LIMIT_S (0.5 s) of a 2 s limit, so a loaded machine has 1.5 s to spare (deferred
+    # [192]: it had 0.2 s). While it runs, the other worker's results come in and each slow callback runs past
+    # the limit, after FIRST_POSE's result has reached the pipe.
     def slow(s):
         if s.done < 4:
-            time.sleep(1.0)
+            time.sleep(LIMIT_S + 0.2)
 
-    r = stand_in_search(settings=replace(SMALL, timeout_s=1.0), evaluate=near_limit_evaluate, progress=slow)
+    LIMIT_S = 2.0
+    assert LIMIT_S - NEAR_LIMIT_S >= 1.5
+    r = stand_in_search(settings=replace(SMALL, timeout_s=LIMIT_S), evaluate=near_limit_evaluate, progress=slow)
     assert r.counts["error"] == 0 and r.counts["feasible"] == 24
     assert next(p for p in r.all_results if p.pose == FIRST_POSE).status == "feasible"
 
@@ -333,7 +336,8 @@ def test_pose_error_check_shifts_each_number_both_ways():
     assert rb.worst.trunk_lean_deg == pytest.approx(10 + 0.05 * 5)
     # Out of the palm 12 - 5 = 7 mm is rejected, a roll of 28 + 5 = 33° is infeasible.
     edge = check_pose_error(RunConfig(), Pose(0, 12, 20, 20, 0, 28), D, settings=SMALL, evaluate=stand_in_evaluate)
-    assert edge == Robustness(holds=False, n_feasible=10, n_tried=12, n_expected=12, worst=edge.worst) and edge.worst is not None
+    assert edge == Robustness(holds=False, n_feasible=10, n_tried=12, n_expected=12, worst=edge.worst)
+    assert edge.worst is not None
 
 
 # --- one real search ---------------------------------------------------------------------------------
