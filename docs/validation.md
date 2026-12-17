@@ -23,7 +23,7 @@ speed runs quoted below were kept as `search-speed-200-100/` and
 
 | check | outcome | in one line |
 |---|---|---|
-| 1. healthy, ordinary grip, against published ranges | **fails** | no movement is found with either grip (first attempt, and the grip corrected from the hand's geometry), so no joint can be compared; with the corrected grip the closest attempt (pitch scoop) misses the stroke path by up to 6.6 mm (2 mm allowed) and ends the stroke 19.4° from its tilt (10° allowed). Context only, conditions not matched (palm-fixed poses, plate on a table, against free-grip studies): the model's movements raise the arm to 76–96°, against about 50° |
+| 1. healthy, ordinary grip, against published ranges | **fails** | no movement is found with either grip (first attempt, and the grip corrected from the hand's geometry), so no joint can be compared; with the corrected grip the closest attempt (pitch scoop) misses the stroke path by up to 6.6 mm (2 mm allowed) and ends the stroke 19.4° from its tilt (10° allowed). Why: with the spoon held rigidly in the pen grasp and within 10° of level at the stroke's end, no placement of the hand that was found keeps it clear of the table, even without the arm (see "Why the pen grasp has no movement"). Context only, conditions not matched (palm-fixed poses, plate on a table, against free-grip studies): the model's movements raise the arm to 76–96°, against about 50° |
 | 2. fixing the wrist increases other movement | passes | the shoulder lifts 2.5° more; people's abduction rose 23° and their thorax flexed 7° more, which the model does not show |
 | 2a. the scoop is real and the cheaper style is used | passes | roll used (0.3659); pitch alone 0.3712 |
 | 3. for a fixed wrist the search beats the ordinary grip | passes, without a comparison | neither grip has a movement for a fixed wrist; the search finds 83 feasible poses (not rerun for the corrected grip) |
@@ -300,7 +300,8 @@ corrected grip comes closer on the path (the pitch scoop is within 0.2 mm
 at the stroke's start and end) but cannot bring the spoon level by the
 stroke's end. Whether a different start would succeed, or whether the rigid
 grip, the stroke and the arm's ranges together forbid it, these runs cannot
-tell. People change the spoon's angle in their fingers while they scoop;
+tell (a later probe answers it: see "Why the pen grasp has no movement"
+below). People change the spoon's angle in their fingers while they scoop;
 the model cannot.
 
 As the task asks, the check stops here for the owner. Neither grip was
@@ -372,6 +373,292 @@ elbow bend adds 0.0025 and 0.0034. These come from
 `results/validation/posture-cost-slope/`. So at the measured postures the
 posture term makes further lifting two to three and a half times dearer
 than further elbow bend. It does not favour lifting.
+
+## Why the pen grasp has no movement
+
+**With the rules as they are, the pen-grasp bite (`ORDINARY_GRIP`,
+Pose(59, 11, 53, 74, −44, −46)) looks impossible for this model, and the
+solver's starting guesses are not what fails.** At the end of the scoop
+stroke the spoon must be within 10° of level, bowl up, with its working end
+on the food's surface 30 mm above the table. Held rigidly in this grip, an
+exactly level spoon puts the lowest point of the hand 68.9 mm below the
+working end, 38.9 mm into the table. Even a hand with no arm, placed and
+turned anywhere the stroke's rules allow, was found at best 13.9 to
+16.7 mm inside the table top at the stroke's end, where the rules need it
+2 mm clear of it (a sampled search, not a proof).
+
+### How it was measured
+
+Every run uses check 1's set-up: healthy person, spoon, plate 20 cm from
+the table's edge and 5 cm sideways, one position, hand check off. The
+experiments repeat the solver's first stage (stage A), which looks for a
+posture at each key instant of the bite only, one problem per scoop variant
+(pitch; roll with the left edge down; roll with the right edge down). The
+stroke's key instants are its start, middle and end, at 0.6, 1.1 and 1.6 s.
+An attempt is **feasible** when every rule it keeps holds as the solver
+measures it: each rule value, re-measured with MuJoCo's exact distances, at
+most `[solver] feasible_below` (0.05). A rule's value is at or below 0
+when it holds and about 1 when clearly broken (for example 5° past an
+angle's tolerance, or 2 mm inside the collision margin); an attempt's
+"largest rule value" is its worst rule. Each attempt starts either from one
+of the solver's own four starting postures, or from a random one: every
+free joint uniform in its range (numpy seed 1000 + i, so fixed), raised
+clear of the table as the solver raises its own, with a uniform random
+stroke heading. Where rules are left out, the problem is a copy of stage A
+without them (`StageAX` in `tools/pen_grip_probe/probe_common.py`),
+otherwise identical; where a number is changed, it is given as a run
+override.
+
+The scripts and how to run them are in `tools/pen_grip_probe/README.md`;
+everything they write goes to `results/validation/pen-grip-probe/`. These
+measurements were first made on 2026-12-17 by a read-only probe at commit
+424f484, from scratch scripts. The scripts were then tidied into
+`tools/pen_grip_probe/` and run again from the repository at commit
+fa94448, with 8 worker processes. Every number in this section comes from
+that second run, except the stages B and C results under "What this does
+not show", which come from the probe's own run only. The second run agreed
+with the first wherever the first had a number: start by start for the
+stage A runs, and to the printed 0.1 mm for the geometry.
+
+### Many starts: no start reaches the key instants
+
+`OMP_NUM_THREADS=1 MUJOCO_GL=egl uv run python tools/pen_grip_probe/many_starts.py`,
+output `results/validation/pen-grip-probe/many_starts.txt`. The solver's own
+stage A, from its four starts plus 20 random starts (test pose, as a
+control) or 150 random starts (pen grasp), per scoop variant:
+
+| pose | variant | feasible starts | lowest largest rule value | the solver's four starts |
+|---|---|---|---|---|
+| test pose, Pose(0, 15, 20, 20, 0, 0) | pitch | 23 / 24 | −0.35 | −0.11, −0.00, −0.07, −0.03 |
+| test pose | roll, left edge down | 20 / 24 | −0.29 | 2.26, −0.15, −0.09, −0.01 |
+| test pose | roll, right edge down | 0 / 24 | 10.5 | 183, 134, 161, 28 100 |
+| pen grasp | pitch | **0 / 154** | 2.11 | 145, 102, 115, 9.77 |
+| pen grasp | roll, left edge down | **0 / 154** | 3.03 | 47.7, 13.8, 187, 777 |
+| pen grasp | roll, right edge down | **0 / 154** | 7.78 | 259, 320, 49.4, 1910 |
+
+The test pose behaves as the solver does with it (pitch and left roll
+found, right roll never). For the pen grasp, none of 462 starts gave a
+feasible attempt. The closest (pitch, random start 53) still has the spoon
+19.1° from its target tilt at the stroke's end and 10.8° at its middle
+(10° allowed), the working
+end 3.5 mm off the stroke's path at its middle and 2.5 mm at its end (2 mm
+allowed), the stroke's centre 84 mm from the dish's centre (70 mm allowed),
+and the hand 0.2 and 0.1 mm inside the table's collision margin at the
+stroke's middle and end. The median pitch attempt is far worse (largest
+rule value 156). The solver's own four starts give the closest values that
+check 1 recorded (9.77, 13.8 and 49.4 for the three variants, in
+`results/validation/acceptance-1-ordinary-grip/stage-a-diagnosis.txt`).
+
+### Rules added back: only the table stops the stroke
+
+`OMP_NUM_THREADS=1 MUJOCO_GL=egl uv run python tools/pen_grip_probe/stroke_rules.py`,
+output `results/validation/pen-grip-probe/stroke_rules.txt`. Only the
+stroke's three key instants, only the stroke's path and tilt rules, then
+one group of rules added back. Pen grasp, the solver's four starts plus 40
+random starts per variant (30 for the rows that pick collision pairs);
+feasible starts:
+
+| rules kept besides the stroke's path and tilt | pitch | roll, left edge down | roll, right edge down |
+|---|---|---|---|
+| none | 37 / 44 | 43 / 44 | 41 / 44 |
+| in-dish | 39 / 44 | 42 / 44 | 44 / 44 |
+| strength | 37 / 44 | 43 / 44 | 41 / 44 |
+| every collision pair | **0 / 44** | **0 / 44** | **0 / 44** |
+| every collision pair and in-dish | 0 / 44 | 0 / 44 | 0 / 44 |
+| every pair except hand–table | 24 / 34 | 5 / 34 | 13 / 34 |
+| every pair except the four pairs with the table | 16 / 34 | 27 / 34 | 6 / 34 |
+| every pair except the three pairs with the rim | 0 / 34 | 0 / 34 | 0 / 34 |
+| every pair except those with the table or the rim | 29 / 34 | 32 / 34 | 27 / 34 |
+| hand–table only | **0 / 34** | **0 / 34** | **0 / 34** |
+| the four pairs with the table only | 0 / 34 | 0 / 34 | 0 / 34 |
+| the three pairs with the rim only | 25 / 34 | 31 / 34 | 9 / 34 |
+| the three pairs with the trunk only | 25 / 34 | 28 / 34 | 26 / 34 |
+| utensil–dish floor only | 34 / 34 | 31 / 34 | 31 / 34 |
+
+The test pose, as a control (pitch, 4 + 6 starts): 9 / 10 with the path and
+tilt only, 8 / 10 with every collision pair and in-dish added.
+
+So the arm can put the spoon where the stroke wants it, at the attitude it
+wants, from most starts, within the joints' ranges and strength. Of the
+collision pairs, hand–table is enough on its own to make the stroke
+impossible: with it alone no start succeeds, and with every pair but it
+some starts succeed in every variant. (Other pairs were tried alone only
+in the groups listed.)
+
+### The free-hand bound: the hand alone cannot clear the table
+
+`OMP_NUM_THREADS=1 MUJOCO_GL=egl uv run python tools/pen_grip_probe/free_hand_bound.py`,
+output `results/validation/pen-grip-probe/free_hand_bound.txt`. The arm is
+taken away. The fingers do not move and the spoon is fixed to the palm, so
+the hand and spoon are one rigid body. At the stroke's middle and end, the
+working end is put on the stroke's path, shifted by up to the path
+tolerance (2 mm), with any heading and any stroke centre the in-dish rule
+allows, and the spoon is turned by up to the tilt tolerance from the
+stroke's target attitude (the same angle the stroke tilt rule measures). A
+random local search, from 40 starts per instant (seed 5), looks for the
+placement that keeps the hand farthest from the table. The hand is sampled
+(each finger capsule as 25 spheres along its axis, the palm by its mesh
+vertices), which can only overstate its clearance. The forearm is left out:
+it is not rigid to the hand. The hand–table rule needs at least +2 mm.
+
+Best smallest distance from the hand to the table, in mm (negative: inside
+the table), stroke middle / end:
+
+| pose, tilt tolerance | pitch | roll, left edge down | roll, right edge down |
+|---|---|---|---|
+| test pose, 10° (control) | +18.1 / +18.1 | +23.7 / +18.1 | −14.2 / +19.1 |
+| **pen grasp, 10°** | **−0.7 / −16.7** | **−11.4 / −16.7** | **−32.6 / −13.9** |
+| pen grasp, 15° | +8.1 / −6.0 | −2.8 / −6.0 | −24.6 / −6.0 |
+| pen grasp, 17.5° | +12.5 / −1.3 | +1.6 / −1.3 | −20.6 / −1.3 |
+| pen grasp, 20° | +16.9 / +3.0 | +6.0 / +3.0 | −17.6 / +3.0 |
+| first attempt Pose(40, 10, 35, 90, −30, −45), 10° | +2.0 / −2.7 | −3.5 / −2.7 | −23.8 / −2.6 |
+
+- The control behaves as the solver does: the test pose clears the table in
+  pitch and left roll, and fails in right roll at mid-stroke (the variant
+  in which no start reached the key instants for it, above).
+- For the pen grasp at the 10° tolerance, the stroke's end cannot be
+  reached with the hand clear of the table in any variant: the best
+  placement found is 18.7 mm (pitch, left roll) and 15.9 mm (right roll)
+  short of the 2 mm needed.
+- In every best placement the spoon is turned by the full tolerance and
+  shifted by the full 2 mm, so the bound is set by the tolerances.
+- The stroke's end comes clear between 17.5° and 20°; by straight-line
+  interpolation the 2 mm margin is reached at about 19.4°. The right roll's
+  middle stays short even at 20°.
+- With 200 starts per instant instead of 40 (`free_hand_bound.py --pose pen
+  --tilt 10 --starts 200`, output `free_hand_bound_pen_10_200starts.txt`),
+  the pen grasp at 10° gives the same six values.
+- The feasibility check lets each rule go slightly past its tolerance
+  (about 0.25° of tilt, 0.05 mm of path and 0.1 mm of clearance); the bound
+  uses the tolerances themselves. At the 10° tolerance that difference is
+  small against 16 to 19 mm.
+
+Why, in the grip's geometry
+(`OMP_NUM_THREADS=1 MUJOCO_GL=egl uv run python tools/pen_grip_probe/level_geometry.py`,
+output `results/validation/pen-grip-probe/level_geometry.txt`): with the
+spoon at the pitch stroke's exact target attitude, the lowest point of the
+hand relative to the working end, and in brackets the highest that lowest
+point gets when the spoon is turned by up to 10° (4000 random turns, seed
+0; no path shift):
+
+| grip | stroke start (30° tip down) | stroke middle (15° tip down) | stroke end (level) |
+|---|---|---|---|
+| test pose | −6.2 mm (+2.7) | −13.2 mm (−4.1) | −38.4 mm (−14.4) |
+| pen grasp | −15.9 mm (+1.6) | −41.0 mm (−22.8) | **−68.9 mm (−49.1)** |
+| first attempt | −16.1 mm (−5.6) | −31.2 mm (−20.2) | −48.5 mm (−34.9) |
+
+The table top is 30 mm below the working end at the stroke's start and end
+(`[scene.plate] food_surface_cm` 3) and 20 mm below it at mid-stroke (the
+stroke dips 1 cm), and the hand needs 2 mm more. So at the stroke's end the
+hand's lowest point must be no lower than −28 mm: the test pose gets there
+by turning the spoon within its tolerance (−14.4 mm), the pen grasp does not
+(−49.1 mm; with the 2 mm path shift upward, about 17 mm inside the table,
+which agrees with the free-hand bound).
+
+### One change at a time: only the table or the tilt matters
+
+`OMP_NUM_THREADS=1 MUJOCO_GL=egl uv run python tools/pen_grip_probe/single_changes.py`,
+output `results/validation/pen-grip-probe/single_changes.txt`. The full
+stage A problem for the pen grasp with one change; the solver's four starts
+plus 20 random starts per variant; feasible starts:
+
+| change | pitch | roll, left edge down | roll, right edge down |
+|---|---|---|---|
+| all collision rules dropped | 22 / 24 | 20 / 24 | 22 / 24 |
+| the four pairs with the table dropped | 0 / 24 (closest: only in-dish broken, 0.23) | 8 / 24 | 6 / 24 |
+| the pairs with the table and in-dish dropped | 11 / 24 | 11 / 24 | 0 / 24 (closest: only hand–rim at 0 s broken, 0.14) |
+| stroke tilt dropped | 5 / 24 | 5 / 24 | 5 / 24 |
+| stroke tilt dropped at the stroke's end only | 0 / 24 (closest 0.59) | 0 / 24 | 0 / 24 |
+| strength dropped | 0 / 24 | 0 / 24 | 0 / 24 |
+| in-dish dropped | 0 / 24 | 0 / 24 | 0 / 24 |
+| level in the lift, carry and at the mouth (`up`) dropped | 0 / 24 | 0 / 24 | 0 / 24 |
+| mouth position and cone dropped | 0 / 24 | 0 / 24 | 0 / 24 |
+| `scoop_tilt_tolerance_deg` 15 (default 10) | 0 / 24 | 0 / 24 | 0 / 24 |
+| `scoop_tilt_tolerance_deg` 20 | 1 / 24 | 8 / 24 | 0 / 24 |
+| `scoop_tilt_tolerance_deg` 30 | 10 / 24 | 12 / 24 | 0 / 24 (closest 0.12) |
+| `scoop_tilt_tolerance_deg` 45 | 12 / 24 | 13 / 24 | 15 / 24 |
+| `stroke_position_tolerance_mm` 5 or 10 (default 2) | 0 / 24 | 0 / 24 | 0 / 24 |
+| `scoop_depth_cm` 0 (no dip; default 1) | 0 / 24 | 0 / 24 | 0 / 24 |
+| `scoop_stroke_cm` 2 (default 4) | 0 / 24 | 0 / 24 | 0 / 24 |
+| `scoop_entry_tilt_deg` 0 or 45 (default 30) | 0 / 24 | 0 / 24 | 0 / 24 |
+| `collision_margin_mm` 0 (default 2) | 0 / 24 | 0 / 24 | 0 / 24 |
+| plate 13, 15, 25 or 30 cm from the edge (default 20) | 0 / 24 | 0 / 24 | 0 / 24 |
+| plate 10 cm to the other side of the centre line, on it, or 15 cm toward the eating arm (default 5 cm toward it) | 0 / 24 | 0 / 24 | 0 / 24 |
+
+Only two kinds of change make the key instants feasible: dropping the
+collisions with the table (for pitch, together with in-dish), or letting
+the stroke's tilt go (dropped entirely, or its tolerance 20° or more). A
+looser path, a shallower or shorter stroke, another entry tilt, no
+collision margin, dropping strength, the mouth rules or the level carry,
+and every other plate position tried, do not.
+
+### What this does not show
+
+- **The free-hand bound is a sampled local search, not a proof.** Its
+  shortfall at 10° (18.7 mm at the stroke's end) is large against any
+  plausible search error, and 200 starts gave the same values as 40, but it
+  is still a numerical result. It uses the relaxed hand posture
+  (`hand_posture` default), whose fingers do not close on the handle.
+- **Whether a whole movement exists with a looser tilt tolerance is not
+  known.** Stage A then succeeds from some starts, but the probe fed the
+  best feasible key-instant attempts to the solver's own stages B and C
+  (`solver._refine_variant`, with the changed tolerance) and none became a
+  verified movement. From the probe's own run, not repeated here (saved
+  outputs `refine_exp3.log` and `refine_one_*.json` in the probe's
+  workspace):
+
+  | tilt tolerance, variant (start) | outcome after 3 refinements | largest rule value on the fine grid | blocker named | time |
+  |---|---|---|---|---|
+  | 20°, pitch (random 17) | not found | 532 | unknown, working end, the return | 467 s |
+  | 20°, roll, left edge down (random 1) | not found | 97.2 | unknown, working end, loading the food | 478 s |
+  | 30°, pitch (solver start 3) | not found | 3552 | unknown, working end, loading the food | 507 s |
+  | 45°, pitch (random 7) | not found | 67.1 | unknown, working end, loading the food | 445 s |
+  | 45°, roll, left edge down (random 8) | not found | 4.67 | unknown, working end, loading the food | 499 s |
+
+  The other two feasible cases (30° left roll, 45° right roll) were not
+  run. Whether stage B fails here, or the rules between the key instants
+  do, was not looked into; the very large values (532, 3552) look like
+  stage B leaving the feasible region rather than a near miss, but that is
+  a hypothesis. In the probe's same run, the control worked: the test
+  pose's best feasible attempts (pitch and left roll) became verified
+  movements with no refinement (`refine_exp1_many_starts.json`).
+- **No other grip was tried**, since the grip is fixed. The first attempt
+  also fails the free-hand bound at the stroke's end (2.6 to 2.7 mm inside
+  the table, against +2 mm needed).
+- **Other dish positions, table heights and food heights.** Plate
+  positions were tried only at those listed. The free-hand bound covers
+  every stroke centre the in-dish rule allows at the default plate
+  position, but no other table height or food height.
+- **The in-dish rule** keeps the pitch scoop infeasible once the table
+  pairs are dropped (the closest attempt breaks only in-dish); why was not
+  looked into.
+
+### What the owner could decide between
+
+Three inputs meet in this failure: the rigid grip (where the pose puts the
+hand relative to the bowl), the scoop's definition (level, bowl up, at the
+stroke's end, within 10°), and the heights (food surface 30 mm above the
+table) with the 2 mm hand–table clearance. Measured: another grip (the test
+pose) or a looser tilt (20° or more) makes the key instants feasible. The
+heights were not varied, so that a higher food surface would help is
+expected from the geometry, not measured. Which input departs from a real
+pen grasp is a judgement these measurements do not make. The choices, none
+preferred here:
+
+- **The grip.** `ORDINARY_GRIP` was fixed from the hand's geometry before
+  check 1 was run, and the task fixes it. In it, the hand hangs 68.9 mm
+  below a level working end.
+- **The scoop's attitude and its tolerance.** `scoop_tilt_tolerance_deg`
+  (10°, an estimate) and the level exit at the stroke's end. The bound
+  clears the stroke's end at about 19.4°; key-instant attempts become
+  feasible in some variants at 20° and above, but none of the five the
+  probe took further became a whole movement (above).
+- **The food's height.** `[scene.plate] food_surface_cm` (3 cm, an
+  estimate) sets how far the working end is above the table at the
+  stroke's end.
+- **A hand that closes on the handle, or a spoon that turns in the
+  fingers.** The model's hand is rigid and relaxed; people move the spoon in
+  their fingers while they scoop. The model cannot.
 
 ## Check 2: fixing the wrist increases other movement (passes)
 
