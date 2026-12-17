@@ -24,10 +24,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import stage_a_diagnosis
 from conftest import TEST_POSE
 from easybite.condition import JOINTS
 from easybite.evaluate import PoseResult, RunConfig, as_dict, evaluate_pose
-from easybite.measures import dominates
+from easybite.measures import Headline, dominates
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import write_result_json
 from easybite.scene import SceneSetup
@@ -40,12 +41,24 @@ RESULTS = ROOT / "results" / "validation"
 EATING_ROM = Path(__file__).resolve().parent / "data" / "eating_rom.toml"
 S0 = SceneSetup(radius_cm=0)
 
-# An ordinary adult (tripod) spoon grip, fixed before any comparison was run and never changed after:
-# the handle's free end rests in the web space between thumb and index finger, the handle runs along
-# the radial side of the index and middle fingers, held by the pads of thumb, index and middle finger,
-# and the working end reaches about 6 cm past the fingertips on the palm side; the bowl's open side
-# faces between the thumb and the back of the hand (see docs/validation.md, "The ordinary-grip pose").
-ORDINARY_GRIP = Pose(40, 10, 35, 90, -30, -45)
+# The ordinary grip: a pen (dynamic tripod) grasp placed in the model's relaxed hand from the hand's
+# geometry alone (tools/grip_geometry.py; docs/validation.md, "The ordinary-grip pose"), before any
+# bite was solved with it. Its criteria, from the anatomy of the grasp, not from any joint angle:
+#   1. the handle rests in the first web space: its axis passes through the midpoint of the index
+#      knuckle (MCP) and the thumb's MCP joint, outside the palm solid;
+#   2. it is held between the thumb pad and the index pad: its axis passes through the midpoint of
+#      the thumb tip and the index fingertip;
+#   3. its free end reaches just past the web space (10 mm);
+#   4. the bowl lies beyond the index and middle fingertips;
+#   5. the bowl's open side faces away from the palm, halfway between the thumb and the back of the
+#      hand (where the index pad rests on the handle);
+#   6. no part of the spoon passes into the palm or the thumb's metacarpal, which do not move round a
+#      handle. A rigid relaxed hand cannot close its fingers on the handle, so overlaps with finger
+#      segments beyond the knuckles would be accepted; this pose has none.
+# Rounded to whole millimetres and degrees from (58.8, 11.0, 52.7, 73.8, -43.9, -46.4).
+ORDINARY_GRIP = Pose(59, 11, 53, 74, -44, -46)
+# The first grip tried, Pose(40, 10, 35, 90, -30, -45), put the handle's end inside the palm's thumb-side
+# edge and the handle through the index finger, not in the web space; no movement was found with it.
 
 
 @pytest.fixture(autouse=True)
@@ -136,6 +149,9 @@ def test_healthy_eating_ranges_fall_inside_published_ranges():             # acc
     cfg = RunConfig(scene=S0, check_hand=False)
     r = evaluate_pose(cfg, ORDINARY_GRIP)
     save_pose("acceptance-1-ordinary-grip", cfg, [("ordinary grip", r)])
+    if r.status != "feasible":      # say by how much: the solver's first stage, rule by rule
+        stage_a_diagnosis.write(stage_a_diagnosis.diagnose(cfg, ORDINARY_GRIP),
+                                _folder("acceptance-1-ordinary-grip") / "stage-a-diagnosis.txt")
     assert r.status == "feasible", r.reason
     measures = _checked()
     compared = {key: (model_value(r, measures[key]), mean, sd)
@@ -183,18 +199,34 @@ def test_the_scoop_is_real_and_the_cheaper_style_is_used():               # acce
     assert alt.status != "feasible" or alt.score >= both.score - 1e-6
 
 
+FIXED_WRIST = RunConfig(conditions=("wrist-fixed-straight",))
+
+
+def score_ordinary_grip_for_a_fixed_wrist() -> PoseResult:
+    """The ordinary grip scored in full for a fixed wrist, at the search's dish positions, hand check off.
+
+    The hand check is off as in check 1 (a grip held in the fingers is not judged by a palm-fixed
+    holder's hand check); it is scored on its own rather than as the search's baseline so that the
+    check never compares against a rejected pose.
+    """
+    cfg = dataclasses.replace(FIXED_WRIST, check_hand=False)
+    baseline = evaluate_pose(cfg, ORDINARY_GRIP)
+    save_pose("acceptance-3-ordinary-grip", cfg, [("ordinary grip", baseline)])
+    return baseline
+
+
+def beaten_by(baseline: PoseResult, shortlist_worst: list[Headline]) -> list[int]:
+    """The indices of the short-listed headlines that dominate the baseline's (none unless it is feasible)."""
+    if baseline.status != "feasible":
+        return []
+    return [i for i, w in enumerate(shortlist_worst) if dominates(w, baseline.worst)]
+
+
 def test_search_beats_the_ordinary_grip_for_a_fixed_wrist():              # acceptance 3
-    # The ordinary grip passes through the model's relaxed hand (the hand check rejects it), so it is
-    # scored with the hand check off; as the search's own baseline it would be rejected and the check
-    # would pass without comparing anything.
-    cfg = RunConfig(conditions=("wrist-fixed-straight",))
-    baseline_cfg = dataclasses.replace(cfg, check_hand=False)
-    baseline = evaluate_pose(baseline_cfg, ORDINARY_GRIP)
-    save_pose("acceptance-3-ordinary-grip", baseline_cfg, [("ordinary grip", baseline)])
-    r = search(cfg)
-    save_search("acceptance-3-wrist-fixed-search", cfg, r)
-    assert r.shortlist and (baseline.status != "feasible"
-                            or any(dominates(p.worst, baseline.worst) for p in r.shortlist))
+    baseline = score_ordinary_grip_for_a_fixed_wrist()
+    r = search(FIXED_WRIST)
+    save_search("acceptance-3-wrist-fixed-search", FIXED_WRIST, r)
+    assert r.shortlist and (baseline.status != "feasible" or beaten_by(baseline, [p.worst for p in r.shortlist]))
 
 
 def test_impossible_bite_is_reported_honestly():                           # acceptance 4
