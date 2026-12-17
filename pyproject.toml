@@ -2,9 +2,22 @@
 name = "easybite"
 version = "0.1.0"
 description = "Simulates a seated person eating with a spoon or fork to judge how comfortable a holder's utensil pose is."
+readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "yunfan" }]
 requires-python = ">=3.12,<3.14"
+keywords = ["assistive technology", "utensil holder", "eating", "biomechanics", "simulation", "MuJoCo"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Healthcare Industry",
+    "Intended Audience :: Science/Research",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     "mujoco>=4.1",
     "casadi>=3.8",

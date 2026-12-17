@@ -3,3 +3,33 @@ Copyright 2026 The easybite authors
 
 This product is licensed under the Apache License, Version 2.0.
 See the LICENSE file for the full text.
+
+Third-party software
+--------------------
+
+easybite bundles no third-party code or models. The packages below are
+installed as dependencies (by `uv sync`) and used unmodified. Each licence
+was read from the package's installed metadata (its .dist-info folder);
+the versions are those in uv.lock.
+
+  MuJoCo 4.1.0        Apache-2.0
+  CasADi 3.8.2        LGPL-3.0-or-later (GNU Lesser General Public License v3 or later)
+    IPOPT 3.14.19     EPL-2.0 (Eclipse Public License 2.0); bundled inside the CasADi
+                      package, which ships its licence as
+                      casadi/include/licenses/ipopt-external/LICENSE; CasADi ships the
+                      licences of its other bundled libraries in the same folder
+  NumPy 2.5.5         BSD-3-Clause (with parts under 0BSD, MIT, Zlib and CC0-1.0)
+  SciPy 1.18.1        BSD-3-Clause (its wheel bundles OpenBLAS, LAPACK, the GCC runtime
+                      and libquadmath, each under the licence its LICENSE.txt names)
+  trimesh 5.2.5       MIT
+  manifold3d 4.0.0    Apache-2.0
+  Matplotlib 3.11.2   Matplotlib License (PSF-style)
+  NiceGUI 4.2.0       MIT
+
+Used only to run the tests, not needed to use easybite:
+
+  pytest 9.2.0          MIT
+  pytest-asyncio 1.5.0  Apache-2.0
+
+Each package installs further packages of its own; their licences are in
+their installed metadata.
