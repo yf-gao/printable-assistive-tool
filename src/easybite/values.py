@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib import resources
+from pathlib import Path
 from typing import Literal
 
 NOTICE = (
@@ -25,6 +27,9 @@ TABLE_REST_NOTE = (
     "The arm cannot rest on the table in this version, so shoulder effort is overstated "
     "for people who would prop their elbow."
 )
+
+# The environment variable that moves the user's own folder (see ``config_folder``).
+CONFIG_DIR_ENV = "EASYBITE_CONFIG_DIR"
 
 # Override keys with these prefixes belong to condition settings, not to the defaults.
 _CONDITION_OVERRIDE_PREFIXES = ("joint.", "hand_posture")
@@ -151,6 +156,16 @@ def number(defaults: Mapping, table: str, key: str, *,
     if least == "zero" and value < 0:
         raise ConfigError(f"{table}.{key} must not be negative, got {value:g}")
     return value
+
+
+def config_folder() -> Path:
+    """The user's own easybite folder: ``$EASYBITE_CONFIG_DIR`` when set, otherwise ``~/.config/easybite``.
+
+    Saved conditions and uploaded utensils live under it. It is read at
+    each call and may not exist yet.
+    """
+    folder = os.environ.get(CONFIG_DIR_ENV)
+    return Path(folder) if folder else Path.home() / ".config" / "easybite"
 
 
 def deg2rad(x):

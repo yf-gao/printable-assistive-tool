@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
 
-from easybite.values import ConfigError, Sourced, deg2rad, read_sourced
+from easybite.values import ConfigError, Sourced, config_folder, deg2rad, read_sourced
 
 JOINTS: tuple[str, ...] = (
     "trunk_lean_forward", "trunk_lean_side", "trunk_twist", "neck_bend",
@@ -40,6 +40,8 @@ DEFAULT_HAND_POSTURE = "relaxed"
 _TOP_LEVEL = ("name", "description", "hand_posture", "joint")
 _PRESET_FOLDER = "data/conditions"
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+# The file name (without .toml) of a user condition that list_presets lists.
+_STEM = re.compile(r"[a-z0-9_-]+")
 
 
 @dataclass(frozen=True)
@@ -75,26 +77,75 @@ class Condition:
 
 
 def list_presets() -> list[str]:
-    """The packaged condition file stems, ``"healthy"`` first, the rest sorted."""
+    """The condition names: the packaged presets (``"healthy"`` first, the rest sorted), then the user's own, sorted.
+
+    The user's own are the ``.toml`` files in ``user_conditions_folder()``. A
+    user file named like a packaged preset is left out: a packaged preset
+    cannot be replaced (``save_user_condition`` refuses such a name).
+    """
+    packaged = _packaged_presets()
+    return packaged + [s for s in _user_stems() if s not in packaged]
+
+
+def _packaged_presets() -> list[str]:
     folder = resources.files("easybite").joinpath(_PRESET_FOLDER)
     stems = sorted(p.name.removesuffix(".toml") for p in folder.iterdir() if p.name.endswith(".toml"))
     return ["healthy"] + [s for s in stems if s != "healthy"]
 
 
+def user_conditions_folder() -> Path:
+    """Where the user's own conditions are kept: ``conditions`` in ``values.config_folder()``."""
+    return config_folder() / "conditions"
+
+
+def _user_stems() -> list[str]:
+    folder = user_conditions_folder()
+    if not folder.is_dir():
+        return []
+    return sorted(p.stem for p in folder.glob("*.toml") if p.is_file() and _STEM.fullmatch(p.stem))
+
+
+def save_user_condition(condition: Condition) -> str:
+    """Save ``condition`` among the user's own conditions, under a name made from its ``name``; return that name.
+
+    The name is ``condition.name`` in lower case, with every run of
+    characters other than letters, digits, ``_`` and ``-`` made one ``-``.
+    A packaged preset's name is refused, as is a name with no letter or
+    digit (``ConfigError``). A user condition of the same name is replaced.
+    """
+    stem = re.sub(r"[^a-z0-9_-]+", "-", condition.name.strip().lower()).strip("-")
+    if not re.search(r"[a-z0-9]", stem):
+        raise ConfigError(f"give the condition a name with at least one letter or digit, got {condition.name!r}")
+    if stem in _packaged_presets():
+        raise ConfigError(f"{condition.name!r} is the name of a packaged preset ({stem}); choose another name")
+    folder = user_conditions_folder()
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise ConfigError(f"{folder}: cannot create the folder: {e.strerror or e}") from None
+    save_condition(folder / f"{stem}.toml", condition)
+    return stem
+
+
 def load_condition(name_or_path: str | Path) -> Condition:
-    """A packaged preset by name (``"stiff-elbow"``) or a condition file by path."""
+    """A condition by name (a packaged preset such as ``"stiff-elbow"``, or one of the user's own) or by path."""
+    path: Path | None = None
     if isinstance(name_or_path, Path) or "/" in name_or_path or "\\" in name_or_path \
             or name_or_path.endswith(".toml"):
-        origin = str(name_or_path)
+        path, origin = Path(name_or_path), str(name_or_path)
+    elif name_or_path in _packaged_presets():
+        origin = name_or_path
+        text = resources.files("easybite").joinpath(f"{_PRESET_FOLDER}/{name_or_path}.toml").read_text(encoding="utf-8")
+    elif name_or_path in list_presets():
+        path = user_conditions_folder() / f"{name_or_path}.toml"
+        origin = str(path)
+    else:
+        raise ConfigError(f"unknown condition {name_or_path!r}; presets are {', '.join(list_presets())}")
+    if path is not None:
         try:
-            text = Path(name_or_path).read_text(encoding="utf-8")
+            text = path.read_text(encoding="utf-8")
         except OSError as e:
             raise ConfigError(f"{origin}: cannot read condition file: {e.strerror}") from None
-    else:
-        origin = name_or_path
-        if name_or_path not in list_presets():
-            raise ConfigError(f"unknown condition {name_or_path!r}; presets are {', '.join(list_presets())}")
-        text = resources.files("easybite").joinpath(f"{_PRESET_FOLDER}/{name_or_path}.toml").read_text(encoding="utf-8")
     try:
         raw = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:

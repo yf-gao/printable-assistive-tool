@@ -1,15 +1,20 @@
 import math
+import os
+from pathlib import Path
 
 import pytest
 
 from easybite.condition import (
     JOINTS,
+    Condition,
     apply_conditions,
     list_presets,
     load_condition,
     save_condition,
+    save_user_condition,
+    user_conditions_folder,
 )
-from easybite.values import ConfigError, Sourced, load_defaults
+from easybite.values import ConfigError, Sourced, config_folder, load_defaults
 
 D = load_defaults()
 def S(*names, **ov): return apply_conditions(D, [load_condition(n) for n in names], ov or None)
@@ -176,3 +181,44 @@ def test_non_finite_condition_number_is_an_error(tmp_path, bad):
 def test_defaults_are_not_changed():
     S("weak-shoulder", **{"joint.elbow_bend.range_max": 100})
     assert load_defaults() == D
+
+
+# --- the user's own conditions ---------------------------------------------------------------------
+
+PACKAGED = ["healthy", "limited-shoulder", "limited-wrist-forearm", "stiff-elbow", "weak-shoulder",
+            "wrist-fixed-angle", "wrist-fixed-straight"]
+
+
+def test_the_user_folder_follows_the_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    assert config_folder() == tmp_path and user_conditions_folder() == tmp_path / "conditions"
+    monkeypatch.delenv("EASYBITE_CONFIG_DIR")
+    assert config_folder() == Path.home() / ".config" / "easybite"
+
+
+def test_tests_never_use_the_real_home_folder():
+    assert Path(os.environ["EASYBITE_CONFIG_DIR"]) != Path.home() / ".config" / "easybite"
+
+
+def test_user_conditions_follow_the_packaged_presets(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    assert list_presets() == PACKAGED
+    mine = Condition("My elbow", "Mine.", {"elbow_bend": {"range_max": Sourced(100.0, "user")}}, None)
+    assert save_user_condition(mine) == "my-elbow"
+    save_user_condition(Condition("A first", "", {}, None))
+    assert (tmp_path / "conditions" / "my-elbow.toml").is_file()
+    assert list_presets() == PACKAGED + ["a-first", "my-elbow"]
+    assert load_condition("my-elbow") == mine
+    assert S("my-elbow").joints["elbow_bend"].hi == pytest.approx(math.radians(100))
+
+
+def test_a_user_condition_may_not_take_a_packaged_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    with pytest.raises(ConfigError, match="packaged preset"):
+        save_user_condition(Condition("Stiff elbow", "", {}, None))
+    with pytest.raises(ConfigError, match="letter or digit"):
+        save_user_condition(Condition(" ?! ", "", {}, None))
+    folder = tmp_path / "conditions"
+    folder.mkdir()
+    (folder / "stiff-elbow.toml").write_text('name = "Not the preset"\ndescription = ""\n')
+    assert list_presets() == PACKAGED and load_condition("stiff-elbow").name == "Stiff elbow"

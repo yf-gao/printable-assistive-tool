@@ -388,9 +388,13 @@ def test_view_without_a_pose_shows_the_zero_pose(capsys, monkeypatch):
     assert shown[0].pose == Pose(0, 0, 0, 0, 0, 0)
 
 
-def test_gui_is_not_installed_yet(capsys):
-    code, _, err = cli(capsys, "gui", "--port", "8099")
-    assert code == 2 and "not installed" in err and len(err.strip().splitlines()) == 1
+def test_gui_starts_the_interface_with_the_host_and_port_given(capsys, monkeypatch):
+    from easybite.gui import app
+    started = []
+    monkeypatch.setattr(app, "run", lambda **kwargs: started.append(kwargs))
+    assert cli(capsys, "gui", "--port", "8099", "--host", "127.0.0.2")[0] == 0
+    assert cli(capsys, "gui")[0] == 0
+    assert started == [{"host": "127.0.0.2", "port": 8099}, {"host": "127.0.0.1", "port": 8080}]
 
 
 def test_no_command_is_exit_two(capsys):

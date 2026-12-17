@@ -1,0 +1,305 @@
+"""The page, through NiceGUI's simulated ``user``: setup column, 3D view, dragging, mistakes, the notice.
+
+The page is started by ``tests/gui_main.py`` (``easybite.gui.app.run``) for each test.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from importlib import resources
+
+import numpy as np
+import pytest
+from nicegui import ui
+from nicegui.elements.upload_files import SmallFileUpload
+
+from conftest import _element, choose, open_expansion, set_number, tick
+from easybite.condition import list_presets
+from easybite.gui import app as gui_app
+from easybite.gui.panels import MOVEMENT_NOTE
+from easybite.values import NOTICE
+
+
+def _scene(user) -> ui.scene:
+    (scene,) = user.find(kind=ui.scene).elements
+    return scene
+
+
+def _object(user, name: str):
+    found = [o for o in _scene(user).objects.values() if o.name == name]
+    assert len(found) == 1, f"expected one scene object {name!r}, found {len(found)}"
+    return found[0]
+
+
+def _placed(obj) -> tuple:
+    return (obj.x, obj.y, obj.z), np.array(obj.R)
+
+
+def _number(user, label: str) -> ui.number:
+    return _element(user, "number", label)
+
+
+# --- the brief's cases ----------------------------------------------------------------------------------
+
+async def test_page_loads_with_setup_and_notice(user):
+    await user.open("/"); await user.should_see("PERSON"); await user.should_see("CONDITIONS")
+    await user.should_see("Variation radius"); await user.should_see(NOTICE)
+    for name in ("Wrist fixed straight", "Stiff elbow", "Weak shoulder"): await user.should_see(name)
+
+
+async def test_bad_height_shows_message_not_crash(user):
+    await user.open("/"); set_number(user, "Height", 1.7); await user.should_see("centimetres")
+
+
+async def test_edit_values_shows_movement_preference(user):
+    await user.open("/"); tick(user, "Stiff elbow"); open_expansion(user, "edit values")
+    await user.should_see("Movement preference"); await user.should_see("estimate")
+
+
+# --- the setup column -----------------------------------------------------------------------------------
+
+async def test_the_setup_column_has_every_part(user):
+    await user.open("/")
+    for text in ("UTENSIL", "DISH", "POSE", "Score this pose", "Search for best poses", "pitch scoop", "roll scoop",
+                 "plate", "bowl", "Table and chair", "Seat height", "Table height", "Distance to table edge",
+                 "From table edge", "Sideways", "Weight", "tilt up", "toward fingers", "+ add"):
+        await user.should_see(text)
+    await user.should_not_see("Healthy")          # nothing ticked is the healthy body
+
+
+async def test_the_height_message_is_the_command_lines_and_goes_away(user):
+    await user.open("/")
+    set_number(user, "Height", 1.7)
+    height = _number(user, "Height")
+    assert height.error == ("height_cm must be between 100 and 220, got 1.7; "
+                            "give the height in centimetres (170, not 1.7)")
+    set_number(user, "Height", 180)
+    assert height.error is None
+
+
+async def test_edit_values_lists_sources_bite_values_and_cost_balances(user):
+    await user.open("/"); tick(user, "Stiff elbow"); open_expansion(user, "edit values")
+    await user.should_see(MOVEMENT_NOTE)
+    for text in ("elbow bend: range min", "elbow bend: range max", "shoulder lift", "Kee and Karwowski 2003",
+                 "food mass", "fork press force", "position tolerance", "Cost balance", "posture"):
+        await user.should_see(text)
+    tick(user, "Stiff elbow")
+    await user.should_not_see("elbow bend: range min")
+
+
+async def test_a_typed_value_is_marked_as_the_users(user):
+    await user.open("/"); tick(user, "Stiff elbow")
+    set_number(user, "elbow bend: range max", 100)
+    assert _element(user, "label", "user") is not None
+
+
+async def test_unticking_both_scoop_styles_shows_the_message(user):
+    await user.open("/"); tick(user, "pitch scoop"); tick(user, "roll scoop")
+    await user.should_see("allow at least one scoop style (pitch, roll)")
+    tick(user, "roll scoop")
+    await user.should_not_see("allow at least one scoop style")
+
+
+async def test_scoop_boxes_are_shown_for_a_spoon_only(user):
+    await user.open("/")
+    choose(user, "fork")
+    await user.should_not_see("pitch scoop")
+    choose(user, "spoon")
+    await user.should_see("pitch scoop")
+
+
+async def test_unticking_every_dish_shows_the_message(user):
+    await user.open("/"); tick(user, "plate")
+    await user.should_see("tick at least one dish (plate, bowl)")
+
+
+async def test_a_mistake_in_the_table_group_opens_it(user):
+    await user.open("/")
+    set_number(user, "Table height", 0)
+    assert _number(user, "Table height").error == "table_height_cm must be greater than 0, got 0"
+    assert _element(user, "expansion", "Table and chair").value is True
+
+
+async def test_a_bad_pose_number_is_shown_and_the_pose_kept(user):
+    await user.open("/")
+    before = _placed(_object(user, "utensil/hull0"))
+    set_number(user, "tilt up", None)
+    assert _number(user, "tilt up").error == "pose tilt_up_deg: must be a finite number, got None"
+    after = _placed(_object(user, "utensil/hull0"))
+    assert after[0] == before[0] and np.array_equal(after[1], before[1])
+
+
+async def test_a_condition_is_saved_into_the_users_folder(user, tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    await user.open("/"); tick(user, "Stiff elbow")
+    set_number(user, "elbow bend: range max", 100)
+    with user:
+        _element(user, "input", "Save as my condition").value = "My elbow"
+    user.find(kind=ui.button, content="Save").click()
+    await user.should_see("Saved as 'My elbow'")
+    assert (tmp_path / "conditions" / "my-elbow.toml").is_file() and "my-elbow" in list_presets()
+    assert _element(user, "checkbox", "My elbow").value is True
+    assert _element(user, "checkbox", "Stiff elbow").value is False
+
+
+async def test_a_packaged_name_is_not_saved(user, tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    await user.open("/")
+    with user:
+        _element(user, "input", "Save as my condition").value = "Stiff elbow"
+    user.find(kind=ui.button, content="Save").click()
+    await user.should_see("is the name of a packaged preset")
+    assert not (tmp_path / "conditions").exists()
+
+
+def _example(name: str) -> tuple[bytes, bytes]:
+    folder = resources.files("easybite").joinpath("data/utensils")
+    return folder.joinpath(f"{name}.stl").read_bytes(), folder.joinpath(f"{name}.toml").read_bytes()
+
+
+async def test_an_uploaded_fork_is_kept_chosen_and_drawn(user, tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    await user.open("/")
+    spoon_hull = _object(user, "utensil/hull3").args
+    stl, toml = _example("fork")
+    (upload,) = user.find(kind=ui.upload).elements
+    with user:
+        await upload.handle_uploads([SmallFileUpload("my fork.stl", "model/stl", stl),
+                                     SmallFileUpload("whatever.toml", "text/plain", toml)])
+    await user.should_see("my_fork")              # the upload is handled in the background
+    kept = tmp_path / "utensils" / "my_fork.stl"
+    assert kept.is_file() and kept.with_suffix(".toml").read_bytes() == toml
+    (utensils,) = user.find(kind=ui.radio, content="my_fork").elements
+    assert utensils.value == str(kept)
+    await user.should_not_see("pitch scoop")
+    assert _object(user, "utensil/hull3").args != spoon_hull
+
+
+async def test_a_bad_upload_shows_load_utensils_message_and_is_not_kept(user, tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    await user.open("/")
+    stl, toml = _example("spoon")
+    (upload,) = user.find(kind=ui.upload).elements
+    with user:
+        await upload.handle_uploads([SmallFileUpload("spoon.stl", "model/stl", stl),
+                                     SmallFileUpload("spoon.toml", "text/plain", toml.replace(b'"mm"', b'"m"'))])
+    await user.should_see("check units")
+    assert not (tmp_path / "utensils").exists()
+    with user:
+        await upload.handle_uploads([SmallFileUpload("spoon.stl", "model/stl", stl)])
+    await user.should_see("Choose the STL file and its .toml description together.")
+
+
+# --- the 3D view ----------------------------------------------------------------------------------------
+
+async def test_the_body_table_utensil_dish_and_points_are_drawn(user):
+    await user.open("/")
+    names = {o.name for o in _scene(user).objects.values()}
+    assert {"table/top", "chair/seat", "trunk/middle", "head/head", "hand/palm", "utensil/hull0", "plate"} <= names
+    assert "table/solid" not in names and "bowl" not in names
+    assert sum(n.startswith("point/") for n in names) == 7
+    assert sum(n.startswith("rim/plate/") for n in names) == 24
+    assert _object(user, "plate").draggable_
+
+
+async def test_a_mistake_redraws_nothing(user):
+    await user.open("/")
+    before = {o.id: _placed(o) for o in _scene(user).objects.values()}
+    set_number(user, "Height", 1.7)
+    after = {o.id: _placed(o) for o in _scene(user).objects.values()}
+    assert before.keys() == after.keys()
+    assert all(before[k][0] == after[k][0] and np.array_equal(before[k][1], after[k][1]) for k in before)
+
+
+async def test_a_new_height_redraws_the_body(user):
+    await user.open("/")
+    head = _object(user, "head/head").z
+    set_number(user, "Height", 190)
+    assert _object(user, "head/head").z > head
+
+
+async def test_typing_a_pose_moves_the_utensil(user):
+    await user.open("/")
+    before = _placed(_object(user, "utensil/hull0"))
+    set_number(user, "tilt up", 30)
+    after = _placed(_object(user, "utensil/hull0"))
+    assert not np.allclose(after[1], before[1])
+
+
+async def test_a_wrist_lock_angle_turns_the_hand(user):
+    await user.open("/")
+    tick(user, "Wrist fixed at an angle")
+    palm = _placed(_object(user, "hand/palm"))[1]
+    set_number(user, "wrist bend: locked at", -30)
+    assert not np.allclose(_placed(_object(user, "hand/palm"))[1], palm)
+
+
+async def test_ticking_the_bowl_draws_it(user):
+    await user.open("/"); tick(user, "bowl")
+    assert _object(user, "bowl").visible_ and _object(user, "plate").visible_
+
+
+async def test_a_dragged_dish_is_kept_on_the_table_and_the_numbers_follow(user):
+    await user.open("/")
+    plate = _object(user, "plate")
+    dots = sorted((o for o in _scene(user).objects.values() if o.name and o.name.startswith("point/")),
+                  key=lambda o: o.name)
+    first_dot = (dots[0].x, dots[0].y)
+    edge_x = plate.x - 0.20                                   # the plate starts 20 cm from the edge
+    user.find(kind=ui.scene).trigger("dragend", {"type": "dragend", "object_id": plate.id, "object_name": "plate",
+                                                 "x": edge_x + 5.0, "y": -0.30, "z": plate.z})
+    assert _number(user, "From table edge").value == pytest.approx(80 - 13 - 5)
+    assert _number(user, "Sideways").value == pytest.approx(30)
+    assert (plate.x, plate.y) == pytest.approx((edge_x + 0.62, -0.30))
+    new_dots = [o for o in _scene(user).objects.values() if o.name == "point/0"]
+    assert (new_dots[0].x, new_dots[0].y) == pytest.approx((edge_x + 0.62, -0.30))
+    assert (new_dots[0].x, new_dots[0].y) != pytest.approx(first_dot)
+
+
+async def test_the_left_arm_mirrors_the_view(user):
+    await user.open("/")
+    palm = _object(user, "hand/palm")
+    right, right_url = (palm.x, palm.y, palm.z), palm.args[0]
+    plate_y = _object(user, "plate").y
+    choose(user, "left")
+    palm = _object(user, "hand/palm")
+    assert (palm.x, palm.y, palm.z) == pytest.approx((right[0], -right[1], right[2]))
+    assert right[1] < 0 < palm.y and _object(user, "plate").y == pytest.approx(-plate_y)
+    assert right_url.startswith("/easybite-meshes/") and palm.args[0].startswith("/easybite-meshes/")
+    assert palm.args[0] != right_url                  # the mesh is mirrored too, as a file of its own
+
+
+# --- starting -------------------------------------------------------------------------------------------
+
+def test_importing_the_interface_starts_nothing():
+    code = (
+        "import threading\n"
+        "import nicegui\n"
+        "from nicegui import app, core\n"
+        "routes = sorted(r.path for r in app.routes)\n"
+        "threads = threading.active_count()\n"
+        "import easybite.gui, easybite.gui.app, easybite.gui.panels, easybite.gui.scene3d, easybite.gui.state\n"
+        "assert sorted(r.path for r in app.routes) == routes, 'a route was added'\n"
+        "assert core.root is None and not app.is_started, 'the interface was set up'\n"
+        "assert threading.active_count() == threads, 'a thread was started'\n"
+        "print('nothing started')\n"
+    )
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0 and r.stdout.strip() == "nothing started", r.stderr
+
+
+@pytest.mark.parametrize("host, warned", [("127.0.0.1", False), ("localhost", False), ("::1", False),
+                                           ("0.0.0.0", True), ("192.168.1.5", True), ("my-host", True)])
+def test_an_address_others_can_reach_is_warned_about(host, warned, monkeypatch, capsys):
+    started = []
+    monkeypatch.setattr(gui_app.ui, "run", lambda *args, **kwargs: started.append(kwargs))
+    monkeypatch.setattr(gui_app.nicegui_app, "add_static_files", lambda *args: None)
+    gui_app.run(host=host, port=8123, show=False)
+    err = capsys.readouterr().err
+    assert started == [dict(host=host, port=8123, show=False, reload=False, title="easybite",
+                            show_welcome_message=False)]
+    if warned:
+        assert len(err.strip().splitlines()) == 1 and "no login" in err and f"{host}:8123" in err
+    else:
+        assert err == ""

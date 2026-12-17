@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 import tomllib
 from importlib import resources
 from pathlib import Path
 
 import numpy as np
+import pytest
 import trimesh
 
 from easybite.condition import JOINTS, apply_conditions, load_condition
@@ -18,6 +20,23 @@ from easybite.utensil import example_utensil
 from easybite.values import load_defaults, with_overrides
 
 TEST_POSE = Pose(0, 15, 20, 20, 0, 0)
+CONFIG_DIR_ENV = "EASYBITE_CONFIG_DIR"
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _temporary_user_folder(tmp_path_factory):
+    """The user's folder (saved conditions, uploaded utensils) is a temporary one for the whole test session.
+
+    No test reads or writes the real ``~/.config/easybite``. A test that needs
+    an empty folder of its own sets the variable again with ``monkeypatch``.
+    """
+    before = os.environ.get(CONFIG_DIR_ENV)
+    os.environ[CONFIG_DIR_ENV] = str(tmp_path_factory.mktemp("easybite-config"))
+    yield
+    if before is None:
+        os.environ.pop(CONFIG_DIR_ENV, None)
+    else:
+        os.environ[CONFIG_DIR_ENV] = before
 
 
 def pytest_collection_modifyitems(config, items):
@@ -312,3 +331,48 @@ def assert_no_network_references(html: str) -> None:
         assert value.lower().startswith(("data:", "#")), f"the page refers to {value[:80]!r}"
     for match in _CSS_URL.finditer(html):
         assert match.group(1).strip().lower().startswith("data:"), f"the page's CSS refers to {match.group(1)[:80]!r}"
+
+
+# --- the interface, through NiceGUI's ``user`` fixture --------------------------------------------------
+
+def _element(user, kind_name: str, label: str):
+    """The one element of the NiceGUI kind ``kind_name`` whose label or text is exactly ``label``."""
+    from nicegui import ui
+    kind = getattr(ui, kind_name)
+    found = [e for e in user.find(kind=kind, content=label).elements
+             if label in (e.props.get("label"), getattr(e, "text", None))]
+    assert len(found) == 1, f"expected one {kind_name} labelled {label!r}, found {len(found)}"
+    return found[0]
+
+
+def set_number(user, label: str, value) -> None:
+    """Type ``value`` into the number field labelled ``label``."""
+    element = _element(user, "number", label)
+    with user:
+        element.value = value
+
+
+def tick(user, label: str) -> None:
+    """Tick (or untick) the tick box labelled ``label``."""
+    element = _element(user, "checkbox", label)
+    with user:
+        element.value = not element.value
+
+
+def open_expansion(user, label: str) -> None:
+    """Open the collapsed group headed ``label``."""
+    element = _element(user, "expansion", label)
+    with user:
+        element.value = True
+
+
+def choose(user, option: str) -> None:
+    """Choose ``option`` (shown as written) in the one radio group that offers it."""
+    from nicegui import ui
+    radios = [r for r in user.find(kind=ui.radio, content=option).elements
+              if option in (r.options.values() if isinstance(r.options, dict) else r.options)]
+    assert len(radios) == 1, f"expected one radio group offering {option!r}, found {len(radios)}"
+    (radio,) = radios
+    options = radio.options if isinstance(radio.options, dict) else {o: o for o in radio.options}
+    with user:
+        radio.value = next(value for value, label in options.items() if label == option)

@@ -20,7 +20,10 @@ dependencies = [
 easybite = "easybite.cli:main"
 
 [dependency-groups]
-dev = ["pytest"]
+dev = [
+    "pytest",
+    "pytest-asyncio>=1.5.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -31,6 +34,12 @@ packages = ["src/easybite"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# NiceGUI's `user` fixture (interface tests): its plugin, pytest-asyncio's auto mode with the
+# function-scoped loop NiceGUI asks for, and the file that starts the interface for each test.
+addopts = "-p nicegui.testing.user_plugin"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+main_file = "tests/gui_main.py"
 markers = [
     "slow: solves whole bites (minutes each)",
     "validation: compares the model with published eating data (about 5.5 hours); run only with -m validation",

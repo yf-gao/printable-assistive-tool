@@ -295,13 +295,7 @@ def _view(args: argparse.Namespace) -> int:
 
 
 def _gui(args: argparse.Namespace) -> int:
-    try:
-        from easybite.gui import app
-    except ModuleNotFoundError as e:
-        if e.name not in ("easybite.gui", "easybite.gui.app"):
-            raise
-        print("easybite: error: the graphical interface is not installed in this build", file=sys.stderr)
-        return 2
+    from easybite.gui import app        # imported here: the other commands do not need the interface's packages
     app.run(host=args.host, port=args.port)
     return 0
 
