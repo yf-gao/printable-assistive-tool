@@ -23,8 +23,14 @@ would otherwise take for an option. The ``--out`` and ``--export-reference``
 folders are created once the run and pose have been checked and before
 anything is solved, so a folder that cannot be made stops the run at once.
 
-Nothing runs at import: the search's worker processes are started with
-``spawn``, which may import this module again.
+Importing this module sets the thread-count variables to one
+(``threads.one_numerical_thread``) before its own imports load NumPy,
+SciPy, CasADi and MuJoCo, so every command solves with one numerical thread
+and gives the same numbers on any machine; ``main`` sets them again. It has
+to happen here, at import: the console script imports this module, and
+with it NumPy and SciPy, before it calls ``main``. Nothing else runs at
+import: the search's worker processes are started with ``spawn``, which may
+import this module again.
 """
 
 from __future__ import annotations
@@ -38,6 +44,10 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TextIO
 
+from easybite.threads import one_numerical_thread
+
+one_numerical_thread()      # before the imports below load the numerical libraries
+
 from easybite import model
 from easybite.condition import list_presets, load_condition
 from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_settings
@@ -45,8 +55,8 @@ from easybite.model import SimModel
 from easybite.person import ARMS, Person
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.reference import export_reference
-from easybite.report import YOUR_POSE, check_words, pose_option, search_extra, search_rows, terminal_table, \
-    write_report_html, write_result_json
+from easybite.report import (YOUR_POSE, check_words, pose_option, search_extra, search_rows,
+                             terminal_table, write_report_html, write_result_json)
 from easybite.scene import DISHES, SceneSetup, validate_scene
 from easybite.search import Robustness, SearchProgress, SearchResult, search, search_settings
 from easybite.utensil import KINDS
@@ -361,6 +371,7 @@ def _one_line(e: BaseException) -> str:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command ``argv`` (default: the process's arguments) and return its exit code."""
+    one_numerical_thread()              # again, in case a caller changed the variables after the import
     try:
         args = _parser().parse_args(_joined_pose_values(sys.argv[1:] if argv is None else list(argv)))
     except SystemExit as e:             # argparse has printed its message (or the help)

@@ -284,7 +284,7 @@ of the eleven joints, and `sources` keeps a few of its entries.
         "pose": "your pose",
         "rula": "3",
         "scoop": "",
-        "shoulder_lift": "74°",
+        "shoulder_lift": "73°",
         "sort_order": "0.360",
         "status": "",
         "trunk_lean": "0°"
@@ -297,60 +297,60 @@ of the eleven joints, and `sources` keeps a few of its entries.
               "outcome": "found",
               "reason": "verified on the fine grid",
               "style": "fork",
-              "total_cost": 0.360345
+              "total_cost": 0.359819
             }
           ],
           "blocker": null,
           "converged": true,
           "cost": {
-            "effort": 0.026869,
-            "posture": 0.255843,
-            "smoothness": 0.776327,
+            "effort": 0.026915,
+            "posture": 0.256617,
+            "smoothness": 0.762868,
             "spoon_jerk": 0.0,
-            "total": 0.360345
+            "total": 0.359819
           },
           "dish": "plate",
           "from_edge_cm": 20.0,
           "joint_angles_deg": {
-            "elbow_bend": [80.279363, 81.216998],
-            "shoulder_lift": [61.277998, 60.47283]
+            "elbow_bend": [80.909439, 81.697389],
+            "shoulder_lift": [64.323073, 62.998661]
           },
           "measures": {
             "headline": {
               "effort_joint": "shoulder_lift",
-              "effort_share": 0.142714,
-              "margin_deg": 17.232293,
+              "effort_share": 0.142409,
+              "margin_deg": 17.320308,
               "margin_joint": "forearm_rotation",
-              "neck_bend_deg": 12.512884,
-              "shoulder_lift_deg": 74.104919,
+              "neck_bend_deg": 13.255827,
+              "shoulder_lift_deg": 73.426769,
               "trunk_lean_deg": 0.0
             },
             "joints": {
               "elbow_bend": {
-                "effort_share": 0.038368,
-                "margin_deg": 40.810647,
-                "min_deg": 80.170017,
-                "peak_deg": 109.189353,
-                "travel_deg": 58.583314
+                "effort_share": 0.038472,
+                "margin_deg": 40.473729,
+                "min_deg": 79.987462,
+                "peak_deg": 109.526271,
+                "travel_deg": 59.076451
               },
               "shoulder_lift": {
-                "effort_share": 0.142714,
-                "margin_deg": 105.895081,
-                "min_deg": 34.341524,
-                "peak_deg": 74.104919,
-                "travel_deg": 129.979247
+                "effort_share": 0.142409,
+                "margin_deg": 106.573231,
+                "min_deg": 34.097156,
+                "peak_deg": 73.426769,
+                "travel_deg": 127.525381
               }
             },
             "rula": 3,
-            "score": 0.360345
+            "score": 0.359819
           },
           "message": "Movement found (4 starting guesses, 0 refinements tried).",
           "n_refinements": 0,
           "n_starts": 4,
           "outcome": "found",
           "palm_wrench": {
-            "force_n": [[0.009687, 0.269004, 0.118977], [0.009233, 0.271522, 0.113151]],
-            "torque_nm": [[-0.0192, -0.001774, 0.005573], [-0.019492, -0.001685, 0.005634]]
+            "force_n": [[0.011925, 0.257734, 0.141574], [0.010348, 0.262532, 0.132598]],
+            "torque_nm": [[-0.01795, -0.002079, 0.005297], [-0.018472, -0.002012, 0.005425]]
           },
           "phases": ["load", "load"],
           "scoop_heading_deg": 0.0,
@@ -359,8 +359,8 @@ of the eleven joints, and `sources` keeps a few of its entries.
           "sideways_cm": 5.0,
           "times_s": [0.0, 0.1],
           "torques_nm": {
-            "elbow_bend": [0.893622, 0.950039],
-            "shoulder_lift": [6.937166, 6.837683]
+            "elbow_bend": [0.792393, 0.864979],
+            "shoulder_lift": [7.00304, 6.90399]
           }
         }
       ],
@@ -375,15 +375,15 @@ of the eleven joints, and `sources` keeps a few of its entries.
       "reason": "A movement was found at every tested point.",
       "rula": 3,
       "scoops_used": [],
-      "score": 0.360345,
+      "score": 0.359819,
       "status": "feasible",
       "worst": {
         "effort_joint": "shoulder_lift",
-        "effort_share": 0.142714,
-        "margin_deg": 17.232293,
+        "effort_share": 0.142409,
+        "margin_deg": 17.320308,
         "margin_joint": "forearm_rotation",
-        "neck_bend_deg": 12.512884,
-        "shoulder_lift_deg": 74.104919,
+        "neck_bend_deg": 13.255827,
+        "shoulder_lift_deg": 73.426769,
         "trunk_lean_deg": 0.0
       }
     }

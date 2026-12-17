@@ -13,6 +13,7 @@ from easybite.pose import POSE_FIELDS, Pose
 from easybite.scene import SceneSetup
 from easybite.search import Robustness, SearchSettings, check_pose_error, nondominated, sample_poses, search, \
     search_settings, thin
+from easybite.threads import THREAD_VARIABLES
 from easybite.values import ConfigError, load_defaults, with_overrides
 from standins import CALL_LOG, FIRST_POSE, crashing_evaluate, environment_evaluate, fake, logging_evaluate, \
     near_limit_evaluate, never_ready, nothing_found_evaluate, raising_evaluate, sleeping_evaluate, spread_of_ten, \
@@ -168,15 +169,17 @@ def test_screening_stops_at_the_first_failure_the_baseline_is_scored_in_full_and
 
 
 def test_each_worker_builds_one_model_and_runs_single_threaded(monkeypatch):
-    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    for name in THREAD_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
     r = stand_in_search(evaluate=environment_evaluate)
     reasons = [p.reason.split() for p in (*r.all_results, *r.shortlist)]
     models: dict[str, set[str]] = {}
-    for pid, sim, omp in reasons:
+    for pid, sim, thread_values in reasons:
         models.setdefault(pid, set()).add(sim)
-        assert sim.startswith("sim=SimModel:") and omp == "omp=1"
+        assert sim.startswith("sim=SimModel:")
+        assert thread_values == "threads=" + ",".join("1" for _ in THREAD_VARIABLES)
     assert 1 <= len(models) <= 2 and all(len(s) == 1 for s in models.values())   # instant poses may all go to one
-    assert "OMP_NUM_THREADS" not in os.environ
+    assert not any(name in os.environ for name in THREAD_VARIABLES)
 
 
 def test_progress_is_reported():
@@ -256,7 +259,9 @@ def test_a_worker_that_stops_at_start_names_both_causes(monkeypatch):
 
 
 def test_searches_in_two_threads_leave_the_environment_as_it_was(monkeypatch):
-    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    for name in THREAD_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "8")         # a user's own value comes back after the search
     results = []
     threads = [threading.Thread(target=lambda: results.append(stand_in_search(settings=replace(SMALL, workers=3))))
                for _ in range(2)]
@@ -265,7 +270,8 @@ def test_searches_in_two_threads_leave_the_environment_as_it_was(monkeypatch):
     for t in threads:
         t.join()
     assert len(results) == 2 and results[0].all_results == results[1].all_results
-    assert "OMP_NUM_THREADS" not in os.environ
+    assert os.environ["OPENBLAS_NUM_THREADS"] == "8"
+    assert not any(name in os.environ for name in THREAD_VARIABLES if name != "OPENBLAS_NUM_THREADS")
 
 
 def test_a_configuration_mistake_is_raised_before_any_pose_is_tried():

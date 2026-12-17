@@ -117,7 +117,7 @@ It took 17 s here. It printed:
 ```
 pose       shoulder lift  trunk lean  neck bend  smallest margin         highest effort       scoop  sort order (not a verdict)  RULA (coarse; made for healthy workers)  status
 ---------  -------------  ----------  ---------  ----------------------  -------------------  -----  --------------------------  ---------------------------------------  ------
-your pose  74°            0°          13°        17° (forearm rotation)  14% (shoulder lift)         0.360                       3
+your pose  73°            0°          13°        17° (forearm rotation)  14% (shoulder lift)         0.360                       3
 
 These results come from a model that uses typical condition values which have not been validated on people with these conditions. This is not a medical device and does not replace an occupational therapist.
 ```
@@ -126,17 +126,11 @@ The six pose numbers are, in order: toward fingers (mm), out of palm (mm),
 toward thumb (mm), swing toward fingers (°), tilt up (°), roll (°). They
 are explained, with a picture, in [docs/palm-frame.md](docs/palm-frame.md).
 
-**A known difference:** the interface showed 73° for the shoulder lift of
-this same setup (the screenshot above), and the command line showed 74°.
-The command line's numbers change slightly with the number of processor
-threads it uses (here, the shoulder lift was 73.4° with one thread and
-74.1° with 24), while the interface and the search always use one thread
-per bite. To get the interface's numbers on the command line, put
-`OMP_NUM_THREADS=1` in front of the command:
-
-```
-OMP_NUM_THREADS=1 uv run easybite score --utensil fork --radius 0 --pose 0,15,20,20,0,0
-```
+The command line, the interface and the search give the same numbers for
+the same setup, whatever the number of processor cores: easybite solves
+every bite with one numerical thread and sets the thread-count variables
+(`OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `GOTO_NUM_THREADS`) itself,
+overriding any you have set.
 
 Useful variations:
 
@@ -310,15 +304,14 @@ value from an estimate.
 ## Running the tests
 
 ```
-OMP_NUM_THREADS=1 uv run pytest -m "not slow"
-OMP_NUM_THREADS=1 uv run pytest
+uv run pytest -m "not slow"
+uv run pytest
 ```
 
-The first runs the quick tests (578 tests, about a minute); the second runs all the usual
-tests, including ones that solve real bites (606 tests, 18 minutes here).
-The comparison with published data runs only on request
-(`OMP_NUM_THREADS=1 uv run pytest -m validation`) and takes about 5.5
-hours.
+The first runs the quick tests (580 tests, about a minute); the second
+runs all the usual tests, including ones that solve real bites (608 tests,
+18 minutes here). The comparison with published data runs only on request
+(`uv run pytest -m validation`) and takes about 5.5 hours.
 
 ## Licence
 

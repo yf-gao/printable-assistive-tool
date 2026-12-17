@@ -36,6 +36,7 @@ from easybite.pose import Pose
 from easybite.scene import SceneSetup, dish_points
 from easybite.search import sample_poses
 from easybite.solver import BiteResult, Blocker
+from easybite.threads import THREAD_VARIABLES
 from easybite.values import load_defaults, number
 
 # The first pose the search samples: the one the sleeping, crashing and raising evaluators pick on.
@@ -86,9 +87,13 @@ def error_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseR
 
 
 def environment_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseResult:
-    """Feasible; the reason names the worker's process id, the model it was given and its OMP_NUM_THREADS."""
+    """Feasible; the reason names the worker's process id, the model it was given and its thread variables.
+
+    The thread variables are ``threads.THREAD_VARIABLES``' values, in that order, joined by commas.
+    """
+    values = ",".join(str(os.environ.get(name)) for name in THREAD_VARIABLES)
     return fake(30.0, 3.0, pose=pose, reason=f"pid={os.getpid()} sim={type(sim).__name__}:{id(sim)} "
-                                             f"omp={os.environ.get('OMP_NUM_THREADS')}")
+                                             f"threads={values}")
 
 
 def sleeping_evaluate(cfg, pose, sim=None, *, stop_at_first_failure=False) -> PoseResult:

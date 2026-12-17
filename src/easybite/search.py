@@ -34,10 +34,11 @@ short list.
 
 **Workers.** Poses are scored in worker processes, at most ``workers`` of
 them (default: the CPU count minus 2, at least 1), each started with
-``spawn`` and ``OMP_NUM_THREADS=1`` in its environment, so no built CasADi or
-MuJoCo object of the parent is copied into it. Each worker builds the model
-once (``evaluate.build``) and passes it to the evaluator for every pose it
-is given, so the solver's problems are built once per worker. A worker that
+``spawn``, so no built CasADi or MuJoCo object of the parent is copied into
+it, and with one numerical thread (``threads.THREAD_VARIABLES`` at 1) in its
+environment. Each worker builds the model once (``evaluate.build``) and
+passes it to the evaluator for every pose it is given, so the solver's
+problems are built once per worker. A worker that
 has not reported its model built within ``start_timeout_s``
 (``[search] worker_start_timeout_s``), or that stops before then, raises a
 ``RuntimeError`` naming both possible causes: the model could not be built,
@@ -92,6 +93,7 @@ from easybite.measures import Headline, dominates, worst
 from easybite.model import SimModel
 from easybite.pose import POSE_FIELDS, Pose, shifted
 from easybite.scene import validate_scene
+from easybite.threads import THREAD_VARIABLES, one_numerical_thread
 from easybite.values import ConfigError, Sourced, load_defaults, number
 
 ROUND1_SEED = 0               # scrambles round 1's Sobol sequence (and its continuation in round 2)
@@ -328,21 +330,24 @@ def _worker_main(conn: Connection, cfg: RunConfig, evaluate: Evaluate) -> None:
 
 @contextmanager
 def _single_threaded_children() -> Iterator[None]:
-    """``OMP_NUM_THREADS=1`` in this process's environment while a worker is started, so the worker inherits it.
+    """``threads.THREAD_VARIABLES`` at 1 in this process's environment while a worker is started.
 
-    Searches in different threads take turns here, so one cannot save the
-    other's ``1`` as the value to restore.
+    The worker inherits them (``threads.one_numerical_thread``), so it solves
+    with one numerical thread even when the search is called from a program
+    that did not set them. Searches in different threads take turns here, so
+    one cannot save the other's ``1`` as the value to restore.
     """
     with _ENVIRONMENT_LOCK:
-        old = os.environ.get("OMP_NUM_THREADS")
-        os.environ["OMP_NUM_THREADS"] = "1"
+        old = {name: os.environ.get(name) for name in THREAD_VARIABLES}
+        one_numerical_thread()
         try:
             yield
         finally:
-            if old is None:
-                os.environ.pop("OMP_NUM_THREADS", None)
-            else:
-                os.environ["OMP_NUM_THREADS"] = old
+            for name, value in old.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
 
 
 @dataclass(eq=False)
