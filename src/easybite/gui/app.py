@@ -1,4 +1,4 @@
-"""The page: the setup column on the left, the 3D view top right, the results area below it, the notice at the foot.
+"""The page: the setup column left, the 3D view and its playback top right, the results below, the notice at the foot.
 
 ``run`` starts the interface; it is called only by the command line's
 ``gui`` command. Nothing starts at import: the search's worker processes
@@ -7,33 +7,65 @@ called nowhere else and no page is registered until ``run`` is called (the
 page is ``ui.run``'s root function).
 
 Any change in the setup column rebuilds the model through ``to_config``
-and ``build`` and redraws the body at the neutral posture with the utensil
-at the typed pose, the dishes and the tested dish positions. A mistake is
-shown beside the field that caused it, and nothing is redrawn. A dish
-dropped after dragging is pulled back onto the table (``clamp_dish``), and
-the two position fields follow it.
+and ``build`` and redraws the body in its starting posture
+(``state.idle_posture``) with the utensil at the typed pose, the dishes and
+the tested dish positions. A mistake is shown beside the field that caused
+it, and nothing is redrawn. A dish dropped after dragging is pulled back
+onto the table (``clamp_dish``), and the two position fields follow it.
+
+**Runs.** "Score this pose" and "Search for best poses" hand the setup to
+``Runs``, the server's one run at a time, which works it in a thread
+(``run.io_bound``) through ``evaluate_pose`` or ``search`` (reached
+through this module's names, so tests can put stand-ins there). The thread
+touches nothing on the page: the search's progress goes onto a queue, and
+each page's timer drains it on the page's own loop. Because ``Runs`` lives
+on the server, a page opened during a run shows the run. When the server
+stops, a running search is cancelled and waited for, so no worker process
+is left behind. A single pose being scored cannot be cancelled: it runs to
+its end (minutes at most), and the server waits up to ``STOP_WAIT_S`` for it.
+
+**Watching.** When a run ends, ``first_to_watch`` (or else the first row
+with a movement) plays; picking a row, a tested point (menu, dot or
+expanded row) or a ghost plays that instead. Playback draws the run's own
+model, built from the setup the run was started with.
 """
 
 from __future__ import annotations
 
+import asyncio
 import ipaddress
+import queue
 import sys
+import threading
+import time
 
 from nicegui import app as nicegui_app
-from nicegui import ui
+from nicegui import background_tasks, ui
+from nicegui import run as threads
 
-from easybite.evaluate import RunConfig, build, run_defaults
+from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_settings
 from easybite.gui.panels import SetupPanel
-from easybite.gui.scene3d import MESH_URL, SceneView, mesh_folder
-from easybite.gui.state import FieldError, GuiState, clamp_dish, to_config
+from easybite.gui.results import ResultsPanel
+from easybite.gui.scene3d import MESH_URL, Playback, SceneView, mesh_folder
+from easybite.gui.state import (REFERENCE_ZIP, FieldError, GuiState, RunState, can_play, can_start, clamp_dish,
+                                first_to_watch, frames_for, idle_posture, is_playable, playback_times, point_label,
+                                reference_zip, report_files, run_pose, to_config)
 from easybite.model import SimModel
+from easybite.pose import Pose
+from easybite.report import YOUR_POSE, notices, search_extra, search_rows
 from easybite.scene import dish_points
+from easybite.search import SearchProgress, SearchResult, nondominated, search
+from easybite.solver import phase_at
 from easybite.utensil import KINDS
 from easybite.values import NOTICE, ConfigError, load_defaults
 
 TITLE = "easybite"
 OPEN_ADDRESS_WARNING = ("easybite: warning: the interface has no login; anyone who can reach {host}:{port} "
                         "can use it and upload files to this computer")
+POLL_S = 0.25                   # how often a page looks for news of the run
+STOP_WAIT_S = 30.0              # how long the server waits, when it stops, for a cancelled search to end
+
+_runs: Runs | None = None       # the server's run; made by ``run``
 
 
 def is_loopback(host: str) -> bool:
@@ -52,41 +84,195 @@ def run(host: str = "127.0.0.1", port: int = 8080, show: bool = True) -> None:
     For an address other than a loopback one, a one-line warning goes to
     standard error first.
     """
+    global _runs
     if not is_loopback(host):
         print(OPEN_ADDRESS_WARNING.format(host=host, port=port), file=sys.stderr)
+    _runs = Runs()
     nicegui_app.add_static_files(MESH_URL, mesh_folder())
+    nicegui_app.on_shutdown(_runs.stop)
     ui.run(_page, host=host, port=port, show=show, reload=False, title=TITLE, show_welcome_message=show)
 
 
 def _page() -> None:
-    _Page(GuiState())
+    assert _runs is not None, "the page is served only after run()"
+    _Page(GuiState(), _runs)
+
+
+# --- the run (one at a time, for the whole server) -------------------------------------------------------
+
+def _score(cfg: RunConfig, pose: Pose) -> PoseResult:
+    """Score ``pose`` as the command line does: the model built once and handed to ``evaluate_pose``."""
+    return evaluate_pose(cfg, pose, build(cfg))
+
+
+def _search(cfg: RunConfig, pose: Pose, progress, cancel: threading.Event) -> SearchResult:
+    """Search with the typed pose as the baseline, as ``easybite search --baseline`` does."""
+    return search(cfg, baseline=pose, progress=progress, cancel=cancel)
+
+
+class Runs:
+    """The server's run: at most one at a time, started from any page, read by every page.
+
+    ``state`` is only changed on the event loop; ``version`` goes up with
+    every change, so a page knows when to draw again.
+    """
+
+    def __init__(self) -> None:
+        self.state = RunState()
+        self.version = 0
+        self._events: queue.Queue[SearchProgress] = queue.Queue()
+        self._cancel = threading.Event()
+        self._idle = threading.Event()          # set while no worker thread is running
+        self._idle.set()
+        self._rounds = 0                        # how many poses the search's rounds score (before the checks)
+        self._pose: Pose | None = None          # the typed pose: a search's baseline
+        self._baseline: PoseResult | None = None
+        self._tried: list[PoseResult] = []
+
+    def start(self, kind: str, cfg: RunConfig, pose: Pose) -> tuple[bool, str]:
+        """Start a ``"score"`` or a ``"search"`` of ``pose`` with ``cfg``; ``(False, why)`` while another runs."""
+        allowed, message = can_start(self.state)
+        if not allowed:
+            return allowed, message
+        self.state = RunState(running=True, kind=kind, cfg=cfg, started_at=time.monotonic(),
+                              progress=(0, 1 if kind == "score" else 0))
+        self._events, self._cancel = queue.Queue(), threading.Event()
+        self._rounds, self._baseline, self._tried = 0, None, []
+        self._pose = pose
+        self._idle.clear()
+        self.version += 1
+        background_tasks.create(self._work(kind, cfg, pose), name="easybite run")
+        return True, ""
+
+    def cancel(self) -> None:
+        """Stop a search early; its result is built from the poses that finished."""
+        self._cancel.set()
+
+    async def stop(self) -> None:
+        """Cancel a running search and wait for it to end (the server is stopping)."""
+        self._cancel.set()
+        deadline = time.monotonic() + STOP_WAIT_S
+        while not self._idle.is_set() and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+
+    def _in_thread(self, work, *args):
+        try:
+            return work(*args)
+        finally:
+            self._idle.set()
+
+    async def _work(self, kind: str, cfg: RunConfig, pose: Pose) -> None:
+        try:
+            if kind == "score":
+                result = await threads.io_bound(self._in_thread, _score, cfg, pose)
+            else:
+                result = await threads.io_bound(self._in_thread, _search, cfg, pose, self._events.put, self._cancel)
+        except ConfigError as e:
+            self._finish(None, f"The run stopped at a mistake in the setup: {e}")
+        except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in a background task
+            self._finish(None, f"The run failed: {type(e).__name__}: {e}")
+        else:
+            self._finish(result, "")
+
+    def drain(self) -> None:
+        """Take the search's progress off the queue: the counts, and the rows found so far."""
+        changed = False
+        while True:
+            try:
+                p = self._events.get_nowait()
+            except queue.Empty:
+                break
+            changed = True
+            self._rounds = self._rounds or p.total
+            self.state.progress = (p.done, p.total)
+            r = p.latest
+            if r is None or p.done > self._rounds:
+                continue                                  # a pose-error check, not a row
+            if self._baseline is None and r.pose == self._pose:
+                self._baseline = r
+            else:
+                self._tried.append(r)
+        if changed and self.state.running:
+            front = {id(r) for r in nondominated(self._tried)}
+            self.state.rows = ([(YOUR_POSE, self._baseline)] if self._baseline is not None else []) + \
+                [(f"tried {i + 1}", r) for i, r in enumerate(self._tried) if id(r) in front]
+            self.version += 1
+
+    def _finish(self, result: PoseResult | SearchResult | None, message: str) -> None:
+        self.drain()
+        state = self.state
+        state.running, state.message = False, message
+        if isinstance(result, SearchResult):
+            labeled = search_rows(result)
+            state.rows = [(label, r) for label, r, _ in labeled]
+            state.extra = search_extra(result, labeled)
+            state.caveat = result.caveat if result.shortlist else \
+                f"No pose was feasible, so the short list is empty. {result.caveat}"
+        elif result is not None:
+            state.rows, state.progress = [(YOUR_POSE, result)], (1, 1)
+        else:
+            state.rows = []
+        state.watching = first_to_watch(state.rows) or next((label for label, r in state.rows if is_playable(r)),
+                                                            None)
+        state.ghost, state.point_index = None, _first_playable_point(dict(state.rows).get(state.watching))
+        self.version += 1
+
+
+def _first_playable_point(r: PoseResult | None) -> int:
+    if r is None:
+        return 0
+    return next((i for i, p in enumerate(r.points) if can_play(p)), 0)
+
+
+# --- the page ------------------------------------------------------------------------------------------
+
+SEARCH_HINT = ("A search can take hours: the default search took about 2 hours on a 24-core computer. "
+               "Cancel keeps the results found so far.")
 
 
 class _Page:
-    """One open page: its state, setup column, 3D view and results area."""
+    """One open page: its setup column, 3D view and playback, and results area."""
 
-    def __init__(self, state: GuiState) -> None:
+    def __init__(self, state: GuiState, runs: Runs) -> None:
         self.state = state
+        self.runs = runs
         self.cfg: RunConfig | None = None
         self.sim: SimModel | None = None
+        self._seen = -1                         # the run's version last drawn
+        self._was_running = runs.state.running
+        self._run_model: tuple[RunConfig, SimModel] | None = None
         with ui.row().classes("w-full no-wrap items-start gap-4"):
             with ui.card().classes("w-96 shrink-0"):
                 self.panel = SetupPanel(state, on_change=self.refresh)
+                self.panel.search_hint.set_text(SEARCH_HINT)
             with ui.column().classes("grow min-w-0 gap-4"):
                 with ui.card().classes("w-full p-1"):
-                    self.view = SceneView(on_dish_moved=self.dish_moved)
+                    self.view = SceneView(on_dish_moved=self.dish_moved, on_point_clicked=self.dot_clicked)
+                    self.playback = Playback(self.view, on_point_chosen=self.point_chosen)
                 with ui.card().classes("w-full"):
                     ui.label("RESULTS").classes("text-xs font-bold tracking-wider text-grey-8")
-                    self.results = ui.column().classes("w-full")
-                    with self.results:
-                        ui.label("Score this pose or search for the best poses; the results appear here.") \
-                            .classes("text-grey-7")
+                    self.results = ResultsPanel(on_watch=self.watch, on_point=self.watch_point,
+                                                on_cancel=runs.cancel, on_ghost=self.ghost_chosen,
+                                                on_export=self.export, on_save=self.save)
         ui.separator().classes("mt-4")
         ui.label(NOTICE).classes("text-sm text-grey-8")
+        self.panel.score_button.on_click(lambda: self.start("score"))
+        self.panel.search_button.on_click(lambda: self.start("search"))
+        for button in (self.panel.score_button, self.panel.search_button):
+            button.enable()
         self.refresh()
+        self.poll()
+        if not runs.state.running and runs.state.watching is not None:
+            self.play()                         # a page opened after a run: show what was being watched
+        ui.timer(POLL_S, self.poll)
 
-    def refresh(self) -> None:
-        """Rebuild the model from the setup and redraw it; on a mistake, show it and leave the drawing as it was."""
+    # --- the setup -----------------------------------------------------------------------------------
+
+    def refresh(self) -> bool:
+        """Rebuild the model from the setup and draw it in its starting posture; on a mistake, show it and stop.
+
+        Returns whether the setup was drawn.
+        """
         try:
             cfg = to_config(self.state)
             try:
@@ -97,19 +283,186 @@ class _Page:
                 raise FieldError(str(e), "conditions" if cfg.utensil in KINDS else "utensil") from None
         except ConfigError as e:
             self.panel.show_error(e)
-            return
+            return False
         self.panel.clear_errors()
         sim.set_pose(self.state.pose)
         self.cfg, self.sim = cfg, sim
+        self.playback.idle()
         self.view.rebuild(sim, cfg.person.arm)
-        self.view.show(sim.frame(sim.neutral_q()))
+        self.view.show(sim.frame(idle_posture(sim, run_defaults(cfg))))
         position = (cfg.scene.from_edge_cm / 100.0, cfg.scene.sideways_cm / 100.0)
         self.view.show_dish({kind: position for kind in cfg.scene.dishes})
         self.view.show_points(dish_points(cfg.scene, run_defaults(cfg)))
+        return True
 
     def dish_moved(self, from_edge_m: float, sideways_m: float) -> None:
         """A dish was dropped at ``(from_edge_m, sideways_m)``: keep it on the table, show the numbers, redraw."""
         defaults = run_defaults(self.cfg) if self.cfg is not None else load_defaults()
         position = clamp_dish(self.state, round(from_edge_m * 100.0, 1), round(sideways_m * 100.0, 1), defaults)
         self.panel.set_dish_position(*position)
-        self.refresh()
+        if not self.refresh():
+            # The setup has a mistake, so nothing was redrawn: the dropped dish goes where the fields say.
+            self.view.move_dishes(position[0] / 100.0, position[1] / 100.0)
+
+    # --- runs ----------------------------------------------------------------------------------------
+
+    def start(self, kind: str) -> None:
+        """Start a ``"score"`` or ``"search"`` of the setup and pose shown; say why not when it cannot start."""
+        allowed, message = can_start(self.runs.state)
+        if allowed:
+            try:
+                cfg = to_config(self.state)
+            except ConfigError as e:
+                self.panel.show_error(e)
+                allowed, message = False, f"Fix the setup first: {e}"
+            else:
+                allowed, message = self.runs.start(kind, cfg, run_pose(self.state.pose))
+        if not allowed:
+            ui.notify(message, type="warning")
+            self.results.show_message(message)
+            return
+        self.poll()
+
+    def poll(self) -> None:
+        """Take news of the run and draw it; when a run has just ended, play what it picked to watch."""
+        self.runs.drain()
+        run_state = self.runs.state
+        if self.runs.version != self._seen:
+            self._seen = self.runs.version
+            self.results.render(run_state, self._notes(run_state))
+            if self._was_running and not run_state.running and run_state.watching is not None:
+                self.play()
+            self._was_running = run_state.running
+        else:
+            self.results.tick(run_state)
+
+    def _notes(self, run_state: RunState) -> list[str]:
+        if run_state.cfg is None:
+            return []
+        try:
+            return notices(run_settings(run_state.cfg))[1:]     # the notice itself is at the foot of the page
+        except ConfigError:
+            return []
+
+    async def export(self) -> None:
+        """Download the reference files of the watched pose, as one zip archive."""
+        await self._download(self._reference)
+
+    async def save(self) -> None:
+        """Download ``result.json`` and ``report.html`` of the rows shown, as the command line writes them."""
+        await self._download(self._report)
+
+    async def _download(self, make) -> None:
+        try:
+            files = await make()
+        except ConfigError as e:
+            ui.notify(str(e), type="warning")
+            return
+        for name, data in files.items():
+            ui.download.content(data, name)
+
+    async def _reference(self) -> dict[str, bytes]:
+        run_state = self.runs.state
+        r = dict(run_state.rows).get(run_state.watching)
+        if r is None or r.status != "feasible" or run_state.cfg is None:
+            raise ConfigError("watch a pose for which a movement was found at every point to export it")
+        return {REFERENCE_ZIP: await threads.io_bound(reference_zip, run_state.cfg, r.pose, run_state.watching)}
+
+    async def _report(self) -> dict[str, bytes]:
+        run_state = self.runs.state
+        if not run_state.rows or run_state.cfg is None:
+            raise ConfigError("there is nothing to save yet")
+        return await threads.io_bound(report_files, run_state.cfg, list(run_state.rows), run_state.extra)
+
+    # --- watching ------------------------------------------------------------------------------------
+
+    def watch(self, label: str) -> None:
+        """Play the row ``label`` (a row with nothing to play is never watched)."""
+        run_state = self.runs.state
+        r = dict(run_state.rows).get(label)
+        if r is None or not is_playable(r):
+            return
+        if label != run_state.watching:
+            run_state.watching = label
+            run_state.point_index = _first_playable_point(r)
+            if run_state.ghost == label:
+                run_state.ghost = None
+        self.results.render(run_state, self._notes(run_state))
+        self.play()
+
+    def watch_point(self, label: str, index: int) -> None:
+        """Play tested point ``index`` of the row ``label``."""
+        run_state = self.runs.state
+        r = dict(run_state.rows).get(label)
+        if r is None or not is_playable(r) or not 0 <= index < len(r.points):
+            return
+        if label != run_state.watching:
+            self.watch(label)
+        run_state.point_index = index
+        self.play()
+
+    def point_chosen(self, index: int) -> None:
+        if self.runs.state.watching is not None:
+            self.watch_point(self.runs.state.watching, index)
+
+    def dot_clicked(self, dot: int) -> None:
+        """A dot was clicked while a pose is watched: play that position with the dish being played."""
+        run_state = self.runs.state
+        r = dict(run_state.rows).get(run_state.watching)
+        if r is None or not r.points:
+            return
+        dish = r.points[min(run_state.point_index, len(r.points) - 1)].dish
+        index = next((i for i, p in enumerate(r.points) if p.dish == dish and self._dot_of(r, p) == dot), None)
+        if index is not None:
+            self.watch_point(run_state.watching, index)
+
+    def ghost_chosen(self, label: str | None) -> None:
+        self.runs.state.ghost = label
+        if self.runs.state.watching is not None:
+            self.play()
+
+    def _model(self, cfg: RunConfig) -> SimModel:
+        """The model of the run's own setup (not the setup shown now), built once per run."""
+        if self._run_model is None or self._run_model[0] is not cfg:
+            self._run_model = (cfg, build(cfg))
+        return self._run_model[1]
+
+    def _dot_of(self, r: PoseResult, point) -> int:
+        """Which dot (tested position) ``point`` is, counted within its dish."""
+        return [p for p in r.points if p.dish == point.dish].index(point)
+
+    def play(self) -> None:
+        """Draw the watched pose's chosen point, playing its bite, with the ghost if one is chosen."""
+        run_state = self.runs.state
+        rows = dict(run_state.rows)
+        r = rows.get(run_state.watching)
+        if r is None or run_state.cfg is None or not r.points:
+            return
+        index = min(max(run_state.point_index, 0), len(r.points) - 1)
+        point = r.points[index]
+        cfg = run_state.cfg
+        sim = self._model(cfg)
+        sim.set_pose(r.pose)
+        self.view.rebuild(sim, cfg.person.arm)
+        self.view.show_dish({point.dish: (point.from_edge_m, point.sideways_m)})
+        positions = dish_points(cfg.scene, run_defaults(cfg))
+        outcomes = {self._dot_of(r, p): p.bite.outcome for p in r.points if p.dish == point.dish}
+        self.view.show_points(positions, [outcomes.get(k, "untested") for k in range(len(positions))])
+        self.playback.choices({i: point_label(p, r.points) for i, p in enumerate(r.points)}, index)
+        title = f"{run_state.watching}, {point_label(point, r.points)}"
+        if not can_play(point):
+            self.view.show(sim.frame(idle_posture(sim, run_defaults(cfg))))
+            self.playback.nothing(title, point.bite.message)
+            return
+        frames = frames_for(sim, point)
+        ghost_frames = None
+        ghost = rows.get(run_state.ghost) if run_state.ghost is not None else None
+        if ghost is not None and index < len(ghost.points) and can_play(ghost.points[index]):
+            sim.set_pose(ghost.pose)
+            ghost_frames = frames_for(sim, ghost.points[index])
+            sim.set_pose(r.pose)
+            title += f", ghost: {run_state.ghost}"
+        times = playback_times(point.bite.curve.T)
+        phases = [phase_at(point.bite, float(t)) for t in times]
+        scoop = f"{point.bite.scoop_style} scoop" if point.bite.kind == "spoon" and point.bite.scoop_style else ""
+        self.playback.load(title, frames, list(times), phases, scoop, ghost=ghost_frames)

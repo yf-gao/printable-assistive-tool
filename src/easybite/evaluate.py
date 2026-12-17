@@ -22,12 +22,15 @@ order only) and a RULA number (the largest).
 ``as_dict`` turns any of these results into plain data for comparison and
 reports; ``config_to_dict`` and ``config_from_dict`` do the same for a
 ``RunConfig`` and back. ``run_defaults`` and ``run_settings`` give the
-defaults and the joint settings a run is built from.
+defaults and the joint settings a run is built from; ``run_files`` gives
+what a run names by file and is not packaged (a user's condition, an
+uploaded utensil), so that a saved result can be run again elsewhere.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -35,7 +38,7 @@ from typing import Literal
 
 import numpy as np
 
-from easybite.condition import Settings, apply_conditions, load_condition
+from easybite.condition import Settings, apply_conditions, condition_text, load_condition, packaged_presets
 from easybite.measures import BiteMeasures, Headline, measure_bite, worst
 from easybite.model import SimModel, build_sim
 from easybite.person import Person
@@ -140,6 +143,34 @@ def run_settings(cfg: RunConfig, defaults: dict | None = None) -> Settings:
     defaults = run_defaults(cfg) if defaults is None else defaults
     conditions = [load_condition(c) for c in cfg.conditions]
     return apply_conditions(defaults, conditions, {k: v for k, v in cfg.overrides if _is_condition_key(k)})
+
+
+def run_files(cfg: RunConfig) -> dict:
+    """What ``cfg`` names by file and is not packaged, with enough to run it again on another computer.
+
+    ``"user_conditions"``: each condition that is not a packaged preset (one
+    of the user's own, or a condition file), by the name the run gives it,
+    as the TOML text ``condition.save_condition`` writes. ``"utensil_files"``:
+    for a utensil given by path, the STL's file name and SHA-256 and its
+    description's file name and text. A key is left out when there is
+    nothing to keep. Raises ``ConfigError`` when a file cannot be read.
+    """
+    out: dict = {}
+    packaged = packaged_presets()
+    user = {name: condition_text(load_condition(name)) for name in cfg.conditions if name not in packaged}
+    if user:
+        out["user_conditions"] = user
+    if cfg.utensil not in KINDS:
+        stl = Path(cfg.utensil)
+        description = stl.with_suffix(".toml")
+        try:
+            out["utensil_files"] = {"stl_name": stl.name, "stl_sha256": hashlib.sha256(stl.read_bytes()).hexdigest(),
+                                    "description_name": description.name,
+                                    "description": description.read_text(encoding="utf-8")}
+        except (OSError, UnicodeDecodeError) as e:
+            raise ConfigError(f"utensil {cfg.utensil}: cannot read its files: {getattr(e, 'strerror', None) or e}") \
+                from None
+    return out
 
 
 def _build(cfg: RunConfig, defaults: dict) -> SimModel:

@@ -9,7 +9,8 @@
   so a designer can import the scene at once and still tell them apart;
 - ``pose.json``: the six pose numbers, the person, the conditions, the hand
   posture, the utensil and the notice, with sorted keys and no time stamps,
-  so the same export gives the same bytes;
+  so the same export gives the same bytes; a user's condition and an
+  uploaded utensil are kept in it too (``evaluate.run_files``);
 - ``README.txt``: what the files are, their frame and their units.
 
 Every mesh is in the **palm frame** (see ``pose.py`` and
@@ -29,7 +30,7 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from easybite.evaluate import RunConfig, _utensil, run_defaults, run_settings
+from easybite.evaluate import RunConfig, _utensil, run_defaults, run_files, run_settings
 from easybite.hand import hand_mesh, hand_shape
 from easybite.person import body_dims
 from easybite.pose import Pose, pose_matrix
@@ -123,7 +124,7 @@ def export_reference(folder: Path, cfg: RunConfig, pose: Pose, label: str = "pos
     data = {"label": label, "units": "mm", "frame": "palm", "arm": cfg.person.arm,
             "pose": asdict(pose), "person": asdict(cfg.person), "conditions": list(cfg.conditions),
             "hand_posture": posture, "utensil": {"name": utensil.name, "kind": utensil.kind},
-            "notice": NOTICE, "notes": notes}
+            "notice": NOTICE, "notes": notes, **run_files(cfg)}
 
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)

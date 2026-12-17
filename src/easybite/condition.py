@@ -83,11 +83,12 @@ def list_presets() -> list[str]:
     user file named like a packaged preset is left out: a packaged preset
     cannot be replaced (``save_user_condition`` refuses such a name).
     """
-    packaged = _packaged_presets()
+    packaged = packaged_presets()
     return packaged + [s for s in _user_stems() if s not in packaged]
 
 
-def _packaged_presets() -> list[str]:
+def packaged_presets() -> list[str]:
+    """The packaged condition presets: ``"healthy"`` first, the rest sorted."""
     folder = resources.files("easybite").joinpath(_PRESET_FOLDER)
     stems = sorted(p.name.removesuffix(".toml") for p in folder.iterdir() if p.name.endswith(".toml"))
     return ["healthy"] + [s for s in stems if s != "healthy"]
@@ -116,7 +117,7 @@ def save_user_condition(condition: Condition) -> str:
     stem = re.sub(r"[^a-z0-9_-]+", "-", condition.name.strip().lower()).strip("-")
     if not re.search(r"[a-z0-9]", stem):
         raise ConfigError(f"give the condition a name with at least one letter or digit, got {condition.name!r}")
-    if stem in _packaged_presets():
+    if stem in packaged_presets():
         raise ConfigError(f"{condition.name!r} is the name of a packaged preset ({stem}); choose another name")
     folder = user_conditions_folder()
     try:
@@ -133,7 +134,7 @@ def load_condition(name_or_path: str | Path) -> Condition:
     if isinstance(name_or_path, Path) or "/" in name_or_path or "\\" in name_or_path \
             or name_or_path.endswith(".toml"):
         path, origin = Path(name_or_path), str(name_or_path)
-    elif name_or_path in _packaged_presets():
+    elif name_or_path in packaged_presets():
         origin = name_or_path
         text = resources.files("easybite").joinpath(f"{_PRESET_FOLDER}/{name_or_path}.toml").read_text(encoding="utf-8")
     elif name_or_path in list_presets():
@@ -155,6 +156,11 @@ def load_condition(name_or_path: str | Path) -> Condition:
 
 def save_condition(path: Path, condition: Condition) -> None:
     """Write ``condition`` as a TOML file that ``load_condition`` reads back unchanged."""
+    Path(path).write_text(condition_text(condition), encoding="utf-8")
+
+
+def condition_text(condition: Condition) -> str:
+    """``condition`` as the TOML text ``save_condition`` writes."""
     lines = [f"name = {_toml_string(condition.name)}",
              f"description = {_toml_string(condition.description)}"]
     tables: list[tuple[str, Mapping]] = []
@@ -171,7 +177,7 @@ def save_condition(path: Path, condition: Condition) -> None:
                 raise ConfigError(f"{header}.{key}: every number needs a source, got {entry!r}")
             lines.append(f"{_toml_key(key)} = {{ value = {_toml_value(entry.value)}, "
                          f"source = {_toml_string(entry.source)} }}")
-    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return "\n".join(lines) + "\n"
 
 
 def apply_conditions(defaults: dict, conditions: Sequence[Condition],

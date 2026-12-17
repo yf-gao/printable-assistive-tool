@@ -1,0 +1,366 @@
+"""Runs from the page, through NiceGUI's simulated ``user``: scoring, searching, cancelling, watching, downloads.
+
+The page reaches ``evaluate_pose`` and ``search`` through ``easybite.gui.app``'s
+names, and the ``stand_ins`` fixture puts stand-ins there: a scored pose is
+a hand-built result (``standins.played_pose``), and a search is the real
+``search`` (its worker processes, progress and cancelling) with a hand-built
+evaluator and small rounds. Only ``test_a_real_score_from_the_page``
+solves a bite.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import multiprocessing
+import time
+import zipfile
+
+import numpy as np
+import pytest
+from nicegui import ui
+from nicegui.testing.user_simulation import user_simulation
+
+import standins
+from conftest import _element, button, choose, click, edit, set_number, tick
+from easybite.evaluate import PoseResult, evaluate_pose
+from easybite.gui import app as gui_app
+from easybite.gui.results import ResultsTable
+from easybite.gui.scene3d import IDLE_CAPTION
+from easybite.gui.state import GuiState, first_to_watch, frames_for, report_files, table_rows, to_config
+from easybite.pose import POSE_FIELDS
+from easybite.report import YOUR_POSE, result_cells
+from easybite.search import SearchSettings
+from easybite.search import search as real_search
+from easybite.values import ConfigError
+
+SMALL = SearchSettings(n_round1=8, n_round2=4, shortlist=3, workers=2)
+
+
+class StandIns:
+    """What the stand-ins were given and gave back; ``result`` and ``evaluator`` choose what they do."""
+
+    def __init__(self) -> None:
+        self.scored: list[tuple] = []           # (cfg, pose, sim) for each scored pose
+        self.results: list[PoseResult] = []
+        self.result = lambda cfg, pose: standins.played_evaluate(cfg, pose)
+        self.evaluator = standins.played_evaluate
+
+
+@pytest.fixture
+def stand_ins(monkeypatch):
+    s = StandIns()
+
+    def evaluate_pose_stand_in(cfg, pose, sim=None, *, stop_at_first_failure=False):
+        s.scored.append((cfg, pose, sim))
+        r = s.result(cfg, pose)
+        s.results.append(r)
+        return r
+
+    def search_stand_in(cfg, settings=None, **kwargs):
+        return real_search(cfg, SMALL, evaluate=s.evaluator, **kwargs)
+
+    monkeypatch.setattr(gui_app, "evaluate_pose", evaluate_pose_stand_in)
+    monkeypatch.setattr(gui_app, "search", search_stand_in)
+    yield s
+    assert multiprocessing.active_children() == []
+
+
+async def until(condition, timeout: float = 60.0, what: str = "the condition") -> None:
+    """Let the page run until ``condition()`` holds."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, f"{what} did not happen within {timeout:g} s"
+        await asyncio.sleep(0.05)
+
+
+def runs() -> gui_app.Runs:
+    assert gui_app._runs is not None
+    return gui_app._runs
+
+
+def table(user) -> ResultsTable:
+    (found,) = user.find(kind=ResultsTable).elements
+    return found
+
+
+def labels(user) -> list[str]:
+    return [row["label"] for row in table(user).rows]
+
+
+def _scene(user) -> ui.scene:
+    (scene,) = user.find(kind=ui.scene).elements
+    return scene
+
+
+def _dots(user) -> list:
+    return sorted((o for o in _scene(user).objects.values() if (o.name or "").startswith("point/")),
+                  key=lambda o: o.name)
+
+
+def _object(user, name: str):
+    (found,) = [o for o in _scene(user).objects.values() if o.name == name]
+    return found
+
+
+async def finished(timeout: float = 60.0) -> None:
+    await until(lambda: not runs().state.running, timeout, "the run's end")
+    await asyncio.sleep(2 * gui_app.POLL_S)         # the page draws it at its next look
+
+
+# --- the brief's cases ----------------------------------------------------------------------------------
+
+async def test_score_then_rows_appear(user, stand_ins):
+    await user.open("/"); set_number(user, "Variation radius", 0); click(user, "Score this pose")
+    await user.should_see("your pose", retries=60); await user.should_see("sort order (not a verdict)")
+
+
+async def test_screen_numbers_equal_command_line_numbers(user, stand_ins):
+    await user.open("/"); set_number(user, "Variation radius", 0); click(user, "Score this pose"); await user.should_see("your pose", retries=60)
+    (received,) = stand_ins.results
+    expected = result_cells("your pose", received)
+    for key in ("shoulder_lift", "trunk_lean", "neck_bend", "margin", "effort"): await user.should_see(expected[key])
+    # The page ran the command line's configuration of the same setup, with a model built for it...
+    ((cfg, pose, sim),) = stand_ins.scored
+    assert cfg == to_config(GuiState(radius_cm=0)) and pose == GuiState().pose and sim is not None
+    assert all(type(getattr(pose, name)) is float for name in POSE_FIELDS)      # as the command line reads it
+    # ...and its rows are table_rows of that result, whose cells are result_cells: the numbers cannot differ.
+    assert table(user).rows == table_rows([(YOUR_POSE, received)])
+
+
+async def test_no_movement_found_row(user, stand_ins):
+    stand_ins.result = lambda cfg, pose: standins.played_pose("infeasible", pose=pose, setup=cfg.scene)
+    # Stiff elbow lists its range, not a lock, under "edit values": the edited number is its range max.
+    await user.open("/"); tick(user, "Stiff elbow"); edit(user, "joint.elbow_bend.range_max", 40); set_number(user, "Variation radius", 0)
+    click(user, "Score this pose"); await user.should_see("No movement found", retries=60)
+    ((cfg, _, _),) = stand_ins.scored
+    assert ("joint.elbow_bend.range_max", 40) in cfg.overrides and cfg.conditions == ("stiff-elbow",)
+
+
+async def test_second_start_refused_and_cancel_keeps_results(user, stand_ins):
+    stand_ins.evaluator = standins.slow_played_evaluate
+    await user.open("/"); click(user, "Search for best poses"); click(user, "Search for best poses")
+    await user.should_see("A run is already in progress")
+    await until(lambda: any(label.startswith("tried") for label, _ in runs().state.rows), 60, "a scored pose")
+    click(user, "Cancel")
+    await user.should_see("cancelled before it finished", retries=600)
+    assert multiprocessing.active_children() == []
+    kept = labels(user)
+    assert kept and kept[0] in ("A", YOUR_POSE) and not any(label.startswith("tried") for label in kept)
+
+
+async def test_export_is_offered_only_for_feasible_rows(user, stand_ins):
+    stand_ins.result = lambda cfg, pose: standins.played_pose("infeasible", pose=pose, setup=cfg.scene)
+    await user.open("/"); tick(user, "Stiff elbow"); edit(user, "joint.elbow_bend.range_max", 40); set_number(user, "Variation radius", 0)
+    click(user, "Score this pose"); await user.should_see("No movement found", retries=60)
+    assert button(user, "Export reference file").enabled is False
+
+
+# --- the rulings' cases ---------------------------------------------------------------------------------
+
+async def test_a_reload_during_a_run_shows_the_run(user, stand_ins):
+    stand_ins.evaluator = standins.slow_played_evaluate
+    await user.open("/"); click(user, "Search for best poses")
+    await user.open("/")                                    # the page again, as after a reload
+    await user.should_see("Cancel"); await user.should_see("Scored"); await user.should_see("elapsed")
+    assert button(user, "Cancel").visible
+    click(user, "Cancel")
+    await finished()
+
+
+async def test_an_error_row_is_shown_as_an_error(user, stand_ins):
+    stand_ins.result = lambda cfg, pose: standins.played_pose("error", pose=pose, setup=cfg.scene)
+    await user.open("/"); click(user, "Score this pose")
+    await user.should_see("Error:", retries=60)
+    await finished()
+    assert runs().state.watching is None                    # nothing plays by itself
+    user.find(kind=ResultsTable).trigger("watch", YOUR_POSE)
+    assert runs().state.watching is None                    # nor when picked
+    assert table(user).rows[0]["playable"] is False
+    assert button(user, "Export reference file").enabled is False
+
+
+async def test_a_search_shows_its_progress_and_elapsed_time(user, stand_ins):
+    stand_ins.evaluator = standins.slow_played_evaluate
+    await user.open("/"); await user.should_see("can take hours")
+    click(user, "Search for best poses")
+    await user.should_see("elapsed", retries=60)
+    await until(lambda: runs().state.progress[0] >= 1, 60, "a scored pose")
+    await user.should_see("Scored ", retries=10)
+    assert runs().state.progress[1] == 1 + SMALL.n_round1 + SMALL.n_round2      # the baseline and both rounds
+    click(user, "Cancel")
+    await finished()
+
+
+async def test_a_search_fills_the_list_and_plays_the_best_pose(user, stand_ins):
+    await user.open("/"); click(user, "Search for best poses")
+    await finished(120)
+    state = runs().state
+    assert {YOUR_POSE, "A", "B"} <= set(labels(user)) and labels(user) == [r["label"] for r in table_rows(state.rows)]
+    assert state.watching == first_to_watch(state.rows) is not None
+    await user.should_see("poses were tried. A better pose outside those tried may exist.")
+    await user.should_see("Tried poses by status"); await user.should_see("held 12/12")
+    assert state.extra["poses"]["A"].startswith("--pose=")
+    playback = user.find(kind=ui.timer)
+    assert any(t.active for t in playback.elements if t.interval == pytest.approx(1 / 20))
+    assert button(user, "Export reference file for").enabled is True
+
+
+async def test_a_config_error_in_the_run_is_a_message(user, stand_ins):
+    def broken(cfg, pose):
+        raise ConfigError("a hand-built mistake")
+    stand_ins.result = broken
+    await user.open("/"); click(user, "Score this pose")
+    await user.should_see("The run stopped at a mistake in the setup: a hand-built mistake", retries=60)
+    stand_ins.result = lambda cfg, pose: standins.played_evaluate(cfg, pose)
+    click(user, "Score this pose")                           # the page still works
+    await user.should_see("your pose", retries=60)
+
+
+async def test_a_setup_with_a_mistake_is_not_run(user, stand_ins):
+    await user.open("/"); set_number(user, "Height", 1.7); click(user, "Score this pose")
+    await user.should_see("Fix the setup first")
+    assert not runs().state.running and stand_ins.scored == []
+
+
+async def test_a_column_sorts_on_the_server(user, stand_ins):
+    await user.open("/"); click(user, "Search for best poses")
+    await finished(120)
+    rows = runs().state.rows
+    user.find(kind=ResultsTable).trigger("request", {"pagination": {"sortBy": "shoulder_lift", "descending": True}})
+    assert table(user).rows == table_rows(rows, "shoulder_lift", descending=True)
+    assert table(user).pagination["sortBy"] == "shoulder_lift" and table(user).pagination["descending"] is True
+    user.find(kind=ResultsTable).trigger("request", {"pagination": {"sortBy": None, "descending": False}})
+    assert table(user).rows == table_rows(rows)
+
+
+async def test_picking_a_row_plays_it_and_a_ghost_plays_in_step(user, stand_ins):
+    await user.open("/"); click(user, "Search for best poses")
+    await finished(120)
+    user.find(kind=ResultsTable).trigger("watch", "B")
+    state = runs().state
+    assert state.watching == "B" and [r["label"] for r in table(user).selected] == ["B"]
+    assert _object(user, "ghost/utensil/hull0").visible_ is False
+    with user:
+        _element(user, "checkbox", "show second pose as ghost").value = True
+    (menu,) = [s for s in user.find(kind=ui.select).elements if "A" in (s.options or [])]
+    with user:
+        menu.value = "A"
+    assert state.ghost == "A" and _object(user, "ghost/utensil/hull0").visible_ is True
+    # The ghost is pose A's bite at the instant shown for pose B.
+    rows = dict(state.rows)
+    sim = gui_app.build(state.cfg)
+    sim.set_pose(rows["A"].pose)
+    ghost_frames = frames_for(sim, rows["A"].points[state.point_index])
+    hull = _object(user, "ghost/utensil/hull0")
+    assert any(np.allclose((hull.x, hull.y, hull.z), f["utensil/hull0"][0]) for f in ghost_frames)
+
+
+async def test_a_tested_point_is_chosen_from_a_row_the_menu_or_a_dot(user, stand_ins):
+    await user.open("/"); click(user, "Search for best poses")
+    await finished(120)
+    user.find(kind=ResultsTable).trigger("point", {"label": "B", "index": 3})
+    state = runs().state
+    assert (state.watching, state.point_index) == ("B", 3)
+    await user.should_see("plate, ring 3")
+    user.find(kind=ui.scene).trigger("click3d", {"click_type": "click", "button": 0, "alt_key": False,
+                                                 "ctrl_key": False, "meta_key": False, "shift_key": False,
+                                                 "hits": [{"object_id": "x", "object_name": "table/top",
+                                                           "point": {"x": 0, "y": 0, "z": 0}},
+                                                          {"object_id": "y", "object_name": "point/5",
+                                                           "point": {"x": 0, "y": 0, "z": 0}}]})
+    assert state.point_index == 5
+    (menu,) = [s for s in user.find(kind=ui.select).elements if s.props.get("label") == "Food position"]
+    with user:
+        menu.value = 1
+    assert state.point_index == 1
+    dots = _dots(user)
+    assert len(dots) == 7 and all(d.color == "#2e7d32" for d in dots)      # found at every point
+
+
+async def test_a_point_with_no_movement_shows_why_and_cannot_play(user, stand_ins):
+    stand_ins.result = lambda cfg, pose: standins.played_pose("infeasible", pose=pose, setup=cfg.scene)
+    await user.open("/"); click(user, "Score this pose")
+    await finished()
+    assert runs().state.watching == YOUR_POSE                # its centre point has a movement
+    user.find(kind=ResultsTable).trigger("point", {"label": YOUR_POSE, "index": 1})
+    await user.should_see("No movement found: the elbow bend reaches its limit")
+    play = [b for b in user.find(kind=ui.button).elements if b.props.get("icon") in ("play_arrow", "pause")]
+    assert len(play) == 1 and play[0].enabled is False
+    dots = _dots(user)
+    assert [d.color for d in dots[:3]] == ["#2e7d32", "#e65100", "#9e9e9e"]   # found, not found, untested
+
+
+async def test_the_idle_view_says_it_is_not_a_result(user):
+    await user.open("/")
+    await user.should_see(IDLE_CAPTION)
+
+
+async def test_a_score_plays_its_bite(user, stand_ins):
+    await user.open("/"); set_number(user, "Variation radius", 0); click(user, "Score this pose")
+    await finished()
+    await user.should_see("your pose, plate, centre"); await user.should_see("pitch scoop")
+    before = _object(user, "utensil/hull0").z
+    await asyncio.sleep(0.5)
+    assert _object(user, "utensil/hull0").z != before      # it moves
+    set_number(user, "Height", 180)                         # a change to the setup goes back to the setup
+    await user.should_see(IDLE_CAPTION)
+
+
+async def test_save_report_gives_the_command_lines_two_files(user, stand_ins):
+    await user.open("/"); set_number(user, "Variation radius", 0); click(user, "Score this pose")
+    await finished()
+    click(user, "Save report")
+    await until(lambda: len(user.download.http_responses) == 2, 30, "two downloads")
+    state = runs().state
+    expected = report_files(state.cfg, state.rows, state.extra)
+    assert [r.content for r in user.download.http_responses] == list(expected.values())
+    assert json.loads(expected["result.json"])["poses"][0]["label"] == YOUR_POSE
+
+
+async def test_export_gives_a_zip_of_the_reference_files(user, stand_ins):
+    await user.open("/"); set_number(user, "Variation radius", 0); click(user, "Score this pose")
+    await finished()
+    assert button(user, "Export reference file for your pose").enabled is True
+    click(user, "Export reference file")
+    archive = zipfile.ZipFile(io.BytesIO((await user.download.next(timeout=30)).content))
+    assert sorted(archive.namelist()) == ["README.txt", "hand.stl", "pose.json", "reference.stl", "utensil.stl"]
+    assert json.loads(archive.read("pose.json"))["label"] == YOUR_POSE
+
+
+async def test_a_dish_dropped_while_the_setup_has_a_mistake_is_drawn_where_the_fields_say(user):
+    await user.open("/")
+    plate = _object(user, "plate")
+    edge_x = plate.x - 0.20
+    set_number(user, "Height", 1.7)
+    user.find(kind=ui.scene).trigger("dragend", {"type": "dragend", "object_id": plate.id, "object_name": "plate",
+                                                 "x": edge_x + 5.0, "y": -0.30, "z": plate.z})
+    from_edge, sideways = _element(user, "number", "From table edge").value, _element(user, "number", "Sideways").value
+    assert (plate.x, plate.y) == pytest.approx((edge_x + from_edge / 100.0, -sideways / 100.0))
+
+
+async def test_stopping_the_server_cancels_a_search(stand_ins, request):
+    stand_ins.evaluator = standins.slow_played_evaluate
+    main_file = request.config.inipath.parent / request.config.getini("main_file")
+    async with user_simulation(main_file=main_file) as user:
+        await user.open("/"); click(user, "Search for best poses")
+        await until(lambda: multiprocessing.active_children(), 30, "a worker process")
+    assert multiprocessing.active_children() == []
+    assert gui_app._runs is not None and gui_app._runs._idle.is_set()
+
+
+# --- one real bite (ruling R2) --------------------------------------------------------------------------
+
+@pytest.mark.slow
+async def test_a_real_score_from_the_page(user):
+    state = GuiState(utensil="fork", radius_cm=0)
+    await user.open("/"); set_number(user, "Variation radius", 0); choose(user, "fork")
+    click(user, "Score this pose")
+    await until(lambda: runs().state.rows and not runs().state.running, 120, "the scored row")
+    await asyncio.sleep(2 * gui_app.POLL_S)
+    cfg = to_config(state)
+    expected = result_cells(YOUR_POSE, evaluate_pose(cfg, state.pose))
+    row = table(user).rows[0]
+    assert runs().state.cfg == cfg
+    assert {key: row[key] for key in expected} == expected

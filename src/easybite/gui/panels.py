@@ -132,6 +132,7 @@ class SetupPanel:
             self.search_button = ui.button("Search for best poses").props("outline").classes("w-full")
             for button in (self.score_button, self.search_button):
                 button.disable()
+            self.search_hint = ui.label().classes("text-xs text-grey-7")
 
     def _number(self, name: str, label: str, unit: str) -> None:
         self._numbers[name] = ui.number(label, value=getattr(self.state, name), suffix=unit,
@@ -180,7 +181,7 @@ class SetupPanel:
                         self._edit_numbers[row.key] = ui.number(
                             row.label, value=row.value, suffix=row.unit,
                             on_change=lambda e, key=row.key: self._edited(key, e.value)) \
-                            .props("dense debounce=300").without_auto_validation().classes("grow")
+                            .props("dense debounce=300").without_auto_validation().classes("grow").mark(row.key)
                         self._sources[row.key] = ui.label(row.source).classes("text-xs text-grey-7 w-28 text-right")
 
     def _condition_ticked(self, name: str, ticked: bool) -> None:

@@ -28,7 +28,9 @@ overrides, a hand posture table, the scene setup (a dish position or
 chair or table height that differs from its default is ``"user"``) and the
 person (height, weight and arm: ``"user"`` where they differ from
 ``Person()``'s, otherwise ``"estimate"`` for the numbers and
-``"definition"`` for the arm).
+``"definition"`` for the arm). A run that names a user's condition or an
+uploaded utensil also keeps their contents (``evaluate.run_files``), so the
+file is enough to run it again elsewhere.
 Numbers are rounded to 6 decimals, keys are sorted, and nothing depends on
 the clock, so the same run writes the same bytes. A value that is not
 finite, such as the margin of a body with no free joint, is written
@@ -59,16 +61,18 @@ from matplotlib.figure import Figure
 from easybite.bite import external_force
 from easybite.condition import JOINTS, Settings
 from easybite.evaluate import PointResult, PoseResult, RunConfig, as_dict, build, config_to_dict, run_defaults, \
-    run_settings
+    run_files, run_settings
 from easybite.measures import Headline
 from easybite.person import Person
-from easybite.pose import Pose
+from easybite.pose import POSE_FIELDS, Pose
 from easybite.scene import SceneSetup
+from easybite.search import Robustness, SearchResult
 from easybite.solver import BiteResult, phase_at
 from easybite.symbolic import params_of
 from easybite.values import NOTICE, TABLE_REST_NOTE, Sourced
 
 SCHEMA_VERSION = 1
+YOUR_POSE = "your pose"                  # the label of the user's own pose: scored, or a search's baseline
 COLUMNS: tuple[tuple[str, str], ...] = (
     ("pose", "pose"),
     ("shoulder_lift", "shoulder lift"),
@@ -138,6 +142,44 @@ def result_cells(label: str, r: PoseResult) -> dict[str, str]:
     if any(not p.bite.converged for p in r.points):
         cells["status"] = UNCONVERGED
     return cells
+
+
+def short_list_label(i: int) -> str:
+    """The label of the ``i``-th short-listed pose: A to Z, then AA, AB, …"""
+    label = ""
+    i += 1
+    while i:
+        i, r = divmod(i - 1, 26)
+        label = chr(ord("A") + r) + label
+    return label
+
+
+def pose_option(pose: Pose) -> str:
+    """``pose`` as a ``--pose`` option that gives back exactly the same numbers."""
+    return "--pose=" + ",".join(repr(float(getattr(pose, field))) for field in POSE_FIELDS)
+
+
+def check_words(check: Robustness) -> str:
+    """A pose-error check in words: ``held 12/12`` or ``did not hold: 9/12``."""
+    return f"held {check.n_feasible}/{check.n_tried}" if check.holds else \
+        f"did not hold: {check.n_feasible}/{check.n_tried}"
+
+
+def search_rows(result: SearchResult) -> list[tuple[str, PoseResult, Robustness | None]]:
+    """A search's rows as shown and reported: the baseline (``YOUR_POSE``) if any, then the short list, A, B, …
+
+    Each short-listed pose comes with its pose-error check; the baseline with ``None``.
+    """
+    shortlist = [(short_list_label(i), r, check) for i, (r, check) in enumerate(zip(result.shortlist,
+                                                                                   result.robustness))]
+    return ([(YOUR_POSE, result.baseline, None)] if result.baseline is not None else []) + shortlist
+
+
+def search_extra(result: SearchResult, labeled: Sequence[tuple[str, PoseResult, Robustness | None]]) -> dict:
+    """What a search's result file and report keep besides its rows: caveat, counts, checks and each exact pose."""
+    return {"caveat": result.caveat, "counts": result.counts,
+            "pose_error_checks": {label: check for label, _, check in labeled if check is not None},
+            "poses": {label: pose_option(r.pose) for label, r, _ in labeled}}
 
 
 def notices(settings: Settings) -> list[str]:
@@ -286,7 +328,7 @@ def result_dict(cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]], extra: d
     model = _RunModel(cfg, defaults)
     d = {"schema_version": SCHEMA_VERSION, "notices": notices(settings), "config": config_to_dict(cfg),
          "sources": _sources(cfg, defaults, settings),
-         "poses": [_pose_dict(label, r, model) for label, r in rows]}
+         "poses": [_pose_dict(label, r, model) for label, r in rows], **run_files(cfg)}
     if extra is not None:
         d["extra"] = extra
     return _clean(d)

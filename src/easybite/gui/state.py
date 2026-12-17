@@ -11,31 +11,47 @@ the table, ``view_transform`` mirrors the drawing for a left arm (the model
 is always of a right arm), ``condition_to_save`` and
 ``save_uploaded_utensil`` prepare what the user keeps in their own folder.
 
+``RunState`` is the run in progress or last finished, kept by the server
+(not by a page), so a page opened during a run shows it. ``table_rows`` and
+``point_rows`` turn results into the rows of the results table, every
+number through ``report.result_cells``; ``first_to_watch`` picks the row
+that plays first; ``frames_for`` samples a solved bite for playback;
+``idle_posture`` is the posture drawn before anything has run.
+
 Lengths are in centimetres and millimetres, angles in degrees, as the field
 names say; drawing positions are in metres.
 """
 
 from __future__ import annotations
 
+import io
+import math
 import re
 import shutil
 import tempfile
 import tomllib
+import zipfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from easybite.condition import CONDITION_FIELDS, JOINTS, Condition, load_condition
-from easybite.evaluate import RunConfig, run_defaults, run_settings
+from easybite.evaluate import PointResult, PoseResult, RunConfig, _combine, run_defaults, run_settings
+from easybite.model import SimModel
 from easybite.person import Person, body_dims
-from easybite.pose import Pose
+from easybite.pose import POSE_FIELDS, Pose
+from easybite.reference import export_reference
+from easybite.report import COLUMNS, result_cells, write_report_html, write_result_json
 from easybite.scene import SceneSetup, dish, validate_scene
+from easybite.solver import START_POSTURES, raised_start
 from easybite.utensil import KINDS, load_utensil
 from easybite.values import ConfigError, Sourced, config_folder, load_defaults, number
 
 SCOOP_STYLES = ("pitch", "roll")
 MAX_UPLOAD_BYTES = 20_000_000           # per uploaded file
+MAX_NAME_CHARS = 100                    # an uploaded utensil's name is cut to this many characters
 # The bite values listed under "edit values" besides its tolerances.
 _BITE_KEYS = ("fork_press_force_n", "food_mass_g")
 _COST_KEYS = ("balance_posture", "balance_effort", "balance_smoothness")
@@ -307,7 +323,7 @@ def save_uploaded_utensil(filename: str, stl: bytes, description: bytes, folder:
 
     The name is the uploaded file's name without ``.stl``, each character
     other than a letter, digit, ``-`` or ``_`` made ``_`` (no part of a path
-    is taken from it). A file over ``MAX_UPLOAD_BYTES`` is refused. The
+    is taken from it), cut to ``MAX_NAME_CHARS``. A file over ``MAX_UPLOAD_BYTES`` is refused. The
     files are checked by ``load_utensil`` in a temporary folder; one it
     refuses raises its ``ConfigError`` and nothing is kept.
     """
@@ -315,11 +331,14 @@ def save_uploaded_utensil(filename: str, stl: bytes, description: bytes, folder:
         if len(data) > MAX_UPLOAD_BYTES:
             raise ConfigError(f"the {what} file is larger than {MAX_UPLOAD_BYTES // 1_000_000} MB")
     stem = filename[:-4] if filename.lower().endswith(".stl") else filename
-    name = _UNSAFE.sub("_", stem) or "utensil"
+    name = _UNSAFE.sub("_", stem)[:MAX_NAME_CHARS] or "utensil"
     with tempfile.TemporaryDirectory() as tmp:
         checked = Path(tmp) / f"{name}.stl"
-        checked.write_bytes(stl)
-        checked.with_suffix(".toml").write_bytes(description)
+        try:
+            checked.write_bytes(stl)
+            checked.with_suffix(".toml").write_bytes(description)
+        except OSError as e:
+            raise ConfigError(f"cannot check the uploaded utensil: {e.strerror or e}") from None
         load_utensil(checked)
         try:
             folder.mkdir(parents=True, exist_ok=True)
@@ -329,6 +348,179 @@ def save_uploaded_utensil(filename: str, stl: bytes, description: bytes, folder:
         except OSError as e:
             raise ConfigError(f"{folder}: cannot keep the utensil: {e.strerror or e}") from None
     return kept
+
+
+# --- runs and results -----------------------------------------------------------------------------------
+
+RUN_IN_PROGRESS = "A run is already in progress. Cancel it or wait."
+PLAYBACK_FPS = 20
+# Sorting a column by a feasible pose's number rather than by its text; other columns sort by their text.
+_SORT_NUMBERS = {
+    "shoulder_lift": lambda r: r.worst.shoulder_lift_deg,
+    "trunk_lean": lambda r: r.worst.trunk_lean_deg,
+    "neck_bend": lambda r: r.worst.neck_bend_deg,
+    "margin": lambda r: r.worst.margin_deg,
+    "effort": lambda r: r.worst.effort_share,
+    "sort_order": lambda r: r.score,
+    "rula": lambda r: r.rula,
+}
+_TIME_EPS = 1e-9
+
+
+@dataclass
+class RunState:
+    """The run in progress, or the last one, for the whole server: at most one runs at a time."""
+
+    running: bool = False; progress: tuple[int, int] = (0, 0)
+    rows: list[tuple[str, PoseResult]] = field(default_factory=list)   # label, result
+    caveat: str = ""; watching: str | None = None; ghost: str | None = None; point_index: int = 0
+    kind: str = ""                          # "score" or "search": what was started last
+    cfg: RunConfig | None = None            # the setup the rows were run with (not the setup shown now)
+    started_at: float | None = None         # time.monotonic() at the start; only for the elapsed time shown
+    extra: dict | None = None               # what the report keeps besides the rows, as the command line writes it
+    message: str = ""                       # why the last run gave no results (a mistake in the setup, a failure)
+
+
+def run_pose(pose: Pose) -> Pose:
+    """``pose`` with every number a float, as the command line reads it, so a run writes the command line's bytes."""
+    return Pose(*(float(getattr(pose, name)) for name in POSE_FIELDS))
+
+
+def can_start(run: RunState) -> tuple[bool, str]:
+    """Whether a run may start now, and if not, why."""
+    return (False, RUN_IN_PROGRESS) if run.running else (True, "")
+
+
+def can_play(point: PointResult) -> bool:
+    """Whether ``point`` has a movement to play."""
+    return point.bite.outcome == "found" and point.bite.curve is not None
+
+
+def is_playable(r: PoseResult) -> bool:
+    """Whether a row can be watched: not an error, and a movement was found at one of its points at least."""
+    return r.status != "error" and any(can_play(p) for p in r.points)
+
+
+def can_export(r: PoseResult) -> bool:
+    """Whether a reference file is offered for ``r``: only for a feasible pose."""
+    return r.status == "feasible"
+
+
+def point_label(point: PointResult, points: Sequence[PointResult]) -> str:
+    """``point`` in words: its dish, which tested position it is, and where that is, in centimetres."""
+    same_dish = [p for p in points if p.dish == point.dish]
+    k = next(i for i, p in enumerate(same_dish) if p is point)
+    where = "centre" if k == 0 else f"ring {k}"
+    return (f"{point.dish}, {where} ({_cm(point.from_edge_m)} cm from the edge, "
+            f"{_cm(point.sideways_m)} cm sideways)")
+
+
+def _cm(x_m: float) -> str:
+    return f"{round(x_m * 100.0, 1) + 0.0:g}"
+
+
+def point_rows(result: PoseResult) -> list[dict]:
+    """One row per tested point of ``result``, in the order tested: where it is and its cells.
+
+    Each point is put through ``report.result_cells`` as a pose of that one
+    point, so a point's numbers are formatted as a row's are and a point
+    with no movement found shows its reason and no numbers.
+    """
+    rows = []
+    for i, p in enumerate(result.points):
+        cells = result_cells(point_label(p, result.points), _combine(result.pose, [p]))
+        rows.append({**cells, "index": i, "dish": p.dish, "outcome": p.bite.outcome})
+    return rows
+
+
+def _table_row(label: str, r: PoseResult) -> dict:
+    return {**result_cells(label, r), "label": label, "playable": is_playable(r), "exportable": can_export(r),
+            "points": point_rows(r)}
+
+
+def table_rows(rows: Sequence[tuple[str, PoseResult]], sort_key: str = "sort_order",
+               descending: bool = False) -> list[dict]:
+    """The results table's rows: ``result_cells`` of each, plus its ``label``, sorted by ``sort_key``.
+
+    Feasible poses are sorted by the number behind the column (by its text
+    for the pose, scoop and status columns); every other pose comes after
+    them, in the order given, whichever way the sort goes. Each row also says
+    whether it can be watched (``playable``), whether a reference file is
+    offered for it (``exportable``) and holds its ``point_rows``.
+    """
+    if sort_key not in dict(COLUMNS):
+        raise ValueError(f"unknown column {sort_key!r}")
+    feasible = [(label, r) for label, r in rows if r.status == "feasible"]
+    others = [(label, r) for label, r in rows if r.status != "feasible"]
+    number = _SORT_NUMBERS.get(sort_key)
+    key = (lambda lr: number(lr[1])) if number is not None else (lambda lr: result_cells(*lr)[sort_key])
+    feasible.sort(key=key, reverse=descending)
+    return [_table_row(label, r) for label, r in feasible + others]
+
+
+def first_to_watch(rows: Sequence[tuple[str, PoseResult]]) -> str | None:
+    """The label of the best feasible row by the default sort (lowest sort order, the first on a tie), else ``None``."""
+    feasible = [(label, r) for label, r in rows if r.status == "feasible"]
+    return min(feasible, key=lambda lr: lr[1].score)[0] if feasible else None
+
+
+def playback_times(T: float, fps: int = PLAYBACK_FPS) -> np.ndarray:
+    """Instants every ``1/fps`` seconds from 0 to ``T``, ``T`` itself included."""
+    n = math.floor(T * fps + _TIME_EPS)
+    times = np.arange(n + 1) / fps
+    if T - times[-1] > _TIME_EPS:
+        return np.append(times, T)
+    times[-1] = T
+    return times
+
+
+def frames_for(sim: SimModel, point: PointResult, fps: int = PLAYBACK_FPS) -> list[dict]:
+    """The bite at ``point`` as drawing frames (``SimModel.frame``): its curve every ``1/fps`` s, the last instant too.
+
+    ``sim`` must be the run's model with the pose of the result set on it.
+    Raises ``ValueError`` for a point with no movement.
+    """
+    if not can_play(point):
+        raise ValueError("no movement was found at this point, so there is nothing to play")
+    curve = point.bite.curve
+    return [sim.frame(q) for q in curve.at(playback_times(curve.T, fps))]
+
+
+def idle_posture(sim: SimModel, defaults: dict) -> np.ndarray:
+    """The posture drawn before a run: the solver's first start posture, raised clear of the table as the solver does.
+
+    Locked joints are at their locks. It is a starting posture, not a result.
+    """
+    return raised_start(sim, next(iter(START_POSTURES)), defaults)
+
+
+# --- downloads ------------------------------------------------------------------------------------------
+
+REFERENCE_ZIP = "easybite-reference.zip"
+RESULT_FILE, REPORT_FILE = "result.json", "report.html"      # the names the command line's --out writes
+
+
+def reference_zip(cfg: RunConfig, pose: Pose, label: str) -> bytes:
+    """The files ``reference.export_reference`` writes for ``pose``, as one zip archive (``REFERENCE_ZIP``)."""
+    buffer = io.BytesIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = export_reference(Path(tmp), cfg, pose, label=label)
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            for path in paths:
+                # A fixed date: the same export gives the same bytes.
+                info = zipfile.ZipInfo(path.name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(info, path.read_bytes())
+    return buffer.getvalue()
+
+
+def report_files(cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]], extra: dict | None) -> dict[str, bytes]:
+    """``result.json`` and ``report.html`` as the command line's ``--out`` writes them, by file name."""
+    with tempfile.TemporaryDirectory() as tmp:
+        result, report = Path(tmp) / RESULT_FILE, Path(tmp) / REPORT_FILE
+        write_result_json(result, cfg, rows, extra)
+        write_report_html(report, cfg, rows, extra)
+        return {RESULT_FILE: result.read_bytes(), REPORT_FILE: report.read_bytes()}
 
 
 # --- labels ---------------------------------------------------------------------------------------------

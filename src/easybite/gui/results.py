@@ -1,0 +1,210 @@
+"""The results area: progress of a run, the results table with its expanding rows, the ghost choice, the downloads.
+
+``ResultsPanel.render`` draws a ``RunState``: while a run is going, a
+progress bar, how many poses are done out of how many, the elapsed time and
+a Cancel button; then the table (``state.table_rows``: every number from
+``report.result_cells``, sortable by any column, failed rows last), the
+caveat and counts under it, the choice of a second pose to draw as a ghost,
+"Export reference file" (only for a watched feasible pose) and "Save
+report". What the user does is passed back to the page through the
+callbacks; nothing here starts or stops a run itself.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+
+from nicegui import events, ui
+
+from easybite.gui.state import RunState, is_playable, table_rows
+from easybite.report import COLUMNS, check_words
+
+CANCEL = "Cancel"
+EXPORT = "Export reference file"
+SAVE = "Save report"
+GHOST = "show second pose as ghost"
+PLACEHOLDER = "Score this pose or search for the best poses; the results appear here."
+_DEFAULT_SORT = "sort_order"
+
+_HEADER = r"""
+<q-tr :props="props">
+  <q-th auto-width class="text-left">watch</q-th>
+  <q-th v-for="col in props.cols" :key="col.name" :props="props">{{ col.label }}</q-th>
+</q-tr>
+"""
+# Each row: a watch button (disabled for a row with nothing to play), the cells, and a button that opens the
+# tested points below it; a click on a point watches that point.
+_BODY = r"""
+<q-tr :props="props" :class="props.selected ? 'bg-blue-1' : ''">
+  <q-td auto-width>
+    <q-radio dense size="sm" :model-value="props.selected" :val="true" :disable="!props.row.playable"
+             @update:model-value="() => $parent.$emit('watch', props.row.label)" />
+    <q-btn flat round dense size="sm" :icon="props.expand ? 'expand_less' : 'expand_more'"
+           @click="props.expand = !props.expand" />
+  </q-td>
+  <q-td v-for="col in props.cols" :key="col.name" :props="props" style="white-space: normal">{{ col.value }}</q-td>
+</q-tr>
+<q-tr v-show="props.expand" :props="props">
+  <q-td colspan="100%" class="bg-grey-1">
+    <table class="text-xs">
+      <tr><th class="text-left pr-3" v-for="col in props.cols" :key="col.name">
+        {{ col.name === 'pose' ? 'tested point' : col.label }}</th></tr>
+      <tr v-for="p in props.row.points" :key="p.index" class="cursor-pointer"
+          @click="$parent.$emit('point', {label: props.row.label, index: p.index})">
+        <td class="pr-3" v-for="col in props.cols" :key="col.name">{{ p[col.name] }}</td>
+      </tr>
+    </table>
+  </q-td>
+</q-tr>
+"""
+
+
+class ResultsTable(ui.table):
+    """The results table. What it shows (headings and cells) is also what NiceGUI's content filters read."""
+
+    def _displayed_contents(self, *, only_visible: bool) -> list:
+        fields = [column["field"] for column in self.columns]
+        return [*super()._displayed_contents(only_visible=only_visible),
+                *(column["label"] for column in self.columns),
+                *(row.get(name) for row in self.rows for name in fields)]
+
+
+def elapsed_words(seconds: float) -> str:
+    """``seconds`` as hours, minutes and seconds: ``1:02:03``."""
+    s = int(seconds)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+class ResultsPanel:
+    """The results area of one page."""
+
+    def __init__(self, *, on_watch: Callable[[str], None], on_point: Callable[[str, int], None],
+                 on_cancel: Callable[[], None], on_ghost: Callable[[str | None], None],
+                 on_export: Callable[[], object], on_save: Callable[[], object]) -> None:
+        self._on_watch, self._on_point, self._on_ghost = on_watch, on_point, on_ghost
+        self.sort_key, self.descending = _DEFAULT_SORT, False
+        self._rows: list = []
+        with ui.row().classes("w-full items-center no-wrap gap-2") as self.running:
+            self.progress = ui.linear_progress(value=0.0, show_value=False).classes("grow")
+            self.progress_text = ui.label().classes("text-sm text-grey-8 whitespace-nowrap")
+            self.cancel_button = ui.button(CANCEL, on_click=on_cancel).props("flat dense no-caps")
+        self.message = ui.label().classes("text-sm text-negative")
+        self.placeholder = ui.label(PLACEHOLDER).classes("text-grey-7")
+        columns = [{"name": key, "label": heading, "field": key, "sortable": True, "align": "left"}
+                   for key, heading in COLUMNS]
+        # rowsNumber puts the table in server mode: a click on a heading asks for the sort ("request"), and the rows
+        # are sorted here by table_rows, so failed rows stay last and numbers sort as numbers.
+        self.table = ResultsTable(rows=[], columns=columns, row_key="label", selection="single",
+                                  pagination={"rowsPerPage": 0, "sortBy": _DEFAULT_SORT, "descending": False,
+                                              "rowsNumber": 0}, pagination_controls=False) \
+            .props("flat dense wrap-cells hide-selected-banner").classes("w-full")
+        self.table.add_slot("header", _HEADER)
+        self.table.add_slot("body", _BODY)
+        self.table.on("request", self._sort_requested)
+        self.table.on("watch", lambda e: self._on_watch(str(e.args)))
+        self.table.on("point", lambda e: self._on_point(str(e.args["label"]), int(e.args["index"])))
+        self.notes = ui.label().classes("text-sm text-grey-8")
+        self.caveat = ui.label().classes("text-sm")
+        self.counts = ui.label().classes("text-sm text-grey-8")
+        with ui.row().classes("w-full items-center gap-2") as self.actions:
+            self.ghost_box = ui.checkbox(GHOST, on_change=self._ghost_changed).props("dense")
+            self.ghost_menu = ui.select([], on_change=self._ghost_changed).props("dense").classes("w-40")
+            ui.space()
+            self.export_button = ui.button(EXPORT, on_click=on_export).props("outline no-caps")
+            self.save_button = ui.button(SAVE, on_click=on_save).props("outline no-caps")
+        self._quiet = False
+
+    # --- what the user does -------------------------------------------------------------------------
+
+    def _sort_requested(self, e: events.GenericEventArguments) -> None:
+        pagination = e.args.get("pagination", {}) if isinstance(e.args, dict) else {}
+        self.sort_key = pagination.get("sortBy") or _DEFAULT_SORT
+        self.descending = bool(pagination.get("descending")) and pagination.get("sortBy") is not None
+        self._show_rows()
+
+    def _ghost_changed(self) -> None:
+        if self._quiet:
+            return
+        if self.ghost_box.value and self.ghost_menu.value is None and self.ghost_menu.options:
+            self._quiet = True
+            try:
+                self.ghost_menu.value = self.ghost_menu.options[0]      # ticked first: the first other pose
+            finally:
+                self._quiet = False
+        self._on_ghost(self.ghost_menu.value if self.ghost_box.value else None)
+
+    # --- drawing a run ------------------------------------------------------------------------------
+
+    def show_message(self, text: str) -> None:
+        self.message.set_text(text)
+        self.message.set_visibility(bool(text))
+
+    def tick(self, run: RunState, now: float | None = None) -> None:
+        """Bring the progress line up to date: poses done, out of how many, and the time since the start."""
+        self.running.set_visibility(run.running)
+        if not run.running:
+            return
+        done, total = run.progress
+        elapsed = elapsed_words((time.monotonic() if now is None else now) - (run.started_at or 0.0))
+        if run.kind == "search":
+            self.progress.props(remove="indeterminate")
+            self.progress.value = done / total if total else 0.0
+            self.progress_text.set_text(f"Scored {done} of {total} poses · {elapsed} elapsed")
+        else:
+            self.progress.props("indeterminate")
+            self.progress_text.set_text(f"Scoring this pose at every tested point · {elapsed} elapsed")
+        self.cancel_button.set_visibility(run.kind == "search")
+
+    def render(self, run: RunState, notes: list[str]) -> None:
+        """Draw ``run``: its progress, rows, caveat, counts, ghost choice and which downloads are offered."""
+        self.tick(run)
+        self.show_message(run.message)
+        self._rows = list(run.rows)
+        self.placeholder.set_visibility(not run.rows and not run.running)
+        self.table.set_visibility(bool(run.rows))
+        self._show_rows()
+        self.table.selected = [row for row in self.table.rows if row["label"] == run.watching]
+        self.table.update()
+        self.notes.set_text(" ".join(notes))
+        self.notes.set_visibility(bool(notes) and bool(run.rows))
+        self.caveat.set_text(run.caveat)
+        self.caveat.set_visibility(bool(run.caveat))
+        counts = (run.extra or {}).get("counts")
+        checks = (run.extra or {}).get("pose_error_checks") or {}
+        words = []
+        if counts:
+            words.append("Tried poses by status: " + ", ".join(f"{n} {status}" for status, n in counts.items()) + ".")
+        if checks:
+            words.append("Pose-error checks: " + "; ".join(f"{label} {check_words(check)}"
+                                                           for label, check in checks.items()) + ".")
+        self.counts.set_text(" ".join(words))
+        self.counts.set_visibility(bool(words))
+        self._render_actions(run)
+
+    def _show_rows(self) -> None:
+        rows = table_rows(self._rows, self.sort_key, self.descending)
+        selected = {row["label"] for row in self.table.selected}
+        self.table.rows = rows
+        self.table.selected = [row for row in rows if row["label"] in selected]
+        self.table.pagination = {"rowsPerPage": 0, "sortBy": self.sort_key, "descending": self.descending,
+                                 "rowsNumber": len(rows)}
+        self.table.update()
+
+    def _render_actions(self, run: RunState) -> None:
+        results = dict(run.rows)
+        watched = results.get(run.watching) if run.watching is not None else None
+        others = [label for label, r in run.rows if label != run.watching and is_playable(r)]
+        self._quiet = True
+        try:
+            self.ghost_menu.set_options(others, value=run.ghost if run.ghost in others else None)
+            self.ghost_box.value = run.ghost in others
+        finally:
+            self._quiet = False
+        self.actions.set_visibility(bool(run.rows))
+        self.ghost_box.set_enabled(bool(others) and watched is not None)
+        self.ghost_menu.set_enabled(bool(others) and watched is not None)
+        self.export_button.set_enabled(watched is not None and watched.status == "feasible" and not run.running)
+        self.save_button.set_enabled(bool(run.rows) and not run.running)
+        label = run.watching if watched is not None and watched.status == "feasible" else None
+        self.export_button.set_text(f"{EXPORT} for {label}" if label else EXPORT)

@@ -261,11 +261,14 @@ async def test_the_left_arm_mirrors_the_view(user):
     await user.open("/")
     palm = _object(user, "hand/palm")
     right, right_url = (palm.x, palm.y, palm.z), palm.args[0]
+    right_arm_y = _object(user, "upper_arm/upper_arm").y
     plate_y = _object(user, "plate").y
     choose(user, "left")
     palm = _object(user, "hand/palm")
     assert (palm.x, palm.y, palm.z) == pytest.approx((right[0], -right[1], right[2]))
-    assert right[1] < 0 < palm.y and _object(user, "plate").y == pytest.approx(-plate_y)
+    # The starting posture reaches across the body, so the side is told by the upper arm, not the hand.
+    assert right_arm_y < 0 < _object(user, "upper_arm/upper_arm").y
+    assert _object(user, "plate").y == pytest.approx(-plate_y)
     assert right_url.startswith("/easybite-meshes/") and palm.args[0].startswith("/easybite-meshes/")
     assert palm.args[0] != right_url                  # the mesh is mirrored too, as a file of its own
 
@@ -279,9 +282,11 @@ def test_importing_the_interface_starts_nothing():
         "from nicegui import app, core\n"
         "routes = sorted(r.path for r in app.routes)\n"
         "threads = threading.active_count()\n"
-        "import easybite.gui, easybite.gui.app, easybite.gui.panels, easybite.gui.scene3d, easybite.gui.state\n"
+        "import easybite.gui, easybite.gui.app, easybite.gui.panels, easybite.gui.results, easybite.gui.scene3d\n"
+        "import easybite.gui.state\n"
         "assert sorted(r.path for r in app.routes) == routes, 'a route was added'\n"
         "assert core.root is None and not app.is_started, 'the interface was set up'\n"
+        "assert not core.script_mode and core.script_client is None, 'an element was made'\n"
         "assert threading.active_count() == threads, 'a thread was started'\n"
         "print('nothing started')\n"
     )

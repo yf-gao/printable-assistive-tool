@@ -62,7 +62,7 @@ PROBLEMS_BUILT = 0
 
 # Starting postures for stage A, in the order they are tried, each paired with a stroke heading.
 # Joints not named stay at the model's neutral; every angle is clipped to the joint's range. Before stage A
-# uses one, it is raised clear of the table (``_clear_of_table``).
+# uses one, it is raised clear of the table (``clear_of_table``).
 START_POSTURES: dict[str, dict[str, float]] = {
     "arm_forward": {"shoulder_plane": 80, "shoulder_lift": 45, "elbow_bend": 90, "forearm_rotation": 45},
     "elbow_out": {"shoulder_plane": 30, "shoulder_lift": 60, "elbow_bend": 100, "forearm_rotation": 60},
@@ -368,14 +368,18 @@ class _Variant:
     measured: tuple | None = None   # (times, Q, torques, palm_wrenches, cost)
 
 
-def _start_posture(sim: SimModel, name: str) -> np.ndarray:
+def start_posture(sim: SimModel, name: str) -> np.ndarray:
+    """The start posture ``name`` of ``START_POSTURES`` on ``sim``: unnamed joints at neutral, all within range.
+
+    A locked joint stays at its lock (its range is the lock alone).
+    """
     q = sim.neutral_q()
     for joint, deg in START_POSTURES[name].items():
         q[JOINTS.index(joint)] = math.radians(deg)
     return np.clip(q, sim.lo, sim.hi)
 
 
-def _clear_of_table(sim: SimModel, q: np.ndarray, clearance: float, step: float, max_steps: int) -> np.ndarray:
+def clear_of_table(sim: SimModel, q: np.ndarray, clearance: float, step: float, max_steps: int) -> np.ndarray:
     """``q`` raised until the hand, forearm, upper arm and utensil are each ``clearance`` (m) from the table.
 
     Each step raises one of ``_RAISING_JOINTS`` by ``step`` (radians, up to
@@ -407,6 +411,17 @@ def _clear_of_table(sim: SimModel, q: np.ndarray, clearance: float, step: float,
     return best
 
 
+# The names these had before they were public; the pen-grip probe and the solver tests use them.
+_start_posture, _clear_of_table = start_posture, clear_of_table
+
+
+def raised_start(sim: SimModel, name: str, defaults: dict) -> np.ndarray:
+    """Start posture ``name`` raised clear of the table as stage A raises it (``[solver] start_*`` of ``defaults``)."""
+    s = _settings(defaults)
+    return clear_of_table(sim, start_posture(sim, name), s.start_table_clearance, s.start_raise_step,
+                          s.start_raise_max_steps)
+
+
 def _starts(sim: SimModel, tl: Timeline, n_starts: int, warm_start: BiteResult | None,
             s: _Settings) -> list[tuple[np.ndarray, ScoopChoice]]:
     """Stage A's starts: the first ``n_starts`` postures, raised clear of the table, with their headings.
@@ -414,8 +429,8 @@ def _starts(sim: SimModel, tl: Timeline, n_starts: int, warm_start: BiteResult |
     A ``warm_start``'s postures and scoop replace the first start as they are.
     """
     K = len(tl.key_instants())
-    starts = [(np.tile(_clear_of_table(sim, _start_posture(sim, name), s.start_table_clearance, s.start_raise_step,
-                                       s.start_raise_max_steps), (K, 1)),
+    starts = [(np.tile(clear_of_table(sim, start_posture(sim, name), s.start_table_clearance, s.start_raise_step,
+                                      s.start_raise_max_steps), (K, 1)),
                ScoopChoice(math.radians(heading)))
               for name, heading in zip(START_POSTURES, START_HEADINGS_DEG)][:n_starts]
     if warm_start is not None and warm_start.curve is not None:

@@ -9,11 +9,12 @@ from pathlib import Path
 import pytest
 
 from conftest import TEST_POSE, StandInSolver
-from easybite.cli import _label, main
+from easybite.cli import main
 from easybite.condition import list_presets
 from easybite.evaluate import PoseResult, RunConfig, evaluate_pose
 from easybite.person import Person
 from easybite.pose import Pose
+from easybite.report import short_list_label
 from easybite.scene import SceneSetup
 from easybite.search import search
 from easybite.values import NOTICE, TABLE_REST_NOTE
@@ -284,7 +285,7 @@ def test_bad_search_input_is_exit_two(capsys, searched, argv, words):
 
 
 def test_short_list_labels():
-    assert [_label(i) for i in (0, 1, 25, 26, 27, 52)] == ["A", "B", "Z", "AA", "AB", "BA"]
+    assert [short_list_label(i) for i in (0, 1, 25, 26, 27, 52)] == ["A", "B", "Z", "AA", "AB", "BA"]
 
 
 def test_printed_pose_lines_can_be_typed_back(capsys, searched, monkeypatch):

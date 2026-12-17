@@ -45,13 +45,13 @@ from easybite.model import SimModel
 from easybite.person import ARMS, Person
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.reference import export_reference
-from easybite.report import terminal_table, write_report_html, write_result_json
+from easybite.report import YOUR_POSE, check_words, pose_option, search_extra, search_rows, terminal_table, \
+    write_report_html, write_result_json
 from easybite.scene import DISHES, SceneSetup, validate_scene
 from easybite.search import Robustness, SearchProgress, SearchResult, search, search_settings
 from easybite.utensil import KINDS
 from easybite.values import ConfigError
 
-YOUR_POSE = "your pose"                  # the label of the pose given on the command line
 SCOOP_STYLES = ("pitch", "roll")
 RESULT_FILE = "result.json"
 REPORT_FILE = "report.html"
@@ -171,15 +171,6 @@ def _pose_numbers(pose: Pose) -> str:
                      for field, (name, unit) in zip(POSE_FIELDS, map(_words, POSE_FIELDS)))
 
 
-def _pose_option(pose: Pose) -> str:
-    """``pose`` as a ``--pose`` option that gives back exactly the same numbers."""
-    return "--pose=" + ",".join(repr(float(getattr(pose, field))) for field in POSE_FIELDS)
-
-
-def _check_words(r: Robustness) -> str:
-    return f"held {r.n_feasible}/{r.n_tried}" if r.holds else f"did not hold: {r.n_feasible}/{r.n_tried}"
-
-
 def _write(out: Path, cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]], extra: dict | None = None) -> None:
     write_result_json(out / RESULT_FILE, cfg, rows, extra)
     write_report_html(out / REPORT_FILE, cfg, rows, extra)
@@ -231,24 +222,14 @@ def _score(args: argparse.Namespace) -> int:
     return 1 if result.status == "error" else 0
 
 
-def _label(i: int) -> str:
-    """The label of the ``i``-th short-listed pose: A to Z, then AA, AB, …"""
-    label = ""
-    i += 1
-    while i:
-        i, r = divmod(i - 1, 26)
-        label = chr(ord("A") + r) + label
-    return label
-
-
 def _search_lines(result: SearchResult, labeled: Sequence[tuple[str, PoseResult, Robustness | None]]) -> list[str]:
     """Each pose's six numbers and pose-error check, then the counts by status and the caveat."""
     width = max((len(label) for label, _, _ in labeled), default=0)
     lines = ["", "Poses (millimetres and degrees in the palm frame; the --pose option repeats them exactly):"]
     for label, r, check in labeled:
-        tail = "" if check is None else f", pose-error check: {_check_words(check)}"
+        tail = "" if check is None else f", pose-error check: {check_words(check)}"
         lines.append(f"{label.ljust(width)}  {_pose_numbers(r.pose)}{tail}")
-        lines.append(f"{''.ljust(width)}  {_pose_option(r.pose)}")
+        lines.append(f"{''.ljust(width)}  {pose_option(r.pose)}")
     if not result.shortlist:
         lines.append("No pose was feasible, so the short list is empty.")
     lines += ["", "Tried poses by status: " + ", ".join(f"{n} {status}" for status, n in result.counts.items()) + ".",
@@ -272,16 +253,12 @@ def _search(args: argparse.Namespace) -> int:
         result = search(cfg, settings, baseline=baseline, progress=progress)
     finally:
         progress.end()
-    shortlist = [(_label(i), r, check) for i, (r, check) in enumerate(zip(result.shortlist, result.robustness))]
-    labeled = ([(YOUR_POSE, result.baseline, None)] if result.baseline is not None else []) + shortlist
+    labeled = search_rows(result)
     rows = [(label, r) for label, r, _ in labeled]
     print(terminal_table(rows, run_settings(cfg)))
     print("\n".join(_search_lines(result, labeled)))
     if out is not None:
-        extra = {"caveat": result.caveat, "counts": result.counts,
-                 "pose_error_checks": {label: check for label, _, check in shortlist},
-                 "poses": {label: _pose_option(r.pose) for label, r, _ in labeled}}
-        _write(out, cfg, rows, extra)
+        _write(out, cfg, rows, search_extra(result, labeled))
     every = [*result.all_results, *([result.baseline] if result.baseline is not None else [])]
     return 1 if every and all(r.status == "error" for r in every) else 0
 

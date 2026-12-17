@@ -1,4 +1,4 @@
-"""The 3D view: the model's own geoms drawn with ``ui.scene``, a ghost copy, the draggable dishes, the tested points.
+"""The 3D view: the model's geoms drawn with ``ui.scene``, a ghost copy, the draggable dishes, the dots; playback.
 
 ``SceneView.rebuild`` creates one scene object per geom that
 ``SimModel.visual_geoms`` lists (capsules, spheres and boxes as such, every
@@ -8,7 +8,13 @@ group per ticked dish. ``show`` moves the body and utensil to a frame of
 ``SimModel.frame``; ``show_dish`` places the dishes; ``show_points`` draws
 the tested dish positions as dots. A dish dropped after dragging is reported
 through ``on_dish_moved`` as a position on the table (from the table edge
-and sideways, in metres), before any correction.
+and sideways, in metres), before any correction; a click on a dot through
+``on_point_clicked`` with the dot's index.
+
+``Playback`` is the row of controls under the view: it steps through the
+frames of a bite at ``PLAYBACK_FPS`` frames a second, at the chosen speed
+(1× plays the bite in its own time), draws a second pose's frames as a
+ghost at the same instant, and names the phase and the scoop style.
 
 The model is always of a right arm; for a left arm everything is drawn
 mirrored in y (``state.view_transform``). Positions are in metres in the
@@ -28,7 +34,7 @@ import numpy as np
 import trimesh
 from nicegui import events, ui
 
-from easybite.gui.state import view_transform
+from easybite.gui.state import PLAYBACK_FPS, view_transform
 from easybite.model import SimModel, VisualGeom
 from easybite.scene import dish_origin
 
@@ -82,10 +88,12 @@ def _group(name: str) -> str:
 class SceneView:
     """The 3D view of one page."""
 
-    def __init__(self, on_dish_moved: Callable[[float, float], None]) -> None:
+    def __init__(self, on_dish_moved: Callable[[float, float], None],
+                 on_point_clicked: Callable[[int], None] | None = None) -> None:
         self._on_dish_moved = on_dish_moved
+        self._on_point_clicked = on_point_clicked
         self.scene = ui.scene(width=900, height=560, grid=(4, 40), background_color="#f5f5f5",
-                              on_drag_end=self._dropped).classes("w-full")
+                              on_drag_end=self._dropped, on_click=self._clicked).classes("w-full")
         self._sim: SimModel | None = None
         self._arm = "right"
         self._signature: tuple | None = None
@@ -198,6 +206,11 @@ class SceneView:
                 group.move(*p)
             group.visible(kind in kind_positions)
 
+    def move_dishes(self, from_edge_m: float, sideways_m: float) -> None:
+        """Put every drawn dish that is shown at ``(from_edge_m, sideways_m)``, leaving hidden ones hidden."""
+        if self._sim is not None:
+            self.show_dish({kind: (from_edge_m, sideways_m) for kind, group in self._dishes.items() if group.visible_})
+
     def show_points(self, points: list[tuple[float, float]], states: list[str] | None = None) -> None:
         """Draw a dot at each tested dish position ``(from_edge_m, sideways_m)``, coloured by its state.
 
@@ -219,7 +232,14 @@ class SceneView:
                 self._dots.append(self.scene.sphere(DOT_RADIUS_M, 12, 8).with_name(f"point/{len(self._dots)}")
                                   .material(DOT_COLOURS[state]).move(*p))
 
-    # --- dragging -----------------------------------------------------------------------------------
+    # --- dragging and clicking ----------------------------------------------------------------------
+
+    def _clicked(self, e: events.SceneClickEventArguments) -> None:
+        if self._on_point_clicked is None or e.click_type != "click":
+            return
+        dot = next((hit.object_name for hit in e.hits if (hit.object_name or "").startswith("point/")), None)
+        if dot is not None:
+            self._on_point_clicked(int(dot.split("/", 1)[1]))
 
     def _dropped(self, e: events.SceneDragEventArguments) -> None:
         if self._sim is None or e.object_id not in {g.id for g in self._dishes.values()}:
@@ -227,3 +247,138 @@ class SceneView:
         y = -e.y if self._arm == "left" else e.y
         edge_x = dish_origin(self._sim.setup, self._sim.dims, 0.0, 0.0)[0]
         self._on_dish_moved(e.x - edge_x, -y)
+
+
+# --- playback -----------------------------------------------------------------------------------------------
+
+SPEEDS = {"0.25×": 0.25, "0.5×": 0.5, "1×": 1.0, "2×": 2.0}
+IDLE_CAPTION = "A starting posture, not a result: score a pose or pick a row to watch its bite."
+
+
+class Playback:
+    """The controls under the 3D view: play and pause, a scrub slider, the speed, the tested point, what is playing.
+
+    ``load`` gives it a bite's frames (and optionally a ghost's); ``nothing``
+    shows why there is nothing to play and disables the controls; ``idle``
+    goes back to the setup's starting posture. ``on_point_chosen`` is called
+    with a point's index when one is picked from the menu.
+    """
+
+    def __init__(self, view: SceneView, on_point_chosen: Callable[[int], None]) -> None:
+        self.view = view
+        self._on_point_chosen = on_point_chosen
+        self._frames: list[dict] = []
+        self._ghost: list[dict] | None = None
+        self._times: list[float] = []
+        self._phases: list[str] = []
+        self._scoop = ""
+        self._title = ""
+        self._position = 0.0
+        self._quiet = False
+        with ui.row().classes("w-full items-center no-wrap gap-2 px-2"):
+            self.play_button = ui.button(icon="play_arrow", on_click=self.toggle).props("flat round dense")
+            self.slider = ui.slider(min=0, max=0, value=0, on_change=self._scrubbed).classes("grow")
+            self.speed = ui.select(list(SPEEDS), value="1×", label="speed").props("dense").classes("w-24")
+            self.points = ui.select({}, label="Food position", on_change=self._point_chosen) \
+                .props("dense").classes("w-80")
+        self.caption = ui.label(IDLE_CAPTION).classes("text-sm text-grey-8 px-2")
+        self.reason = ui.label().classes("text-sm text-negative px-2")
+        self.timer = ui.timer(1.0 / PLAYBACK_FPS, self._tick, active=False)
+        self.idle()
+
+    @property
+    def playing(self) -> bool:
+        return self.timer.active
+
+    def _enable(self, on: bool) -> None:
+        for control in (self.play_button, self.slider, self.speed):
+            control.set_enabled(on)
+
+    def idle(self) -> None:
+        """Nothing is being watched: the setup's starting posture is drawn."""
+        self.stop()
+        self._frames, self._ghost = [], None
+        self._enable(False)
+        self.points.set_visibility(False)
+        self.reason.set_visibility(False)
+        self.caption.set_text(IDLE_CAPTION)
+
+    def choices(self, options: dict[int, str], chosen: int) -> None:
+        """The tested points of the watched pose, by index, and the one chosen."""
+        self._quiet = True
+        try:
+            self.points.set_options(options, value=chosen)
+        finally:
+            self._quiet = False
+        self.points.set_visibility(True)
+
+    def load(self, title: str, frames: list[dict], times: list[float], phases: list[str], scoop: str,
+             ghost: list[dict] | None = None) -> None:
+        """Play ``frames`` (with ``ghost``'s at the same instants) from the start.
+
+        ``times`` and ``phases`` give each frame's instant (s) and phase;
+        ``scoop`` names the scoop style ("" for a fork).
+        """
+        self._frames, self._ghost, self._title = frames, ghost, title
+        self._times, self._phases, self._scoop = list(times), list(phases), scoop
+        self._position = 0.0
+        self._quiet = True
+        try:
+            self.slider.value = 0
+            self.slider.max = len(frames) - 1
+        finally:
+            self._quiet = False
+        self._enable(True)
+        self.reason.set_visibility(False)
+        self._show(0)
+        self.play()
+
+    def nothing(self, title: str, reason: str) -> None:
+        """There is no movement to play for what is watched: say why, disable the controls."""
+        self.stop()
+        self._frames, self._ghost = [], None
+        self._enable(False)
+        self.caption.set_text(title)
+        self.reason.set_text(reason)
+        self.reason.set_visibility(True)
+
+    def play(self) -> None:
+        if self._frames:
+            self.timer.activate()
+            self.play_button.props("icon=pause")
+
+    def stop(self) -> None:
+        self.timer.deactivate()
+        self.play_button.props("icon=play_arrow")
+
+    def toggle(self) -> None:
+        self.stop() if self.playing else self.play()
+
+    def _tick(self) -> None:
+        if not self._frames:
+            return
+        self._position = (self._position + SPEEDS.get(self.speed.value, 1.0)) % len(self._frames)
+        self._show(int(self._position))
+
+    def _scrubbed(self, e) -> None:
+        if self._quiet or not self._frames or e.value is None:
+            return
+        self._position = float(e.value)
+        self._show(int(e.value))
+
+    def _point_chosen(self, e) -> None:
+        if not self._quiet and e.value is not None:
+            self._on_point_chosen(int(e.value))
+
+    def _show(self, i: int) -> None:
+        i = min(max(i, 0), len(self._frames) - 1)
+        ghost = None if not self._ghost else self._ghost[min(i, len(self._ghost) - 1)]
+        self.view.show(self._frames[i], ghost=ghost)
+        if int(self.slider.value or 0) != i:
+            self._quiet = True
+            try:
+                self.slider.value = i
+            finally:
+                self._quiet = False
+        scoop = f", {self._scoop}" if self._scoop else ""
+        self.caption.set_text(f"{self._title}: {self._phases[i]}{scoop}, {self._times[i]:.2f} s")

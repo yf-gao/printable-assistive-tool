@@ -837,3 +837,97 @@ The short list of the default search (`results/validation/search-speed-200-100/r
 | C | −40.0, 30.4, −38.7, 70.5, −32.2, −29.3 | 0.347 | 92.9° | held 12/12 |
 | D | 24.8, 15.2, 43.3, −28.0, 19.4, −15.6 | 0.479 | 100.9° | did not hold: 9/12 |
 | E | −26.7, 21.8, −28.2, 6.6, −2.3, 12.3 | 0.427 | 96.8° | held 12/12 |
+
+## Whole flow on screen
+
+Acceptance check 8 asks that the owner, without the command line, can tick
+a condition, edit one of its values, pick a utensil, move the dish, set the
+radius, run a search, watch the best pose, watch another pose, compare the
+two and export a reference file, and that the numbers on the screen equal
+the command line's for the same setup. **The check has not been done**: it
+needs a person at a desktop browser, and none was used. What was done
+without one, on 2026-12-17, is below; nothing here says the check passed.
+
+**Exercised by tests** (`tests/test_gui_run.py`, NiceGUI's simulated user;
+a scored pose is a hand-built result and a search is the real `search`, its
+worker processes, progress and cancelling, with a hand-built evaluator,
+except where a real solve is named):
+
+- ticking a condition, editing one of its values and setting the radius
+  reach the run: the configuration the page runs is the command line's
+  `RunConfig` for the same setup, with the edited value as an override;
+- choosing the fork, radius 0 and "Score this pose" with the **real
+  solver** gives a row whose cells equal `result_cells` of `evaluate_pose`
+  called directly with the same configuration
+  (`test_a_real_score_from_the_page`, marked slow);
+- the page's table rows are `table_rows` of the run's results, whose cells
+  come from `report.result_cells`, the formatter of the command line's
+  table, so the two cannot show different numbers;
+- a search fills the list as poses are scored, shows how many of how many
+  are done and the elapsed time, refuses a second start, keeps the results
+  so far when cancelled, and leaves no worker process behind, also when the
+  server stops during a search;
+- after a search the best row by sort order plays; picking another row
+  plays it; a second pose drawn as a ghost is that pose's bite at the same
+  instant; a tested point is chosen from an expanded row, the menu or a
+  dot; a point with no movement disables playback and shows its reason;
+- "Export reference file" is offered only for a watched feasible pose and
+  downloads a zip of `export_reference`'s five files; "Save report"
+  downloads the command line's `result.json` and `report.html`;
+- a page opened during a run shows the run.
+
+The dish's drop handler (dragging) and the dish's position fields are
+covered by Task 19's tests; a real pointer drag is not.
+
+**Seen in headless Firefox** (driven over WebDriver BiDi from a scratch
+script; screenshots `task20-*.png` under
+`.superpowers/sdd/2026-12-16-eating-movement-simulation/renders/`):
+
+- the starting posture drawn before a run holds the hand and the utensil
+  above the table, with the caption saying it is not a result, for the
+  right arm and mirrored for the left;
+- a real fork score (default person, plate, radius 0, pose
+  0, 15, 20, 20, 0, 0): while it ran, an indeterminate bar with the elapsed
+  time; then the row (shoulder lift 73°, trunk lean 0°, neck bend 13°,
+  smallest margin 17° (forearm rotation), highest effort 14% (shoulder
+  lift), sort order 0.360, RULA 3), the bite playing with its phase named,
+  the fork's tines in the food at the plate's centre during loading and the
+  hand raised in front of the chest, fork up, at the start of the mouth
+  phase;
+- clicking "Export reference file for your pose" and "Save report" in the
+  browser saved `easybite-reference.zip`, `result.json` and `report.html`;
+  `easybite score --utensil fork --radius 0 --pose 0,15,20,20,0,0 --out …
+  --export-reference …` wrote **byte-identical** `result.json` and
+  `report.html`, and the five files in the zip are byte-identical to the
+  command line's;
+- with the stand-in search: the list filling during the run with progress,
+  elapsed time and Cancel; the finished short list with the caveat, the
+  counts and the pose-error checks; picking row B with its radio button
+  (the row highlighted, B's bite playing); a row expanded to its seven
+  tested points; a column heading clicked twice sorting the list by
+  shoulder lift, largest first; pose A drawn faintly as a ghost beside B;
+  a page opened again after the search showing the watched row playing.
+
+**Left for the owner**, in a desktop browser (`uv run easybite gui`):
+
+1. Tick "Stiff elbow", open "edit values" and change its range max; the
+   source beside it becomes "user".
+2. Choose the fork (or "+ add" a utensil of your own).
+3. Drag the plate to another place on the table; the two position fields
+   follow. Set "Variation radius".
+4. Press "Search for best poses". It can take hours (the default search
+   took about 2 hours on 24 cores, see check 6); the bar, the counts and
+   the elapsed time should move, and rows should appear as poses finish.
+   Cancel keeps what was found; to see the whole flow, let it finish.
+5. When it ends, the best row by sort order plays by itself. Watch it;
+   play, pause, scrub, change the speed, pick another food position from
+   the menu or by clicking a dot.
+6. Click another row and watch it. Tick "show second pose as ghost" and
+   choose the first row: the two bites play in step.
+7. Press "Export reference file" and "Save report" and open the files.
+8. On the command line, score one short-listed pose with the same setup,
+   using the pose line from `result.json`'s `extra.poses` (for example
+   `easybite score --condition stiff-elbow --set joint.elbow_bend.range_max=…
+   --utensil fork --from-edge … --sideways … --radius … --pose=…`), and
+   check that its row equals the row on the screen.
+9. Judge whether the layout, the playback and the ghost are usable.

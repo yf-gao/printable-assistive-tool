@@ -376,3 +376,27 @@ def choose(user, option: str) -> None:
     options = radio.options if isinstance(radio.options, dict) else {o: o for o in radio.options}
     with user:
         radio.value = next(value for value, label in options.items() if label == option)
+
+
+def button(user, label: str):
+    """The one button whose text starts with ``label``."""
+    from nicegui import ui
+    buttons = [b for b in user.find(kind=ui.button, content=label).elements if b.text.startswith(label)]
+    assert len(buttons) == 1, f"expected one button labelled {label!r}, found {len(buttons)}"
+    return buttons[0]
+
+
+def click(user, label: str) -> None:
+    """Click the button whose text starts with ``label``, as the simulated user does (a disabled one does nothing)."""
+    from nicegui.testing.user_interaction import UserInteraction
+    target = button(user, label)
+    UserInteraction(user, {target}, target.text).click()
+
+
+def edit(user, key: str, value) -> None:
+    """Type ``value`` into the "edit values" field of the override ``key`` (such as ``joint.elbow_bend.range_max``)."""
+    from nicegui import ui
+    fields = [e for e in user.find(kind=ui.number, marker=key).elements]
+    assert len(fields) == 1, f"expected one field for {key!r} under edit values, found {len(fields)}"
+    with user:
+        fields[0].value = value
