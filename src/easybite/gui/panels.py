@@ -30,7 +30,7 @@ _DISH = (("from_edge_cm", "From table edge", "cm"), ("sideways_cm", "Sideways", 
 _TABLE = (("seat_height_cm", "Seat height", "cm"), ("table_height_cm", "Table height", "cm"),
           ("edge_distance_cm", "Distance to table edge", "cm"))
 _VALUE_GROUPS = (("condition", "Condition values"), ("movement", "Movement preference"), ("bite", "Bite"),
-                 ("cost", "Cost balance"))
+                 ("phases", "Phase durations"), ("cost", "Cost balance"), ("search", "Search"))
 # Messages shown under a group of controls rather than on one number field.
 _MESSAGE_PLACES = ("conditions", "utensil", "scoop", "upload", "dishes", "dish_position", "save")
 
@@ -257,6 +257,17 @@ class SetupPanel:
             for name, value in (("from_edge_cm", from_edge_cm), ("sideways_cm", sideways_cm)):
                 setattr(self.state, name, value)
                 self._numbers[name].value = value
+        finally:
+            self._quiet = False
+
+    def set_pose(self, pose) -> None:
+        """Show ``pose`` in the six POSE fields and keep it, without calling ``on_change``."""
+        self._quiet = True
+        try:
+            self.state.pose = pose
+            for name, field in self._pose_numbers.items():
+                field.value = getattr(pose, name)
+                field.error = None
         finally:
             self._quiet = False
 

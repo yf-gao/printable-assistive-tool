@@ -18,6 +18,10 @@ spoon at pose (0, 15, 20, 20, 0, 0). It is drawn by
 - **Toward thumb (z):** across the palm from the little finger side to the
   thumb side.
 
+The interface draws these three directions as short labelled arrows at the
+palm in its 3D view ("palm axes" hides them), from the model's own palm
+frame, so they always match this description.
+
 ## The three distances
 
 The point on the utensil's handle that the holder grips (the handle seat)

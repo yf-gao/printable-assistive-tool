@@ -37,11 +37,14 @@ the clock, so the same run writes the same bytes. A value that is not
 finite, such as the margin of a body with no free joint, is written
 ``null``.
 
-The HTML report is one file that needs no network: the notices, the
-results table, anything ``extra`` holds, the run's setup, for each pose a
-plot per joint of its angle through the centre point's bite (phases shaded
-and named, the scoop style in the title; PNG drawn with matplotlib's Agg
-canvas, embedded in base64), then every value's source.
+The terminal table is followed by a line for every tested point at which
+no movement was found. The HTML report is one file that needs no network:
+the notices, the results table, anything ``extra`` holds, for each pose
+its six numbers and a table of every tested point (``point_rows``, the
+page's expanded rows), the run's setup, for each pose a plot per joint of
+its angle through the centre point's bite (phases shaded and named, the
+scoop style in the title; PNG drawn with matplotlib's Agg canvas, embedded
+in base64), then every value's source.
 """
 
 from __future__ import annotations
@@ -61,8 +64,8 @@ from matplotlib.figure import Figure
 
 from easybite.bite import external_force
 from easybite.condition import JOINTS, Settings
-from easybite.evaluate import PointResult, PoseResult, RunConfig, as_dict, build, run_defaults, run_files, \
-    run_settings, saved_config
+from easybite.evaluate import PointResult, PoseResult, RunConfig, _combine, as_dict, build, run_defaults, \
+    run_files, run_settings, saved_config
 from easybite.measures import Headline
 from easybite.person import Person
 from easybite.pose import POSE_FIELDS, Pose
@@ -145,6 +148,63 @@ def result_cells(label: str, r: PoseResult) -> dict[str, str]:
     return cells
 
 
+def point_label(point: PointResult, points: Sequence[PointResult]) -> str:
+    """``point`` in words: its dish, which tested position it is, and where that is, in centimetres."""
+    same_dish = [p for p in points if p.dish == point.dish]
+    k = next(i for i, p in enumerate(same_dish) if p is point)
+    where = "centre" if k == 0 else f"ring {k}"
+    return (f"{point.dish}, {where} ({_cm(point.from_edge_m)} cm from the edge, "
+            f"{_cm(point.sideways_m)} cm sideways)")
+
+
+def _cm(x_m: float) -> str:
+    return f"{round(x_m * 100.0, 1) + 0.0:g}"
+
+
+def point_rows(result: PoseResult) -> list[dict]:
+    """One row per tested point of ``result``, in the order tested: where it is and its cells.
+
+    Each point is put through ``result_cells`` as a pose of that one point,
+    so a point's numbers are formatted as a row's are and a point with no
+    movement found shows its reason and no numbers. The ``pose`` cell names
+    the point (``point_label``). The report's per-point tables and the
+    page's expanded rows are both these rows.
+    """
+    rows = []
+    for i, p in enumerate(result.points):
+        cells = result_cells(point_label(p, result.points), _combine(result.pose, [p]))
+        rows.append({**cells, "index": i, "dish": p.dish, "outcome": p.bite.outcome})
+    return rows
+
+
+def failing_point_lines(rows: Sequence[tuple[str, PoseResult]]) -> list[str]:
+    """One line for each tested point of ``rows`` at which no movement was found or the solver failed."""
+    lines = []
+    for label, r in rows:
+        for p in r.points:
+            if p.bite.outcome != "found":
+                reason = _combine(r.pose, [p]).reason
+                lines.append(f"{label}: {'Error: ' if p.bite.outcome == 'error' else ''}{reason}")
+    return lines
+
+
+def _exact(x: float) -> str:
+    return repr(float(x) + 0.0)          # + 0.0: no -0.0
+
+
+def pose_words(pose: Pose) -> str:
+    """The six pose numbers with their names and units, each exactly as ``pose_option`` and ``pose.json`` give it.
+
+    ``toward fingers 0.0 mm, out of palm 15.0 mm, …, roll 0.0°``. The
+    result file's ``pose`` holds the same numbers rounded to 6 decimals.
+    """
+    words = []
+    for field in POSE_FIELDS:
+        name, unit = field.rsplit("_", 1)
+        words.append(f"{name.replace('_', ' ')} {_exact(getattr(pose, field))}{'°' if unit == 'deg' else ' mm'}")
+    return ", ".join(words)
+
+
 def short_list_label(i: int) -> str:
     """The label of the ``i``-th short-listed pose: A to Z, then AA, AB, …"""
     label = ""
@@ -204,12 +264,20 @@ def notices(settings: Settings) -> list[str]:
 
 
 def terminal_table(rows: Sequence[tuple[str, PoseResult]], settings: Settings | None = None) -> str:
-    """``rows`` as an aligned text table, then the notices (``notices(settings)``; the notice alone if ``None``)."""
+    """``rows`` as an aligned text table, a line for each tested point with no movement, then the notices.
+
+    The notices are ``notices(settings)``, the notice alone if ``None``. The
+    table's status cell names a failed pose's first failing point; the lines
+    under it (``failing_point_lines``) name every one.
+    """
     table = [[heading for _, heading in COLUMNS]]
     table += [list(result_cells(label, r).values()) for label, r in rows]
     widths = [max(len(row[i]) for row in table) for i in range(len(COLUMNS))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in table]
     lines.insert(1, "  ".join("-" * w for w in widths))
+    failing = failing_point_lines(rows)
+    if failing:
+        lines += ["", "Tested points with no movement:", *failing]
     notes = [NOTICE] if settings is None else notices(settings)
     return "\n".join([*lines, "", *notes])
 
@@ -394,6 +462,21 @@ def _results_table(rows: Sequence[tuple[str, PoseResult]]) -> str:
     return f"<table><tr>{head}</tr>{body}</table>"
 
 
+def _point_tables(rows: Sequence[tuple[str, PoseResult]]) -> str:
+    """Under each pose's heading, a table of every tested point (``point_rows``)."""
+    head = "<th>tested point</th>" + "".join(f"<th>{_e(heading)}</th>" for key, heading in COLUMNS if key != "pose")
+    parts = []
+    for label, r in rows:
+        parts.append(f"<h3>{_e(label)}</h3><p>{_e(pose_words(r.pose))}</p>")
+        if not r.points:
+            parts.append(f"<p>No point was tested: {_e(r.reason)}</p>")
+            continue
+        body = "".join("<tr>" + "".join(f"<td>{_e(row[key])}</td>" for key, _ in COLUMNS) + "</tr>"
+                       for row in point_rows(r))
+        parts.append(f"<table><tr>{head}</tr>{body}</table>")
+    return "".join(parts)
+
+
 def _png(fig: Figure) -> str:
     buffer = io.BytesIO()
     # No Software text chunk: it names matplotlib's version and web address, so the bytes would change with it.
@@ -448,7 +531,7 @@ def _extra_html(extra: Mapping) -> str:
 
 def write_report_html(path: Path, cfg: RunConfig, rows: Sequence[tuple[str, PoseResult]],
                       extra: dict | None = None) -> None:
-    """One self-contained HTML file: notices, results table, ``extra``, setup, plots per pose, then sources."""
+    """One self-contained HTML file: notices, results table, ``extra``, every tested point, setup, plots, sources."""
     data = result_dict(cfg, [], extra)
     parts = [
         "<!DOCTYPE html>",
@@ -459,6 +542,8 @@ def write_report_html(path: Path, cfg: RunConfig, rows: Sequence[tuple[str, Pose
         "<h2>Results</h2>",
         _results_table(rows),
         "" if extra is None else _extra_html(data["extra"]),
+        "<h2>Every tested point</h2>",
+        _point_tables(rows),
         "<h2>Setup</h2>",
         _key_table(data["config"], ("setting", "value")),
         "<h2>Joint angles through the bite at the centre point</h2>",

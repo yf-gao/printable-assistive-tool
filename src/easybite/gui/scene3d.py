@@ -16,9 +16,16 @@ frames of a bite at ``PLAYBACK_FPS`` frames a second, at the chosen speed
 (1× plays the bite in its own time), draws a second pose's frames as a
 ghost at the same instant, and names the phase and the scoop style.
 
+The palm reference is drawn too (spec 5.3): three short labelled arrows
+at the palm frame's origin, toward the fingers, out of the palm and toward
+the thumb (``docs/palm-frame.md``), placed from the model's own palm frame
+(``SimModel.palm_pose``) in every frame shown. A tick box under the view
+hides them.
+
 The model is always of a right arm; for a left arm everything is drawn
-mirrored in y (``state.view_transform``). Positions are in metres in the
-world frame: x forward, y to the person's left, z up.
+mirrored in y (``state.view_transform``), the palm arrows included.
+Positions are in metres in the world frame: x forward, y to the person's
+left, z up.
 """
 
 from __future__ import annotations
@@ -50,6 +57,10 @@ DOT_COLOURS = {"untested": "#9e9e9e", "found": "#2e7d32", "not_found": "#e65100"
 # Three.js draws a capsule along its own y axis, MuJoCo along z: turn y onto z.
 _CAPSULE_TO_Z = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
 _MIRROR_Y = np.diag([1.0, -1.0, 1.0, 1.0])
+# The palm arrows: (label, the palm frame axis it points along, colour), and their size in metres.
+PALM_AXES = (("toward fingers", 0, "#c62828"), ("out of palm", 1, "#2e7d32"), ("toward thumb", 2, "#1565c0"))
+PALM_AXES_BOX = "palm axes"
+_ARROW_LENGTH_M, _ARROW_RADIUS_M, _HEAD_LENGTH_M, _HEAD_RADIUS_M = 0.06, 0.0015, 0.01, 0.004
 
 _mesh_folder: Path | None = None
 
@@ -85,6 +96,14 @@ def _group(name: str) -> str:
     return name.split("/", 1)[0]
 
 
+def _turn_y_to(d: np.ndarray) -> list[list[float]]:
+    """A rotation that turns the y axis (along which three.js draws cylinders and cones) onto the unit vector ``d``."""
+    d = np.asarray(d, dtype=float)
+    side = np.cross(d, [0.0, 0.0, 1.0] if abs(d[2]) < 0.9 else [1.0, 0.0, 0.0])
+    side /= np.linalg.norm(side)
+    return np.column_stack([side, d, np.cross(side, d)]).tolist()
+
+
 class SceneView:
     """The 3D view of one page."""
 
@@ -94,6 +113,9 @@ class SceneView:
         self._on_point_clicked = on_point_clicked
         self.scene = ui.scene(width=900, height=560, grid=(4, 40), background_color="#f5f5f5",
                               on_drag_end=self._dropped, on_click=self._clicked).classes("w-full")
+        self.axes_box = ui.checkbox(PALM_AXES_BOX, value=True, on_change=lambda e: self._show_axes()) \
+            .props("dense").classes("px-2")
+        self._axes: list = []                        # the palm arrows' group, then each of its parts
         self._sim: SimModel | None = None
         self._arm = "right"
         self._signature: tuple | None = None
@@ -134,6 +156,7 @@ class SceneView:
                 self._objects[g.name] = self._create(g, urls.get(g.name))
                 if _group(g.name) not in _STILL:
                     self._ghosts[g.name] = self._create(g, urls.get(g.name), ghost=True).visible(False)
+            self._axes = self._palm_arrows(mirrored) if "hand/palm" in self._kinds else []
             for kind, parts in dishes.items():
                 with self.scene.group() as group:
                     for g, p, R in parts:
@@ -147,6 +170,34 @@ class SceneView:
         side = 1.0 if mirrored else -1.0      # look from the eating arm's side, a little in front
         self.scene.move_camera(x=0.8, y=1.0 * side, z=1.25, look_at_x=0.3, look_at_y=0.1 * side,
                                look_at_z=0.8, duration=0)
+
+    def _palm_arrows(self, mirrored: bool) -> list:
+        """The palm arrows as one group in palm-frame coordinates, and its parts; ``show`` places the group.
+
+        The group is turned as every other object is (``view_transform``), so
+        for a left arm each arrow is built along its axis mirrored in y: the
+        drawn arrow then points along the mirrored hand's own axis.
+        """
+        parts = []
+        with self.scene.group().with_name("palm_axes") as group:
+            for label, axis, colour in PALM_AXES:
+                d = np.eye(3)[axis] * (-1.0 if mirrored and axis == 1 else 1.0)
+                turn = _turn_y_to(d)
+                shaft = self.scene.cylinder(_ARROW_RADIUS_M, _ARROW_RADIUS_M, _ARROW_LENGTH_M, 8)
+                head = self.scene.cone(_HEAD_RADIUS_M, _HEAD_LENGTH_M, 12)
+                text = self.scene.text(label, f"color: {colour}; font-size: 11px; font-weight: 600")
+                shaft.with_name(f"palm_axes/{label}/shaft").material(colour).move(*(d * _ARROW_LENGTH_M / 2))
+                head.with_name(f"palm_axes/{label}/head").material(colour) \
+                    .move(*(d * (_ARROW_LENGTH_M + _HEAD_LENGTH_M / 2)))
+                text.with_name(f"palm_axes/{label}/label").move(*(d * (_ARROW_LENGTH_M + 2.5 * _HEAD_LENGTH_M)))
+                shaft.rotate_R(turn)
+                head.rotate_R(turn)
+                parts += [shaft, head, text]
+        return [group, *parts]
+
+    def _show_axes(self) -> None:
+        for obj in self._axes:
+            obj.visible(bool(self.axes_box.value))
 
     def _dish_geoms(self, sim: SimModel) -> dict[str, list[tuple[VisualGeom, np.ndarray, np.ndarray]]]:
         """Each ticked dish's geoms with their positions and rotations relative to the dish's centre on the table."""
@@ -191,6 +242,11 @@ class SceneView:
         for name, (pos, R) in frame.items():
             if name in self._objects:
                 self._place(self._objects[name], self._kinds[name], pos, R)
+        if self._axes and self._sim is not None and "hand/palm" in frame:
+            p, rot = view_transform(self._arm, *self._sim.palm_pose(frame))
+            self._axes[0].move(*p)
+            self._axes[0].rotate_R(rot)
+            self._show_axes()
         for name, obj in self._ghosts.items():
             if ghost is not None and name in ghost:
                 self._place(obj, self._kinds[name], *ghost[name])
@@ -282,6 +338,7 @@ class Playback:
             self.points = ui.select({}, label="Food position", on_change=self._point_chosen) \
                 .props("dense").classes("w-80")
         self.caption = ui.label(IDLE_CAPTION).classes("text-sm text-grey-8 px-2")
+        self.pose_line = ui.label().classes("text-xs text-grey-8 px-2")     # the caption's second line
         self.reason = ui.label().classes("text-sm text-negative px-2")
         self.timer = ui.timer(1.0 / PLAYBACK_FPS, self._tick, active=False)
         self.idle()
@@ -302,6 +359,7 @@ class Playback:
         self.points.set_visibility(False)
         self.reason.set_visibility(False)
         self.caption.set_text(IDLE_CAPTION)
+        self._pose("")
 
     def choices(self, options: dict[int, str], chosen: int) -> None:
         """The tested points of the watched pose, by index, and the one chosen."""
@@ -312,13 +370,19 @@ class Playback:
             self._quiet = False
         self.points.set_visibility(True)
 
+    def _pose(self, words: str) -> None:
+        self.pose_line.set_text(f"Pose (palm frame): {words}" if words else "")
+        self.pose_line.set_visibility(bool(words))
+
     def load(self, title: str, frames: list[dict], times: list[float], phases: list[str], scoop: str,
-             ghost: list[dict] | None = None) -> None:
+             ghost: list[dict] | None = None, pose: str = "") -> None:
         """Play ``frames`` (with ``ghost``'s at the same instants) from the start.
 
         ``times`` and ``phases`` give each frame's instant (s) and phase;
-        ``scoop`` names the scoop style ("" for a fork).
+        ``scoop`` names the scoop style ("" for a fork); ``pose`` is the
+        watched pose's six numbers in words, shown under the caption.
         """
+        self._pose(pose)
         self._frames, self._ghost, self._title = frames, ghost, title
         self._times, self._phases, self._scoop = list(times), list(phases), scoop
         self._position = 0.0
@@ -333,8 +397,9 @@ class Playback:
         self._show(0)
         self.play()
 
-    def nothing(self, title: str, reason: str) -> None:
+    def nothing(self, title: str, reason: str, pose: str = "") -> None:
         """There is no movement to play for what is watched: say why, disable the controls."""
+        self._pose(pose)
         self.stop()
         self._frames, self._ghost = [], None
         self._enable(False)

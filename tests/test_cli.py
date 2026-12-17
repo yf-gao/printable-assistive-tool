@@ -11,12 +11,13 @@ import pytest
 from conftest import TEST_POSE, StandInSolver
 from easybite.cli import main
 from easybite.condition import list_presets, load_condition, save_condition
-from easybite.evaluate import PoseResult, RunConfig, evaluate_pose
+from easybite.evaluate import PoseResult, RunConfig, evaluate_pose, run_defaults
 from easybite.person import Person
 from easybite.pose import Pose
 from easybite.report import short_list_label
 from easybite.scene import SceneSetup
 from easybite.search import search
+from easybite.solver import idle_posture
 from easybite.values import NOTICE, TABLE_REST_NOTE
 from standins import error_evaluate, stand_in_evaluate
 
@@ -391,14 +392,17 @@ def test_two_condition_files_of_one_name_are_refused_before_solving(capsys, scor
 
 # --- view, gui --------------------------------------------------------------------------------------
 
-def test_view_opens_the_viewer_at_the_neutral_posture(capsys, monkeypatch):
+def test_view_opens_the_viewer_in_the_interfaces_starting_posture(capsys, monkeypatch):
+    # Final review M6: the neutral posture put the hand under the table; the page draws idle_posture.
     shown = []
     monkeypatch.setattr("easybite.model.view", lambda sim, q: shown.append((sim, q)))
-    code, _, _ = cli(capsys, "view", "--pose", POSE, "--utensil", "fork", "--radius", "0")
+    code, _, _ = cli(capsys, "view", "--pose", POSE, "--utensil", "fork", "--radius", "0",
+                     "--condition", "wrist-fixed-angle")
     assert code == 0
     ((sim, q),) = shown
     assert sim.pose == TEST_POSE and sim.utensil.kind == "fork"
-    assert (q == sim.neutral_q()).all()
+    cfg = RunConfig(utensil="fork", conditions=("wrist-fixed-angle",), scene=SceneSetup(radius_cm=0.0))
+    assert (q == idle_posture(sim, run_defaults(cfg))).all() and not (q == sim.neutral_q()).all()
 
 
 def test_view_without_a_pose_shows_the_zero_pose(capsys, monkeypatch):

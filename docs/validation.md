@@ -946,7 +946,8 @@ script; screenshots `task20-*.png` under
    choose the first row: the two bites play in step.
 7. Press "Export reference file" and "Save report" and open the files.
 8. On the command line, score one short-listed pose with the same setup,
-   using the pose line from `result.json`'s `extra.poses` (for example
+   using its six numbers (shown when its row is opened, and in
+   `result.json`'s `extra.poses` as a pose line; for example
    `easybite score --condition stiff-elbow --set joint.elbow_bend.range_max=…
    --utensil fork --from-edge … --sideways … --radius … --pose=…`), and
    check that its row equals the row on the screen.

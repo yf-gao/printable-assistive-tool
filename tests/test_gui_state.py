@@ -91,6 +91,17 @@ def test_a_mistake_names_the_field_that_caused_it(state, field, words):
     assert e.value.field == field
 
 
+def test_an_edited_search_size_is_checked_for_a_search_as_the_command_line_checks_it(capsys):
+    from easybite.cli import main
+    assert main(["search", "--poses", "4,0", "--set", "search.n_round1=2.5"]) == 2
+    err = capsys.readouterr().err
+    state = GuiState(edits={"search.n_round1": 2.5})
+    to_config(state)                                   # a score does not read the search's sizes
+    with pytest.raises(ConfigError) as e:
+        to_config(state, search=True)
+    assert err.strip() == f"easybite: error: {e.value}" and e.value.field == "search.n_round1"
+
+
 def test_the_messages_are_the_command_lines(capsys):
     from easybite.cli import main
     assert main(["score", "--pose", "0,15,20,20,0,0", "--height", "1.7"]) == 2
@@ -115,6 +126,17 @@ def test_editable_values_list_condition_fields_bite_values_and_cost_balances():
     assert by_key["bite.food_mass_g"].unit == "g" and by_key["bite.fork_press_force_n"].unit == "N"
     assert {r.key for r in rows if r.group == "cost"} == {"cost.balance_posture", "cost.balance_effort",
                                                          "cost.balance_smoothness"}
+    # Final review M5 and M10: the scoop's numbers, the phase durations and the search's sizes, each sourced.
+    assert {"bite.scoop_entry_tilt_deg", "bite.scoop_stroke_cm", "bite.scoop_depth_cm"} <= bite
+    assert (by_key["bite.scoop_stroke_cm"].label, by_key["bite.scoop_stroke_cm"].unit) == ("scoop stroke length", "cm")
+    assert {r.key for r in rows if r.group == "phases"} == {f"bite.{k}_s" for k in
+                                                           ("reach_in", "stroke", "press", "lift", "carry", "mouth",
+                                                            "return")}
+    assert all(r.unit == "s" and r.source == "estimate" for r in rows if r.group == "phases")
+    search = [by_key[f"search.{k}"] for k in ("n_round1", "n_round2", "shortlist")]
+    assert [(r.value, r.source, r.group) for r in search] == [(200.0, "definition", "search"),
+                                                              (100.0, "definition", "search"),
+                                                              (5.0, "definition", "search")]
     assert not any(r.key.startswith("joint.wrist") and r.group == "condition" for r in rows)
 
 

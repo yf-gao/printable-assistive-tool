@@ -59,6 +59,7 @@ from easybite.report import (YOUR_POSE, check_words, pose_option, search_extra, 
                              terminal_table, write_report_html, write_result_json)
 from easybite.scene import DISHES, SceneSetup, validate_scene
 from easybite.search import Robustness, SearchProgress, SearchResult, search, search_settings
+from easybite.solver import idle_posture
 from easybite.utensil import KINDS
 from easybite.values import ConfigError
 
@@ -276,10 +277,11 @@ def _search(args: argparse.Namespace) -> int:
 
 
 def _view(args: argparse.Namespace) -> int:
-    sim = _checked_model(_config(args))
+    cfg = _config(args)
+    sim = _checked_model(cfg)
     if args.pose is not None:
         sim.set_pose(_pose(args.pose, "--pose"))
-    model.view(sim, sim.neutral_q())
+    model.view(sim, idle_posture(sim, run_defaults(cfg)))      # the interface's starting posture
     return 0
 
 
@@ -352,7 +354,8 @@ def _parser() -> argparse.ArgumentParser:
     found.set_defaults(run=_search)
 
     view = commands.add_parser("view", parents=[common], help="open the MuJoCo viewer on the model",
-                               description="Open MuJoCo's viewer on the model at the neutral posture.")
+                               description="Open MuJoCo's viewer on the model in the starting posture the "
+                                           "interface draws (a starting posture, not a result).")
     view.add_argument("--pose", metavar="TF,OP,TT,SW,TU,RO", help=f"{pose_help} (default: all zero)")
     view.set_defaults(run=_view)
 

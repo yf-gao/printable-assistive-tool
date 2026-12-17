@@ -1,4 +1,5 @@
 import base64
+import html
 import json
 import math
 import re
@@ -16,9 +17,10 @@ from easybite.evaluate import FEASIBLE_REASON, REJECTED_REASON, PointResult, Pos
     run_defaults
 from easybite.measures import Headline, measure_bite
 from easybite.person import Person
+from easybite.pose import Pose
 from easybite.problems import segment_grid
-from easybite.report import COLUMNS, SCHEMA_VERSION, check_words, notices, result_cells, result_dict, search_extra, \
-    terminal_table, write_report_html, write_result_json
+from easybite.report import COLUMNS, SCHEMA_VERSION, check_words, notices, point_rows, pose_option, pose_words, \
+    result_cells, result_dict, search_extra, terminal_table, write_report_html, write_result_json
 from easybite.scene import SceneSetup
 from easybite.search import Robustness
 from easybite.solver import BiteResult, StyleAttempt, _measure, phase_at
@@ -415,3 +417,57 @@ def test_a_searchs_check_words_reach_the_result_file_and_the_report(tmp_path, cf
     assert read_json(tmp_path / "result.json")["extra"]["pose_error_check_words"] == extra["pose_error_check_words"]
     page = (tmp_path / "report.html").read_text()
     assert "not checked" in page and "checked 4 of 12, cancelled" in page and "did not hold" not in page
+
+
+# --- every tested point in the report and on the terminal (final review I1) --------------------------------
+
+@pytest.fixture(scope="module")
+def three_of_four_failing(bite, sim):
+    """A pose that fails at three of its four tested points: two with no movement, one an error."""
+    error = replace(not_found_result, outcome="error", blocker=None, message="The solver failed: RuntimeError: boom.")
+    good = PointResult("plate", 0.20, 0.05, bite, measure_bite(sim, bite))
+    points = (good, PointResult("plate", 0.25, 0.05, not_found_result, None),
+              PointResult("plate", 0.20, 0.10, error, None), PointResult("bowl", 0.20, 0.05, not_found_result, None))
+    return PoseResult(TEST_POSE, "error", points, None, None, None, "first failure only", ("pitch",))
+
+
+def test_the_terminal_lists_every_failing_point(three_of_four_failing):
+    text = terminal_table([("your pose", three_of_four_failing)])
+    lines = text.splitlines()
+    start = lines.index("Tested points with no movement:")
+    failing = lines[start + 1:start + 4]
+    assert len(failing) == 3 and all(line.startswith("your pose: ") for line in failing)
+    assert "plate 25 cm from the table edge and 5 cm sideways" in failing[0] and "No movement found" in failing[0]
+    assert failing[1].startswith("your pose: Error: The solver failed") and "10 cm sideways" in failing[1]
+    assert "the bowl 20 cm" in failing[2]
+    assert lines[start + 4] == "" and lines[start + 5] == NOTICE
+
+
+def test_a_terminal_table_with_every_point_found_has_no_failing_lines(feasible):
+    assert "Tested points with no movement" not in terminal_table([("your pose", feasible)])
+
+
+def test_the_report_has_a_table_of_every_tested_point_under_each_pose(tmp_path, cfg, feasible,
+                                                                      three_of_four_failing, rejected):
+    rows = [("your pose", three_of_four_failing), ("A", feasible), ("R", rejected)]
+    write_report_html(tmp_path / "r.html", cfg, rows)
+    h = (tmp_path / "r.html").read_text()
+    section = h[h.index("<h2>Every tested point</h2>"):h.index("<h2>Setup</h2>")]
+    assert section.count("<table>") == 2 and "No point was tested" in section
+    for row in point_rows(three_of_four_failing):        # the page's expanded rows, cell for cell
+        assert "<tr>" + "".join(f"<td>{html.escape(row[key])}</td>" for key, _ in COLUMNS) + "</tr>" in section
+    assert "plate, ring 1 (25 cm from the edge, 5 cm sideways)" in section and "Error: The solver failed" in section
+    assert html.escape(pose_words(TEST_POSE)) in section
+    assert_no_network_references(h)
+
+
+# --- the six pose numbers (final review I2) ----------------------------------------------------------------
+
+def test_pose_words_are_the_exact_numbers_of_the_pose_option():
+    pose = Pose(2.150101438164711, 31.373960077762604, -11.644508466124535, 57.298151291906834, -0.0, 60.0)
+    words = pose_words(pose)
+    assert words == ("toward fingers 2.150101438164711 mm, out of palm 31.373960077762604 mm, "
+                     "toward thumb -11.644508466124535 mm, swing toward fingers 57.298151291906834°, "
+                     "tilt up 0.0°, roll 60.0°")
+    numbers = [float(x) for x in re.findall(r"-?\d+\.\d+(?:e-?\d+)?", words)]
+    assert numbers == [float(x) for x in pose_option(pose).removeprefix("--pose=").split(",")]

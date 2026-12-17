@@ -317,6 +317,24 @@ class SimModel:
         shape, count = _SIZES[int(kind)]
         return VisualGeom(name, shape, tuple(float(x) for x in size[:count]), None, rgba)
 
+    def palm_pose(self, frame: dict[str, tuple[np.ndarray, np.ndarray]]) -> tuple[np.ndarray, np.ndarray]:
+        """The palm frame's origin and axes in world in a drawing frame (``frame``), from the palm's own geom.
+
+        The rotation's columns are toward fingers, out of palm and toward
+        thumb (``docs/palm-frame.md``): the ``palm`` site's frame, carried
+        by the ``hand/palm`` geom, which sits on the same body.
+        """
+        if not hasattr(self, "_palm_in_geom"):
+            g, site = self.model.geom("hand/palm").id, self._site["palm"]
+            Rg, Rs = np.zeros(9), np.zeros(9)
+            mujoco.mju_quat2Mat(Rg, self.model.geom_quat[g])
+            mujoco.mju_quat2Mat(Rs, self.model.site_quat[site])
+            Rg, Rs = Rg.reshape(3, 3), Rs.reshape(3, 3)
+            self._palm_in_geom = (Rg.T @ (self.model.site_pos[site] - self.model.geom_pos[g]), Rg.T @ Rs)
+        pos, R = frame["hand/palm"]
+        offset, turn = self._palm_in_geom
+        return np.asarray(pos) + np.asarray(R) @ offset, np.asarray(R) @ turn
+
     def frame(self, q) -> dict[str, tuple[np.ndarray, np.ndarray]]:
         """Geom name -> (world position, 3x3 world rotation) at posture ``q``, for the geoms ``visual_geoms`` lists."""
         self.set_q(q)

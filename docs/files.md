@@ -189,8 +189,11 @@ files into `FOLDER`; the interface's "Save report" button downloads the
 same two:
 
 - `report.html`: one page for people. It needs no internet connection: the
-  notices, the results table, the setup, for each pose a plot of every
-  joint's angle through the bite, then where every number came from.
+  notices, the results table, for each pose its six numbers and a table of
+  every tested point (the same rows the interface shows when a row is
+  opened, so a point with no movement shows its reason), the setup, for
+  each pose a plot of every joint's angle through the bite, then where
+  every number came from.
 - `result.json`: the same results for other programs.
 
 The same run always writes the same bytes: keys are sorted, numbers are

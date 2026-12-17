@@ -23,16 +23,17 @@ from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
 import standins
-from conftest import _element, button, choose, click, edit, set_number, tick
+from conftest import _element, button, choose, click, edit, open_expansion, set_number, tick
 from easybite.condition import load_condition, save_condition
 from easybite.evaluate import PoseResult, RunConfig, evaluate_pose
 from easybite.gui import app as gui_app
 from easybite.gui.results import ResultsTable
-from easybite.gui.scene3d import IDLE_CAPTION
-from easybite.gui.state import GuiState, first_to_watch, frames_for, report_files, table_rows, to_config
-from easybite.pose import POSE_FIELDS
-from easybite.report import YOUR_POSE, result_cells
-from easybite.search import SearchSettings
+from easybite.gui.scene3d import IDLE_CAPTION, PALM_AXES
+from easybite.gui.state import (GuiState, first_to_watch, frames_for, idle_posture, pose_label, report_files,
+                                table_rows, to_config)
+from easybite.pose import POSE_FIELDS, Pose
+from easybite.report import YOUR_POSE, pose_option, pose_words, result_cells
+from easybite.search import SearchSettings, search_settings
 from easybite.search import search as real_search
 from easybite.values import ConfigError
 
@@ -380,3 +381,105 @@ async def test_a_real_score_from_the_page(user):
     row = table(user).rows[0]
     assert runs().state.cfg == cfg
     assert {key: row[key] for key in expected} == expected
+
+
+# --- the final review's page items ----------------------------------------------------------------------
+
+def _pose_fields(user) -> Pose:
+    return Pose(*(_element(user, "number", pose_label(name)[0]).value for name in POSE_FIELDS))
+
+
+async def test_an_opened_row_shows_the_pose_numbers_and_use_this_pose_copies_them(user, stand_ins):
+    # Final review I2: the six numbers of a short-listed pose were never shown on the page.
+    await user.open("/"); click(user, "Search for best poses")
+    await finished(120)
+    rows = dict(runs().state.rows)
+    a = rows["A"].pose
+    assert next(r for r in table(user).rows if r["label"] == "A")["pose_words"] == pose_words(a)
+    await user.should_see(pose_words(a))
+    assert runs().state.extra["poses"]["A"] == pose_option(a)           # the numbers the result file keeps
+    user.find(kind=ResultsTable).trigger("watch", "A")
+    await user.should_see(f"Pose (palm frame): {pose_words(a)}")         # under the playback caption
+    assert _pose_fields(user) != a
+    user.find(kind=ResultsTable).trigger("use", "A")
+    assert _pose_fields(user) == a                                       # exactly, every digit
+    stand_ins.scored.clear()
+    click(user, "Score this pose")
+    await finished()
+    ((_, scored_pose, _),) = stand_ins.scored
+    assert scored_pose == a and pose_option(scored_pose) == pose_option(a)
+
+
+async def test_a_click_on_a_row_watches_it():
+    # Spec 5.13 (deferred [271]): the row itself, not only its watch button, emits "watch" for a playable row.
+    from easybite.gui import results
+    cells = results._BODY.split("<q-td v-for=")[1]
+    assert "@click=\"props.row.playable && $parent.$emit('watch', props.row.label)\"" in cells
+
+
+async def test_a_failure_while_the_results_are_taken_still_ends_the_run(user, stand_ins, monkeypatch):
+    # Deferred [271]: _finish ran outside the try, so a failure there left the run "running" for ever.
+    def broken(rows):
+        raise RuntimeError("a hand-built failure")
+    monkeypatch.setattr(gui_app, "first_to_watch", broken)
+    await user.open("/"); set_number(user, "Variation radius", 0); click(user, "Score this pose")
+    await until(lambda: not runs().state.running, 60, "the run's end")
+    assert "a hand-built failure" in runs().state.message
+    await user.should_see("a hand-built failure", retries=20)
+    assert button(user, "Score this pose").enabled
+
+
+async def test_the_palm_axes_are_drawn_at_the_palm_and_can_be_hidden(user):
+    # Final review I3: three labelled arrows at the model's own palm frame, mirrored for a left arm.
+    await user.open("/")
+    names = {o.name for o in _scene(user).objects.values()}
+    for label in ("toward fingers", "out of palm", "toward thumb"):
+        assert {f"palm_axes/{label}/{part}" for part in ("shaft", "head", "label")} <= names
+    group = _object(user, "palm_axes")
+    cfg = to_config(GuiState())
+    sim = gui_app.build(cfg)
+    sim.set_pose(GuiState().pose)
+    origin, R = sim.palm_pose(sim.frame(idle_posture(sim, gui_app.run_defaults(cfg))))
+    assert np.allclose((group.x, group.y, group.z), origin) and np.allclose(group.R, R)
+    tick(user, "palm axes")
+    assert not group.visible_ and not _object(user, "palm_axes/toward thumb/label").visible_
+    tick(user, "palm axes")
+    assert group.visible_
+
+
+async def test_the_palm_axes_are_mirrored_for_a_left_arm(user):
+    await user.open("/"); choose(user, "left")
+    await asyncio.sleep(0.5)
+    group = _object(user, "palm_axes")
+    cfg = to_config(GuiState(arm="left"))
+    sim = gui_app.build(cfg)
+    sim.set_pose(GuiState().pose)
+    origin, R = sim.palm_pose(sim.frame(idle_posture(sim, gui_app.run_defaults(cfg))))
+    M = np.diag([1.0, -1.0, 1.0])
+    assert np.allclose((group.x, group.y, group.z), M @ origin) and np.allclose(group.R, M @ R @ M)
+    # Each arrow, turned with the group, points along the mirrored hand's own axis.
+    for label, axis, _ in PALM_AXES:
+        head = _object(user, f"palm_axes/{label}/head")
+        drawn = np.asarray(group.R) @ np.array([head.x, head.y, head.z])
+        assert np.allclose(drawn / np.linalg.norm(drawn), M @ R[:, axis])
+
+
+async def test_search_sizes_edited_on_the_page_reach_the_search(user, stand_ins, monkeypatch):
+    # Final review M5/M10: the search's sizes can be overridden on the page, through --set's path.
+    seen = []
+    def search_stand_in(cfg, settings=None, **kwargs):
+        seen.append(cfg)
+        return real_search(cfg, SMALL, evaluate=stand_ins.evaluator, **kwargs)
+    monkeypatch.setattr(gui_app, "search", search_stand_in)
+    await user.open("/"); open_expansion(user, "edit values")
+    edit(user, "search.n_round1", 2.5)
+    click(user, "Search for best poses")
+    await user.should_see("search.n_round1 must be a whole number, got 2.5")
+    assert seen == [] and not runs().state.running
+    edit(user, "search.n_round1", 8); edit(user, "search.n_round2", 0); edit(user, "bite.scoop_depth_cm", 1.5)
+    click(user, "Search for best poses")
+    await finished(120)
+    (cfg,) = seen
+    settings = search_settings(gui_app.run_defaults(cfg))
+    assert (settings.n_round1, settings.n_round2) == (8, 0)
+    assert gui_app.run_defaults(cfg)["bite"]["scoop_depth_cm"].source == "user"

@@ -12,11 +12,13 @@ is always of a right arm), ``condition_to_save`` and
 ``save_uploaded_utensil`` prepare what the user keeps in their own folder.
 
 ``RunState`` is the run in progress or last finished, kept by the server
-(not by a page), so a page opened during a run shows it. ``table_rows`` and
-``point_rows`` turn results into the rows of the results table, every
-number through ``report.result_cells``; ``first_to_watch`` picks the row
+(not by a page), so a page opened during a run shows it. ``table_rows``
+turns results into the rows of the results table, every number through
+``report.result_cells``, each with its tested points (``report.point_rows``,
+which the HTML report shows too); ``first_to_watch`` picks the row
 that plays first; ``frames_for`` samples a solved bite for playback;
-``idle_posture`` is the posture drawn before anything has run.
+``idle_posture`` (from ``solver``, shared with ``easybite view``) is the
+posture drawn before anything has run.
 
 Lengths are in centimetres and millimetres, angles in degrees, as the field
 names say; drawing positions are in metres.
@@ -38,23 +40,30 @@ from pathlib import Path
 import numpy as np
 
 from easybite.condition import CONDITION_FIELDS, JOINTS, Condition, load_condition
-from easybite.evaluate import PointResult, PoseResult, RunConfig, _combine, run_defaults, run_settings
+from easybite.evaluate import PointResult, PoseResult, RunConfig, run_defaults, run_settings
 from easybite.model import SimModel
 from easybite.person import Person, body_dims
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.reference import export_reference
-from easybite.report import COLUMNS, result_cells, write_report_html, write_result_json
+from easybite.report import (COLUMNS, point_label, point_rows, pose_words, result_cells, write_report_html,
+                             write_result_json)
 from easybite.scene import SceneSetup, dish, validate_scene
-from easybite.solver import START_POSTURES, raised_start
+from easybite.search import search_settings
+from easybite.solver import idle_posture
 from easybite.utensil import KINDS, load_utensil
 from easybite.values import ConfigError, Sourced, config_folder, load_defaults, number
 
 SCOOP_STYLES = ("pitch", "roll")
 MAX_UPLOAD_BYTES = 20_000_000           # per uploaded file
 MAX_NAME_CHARS = 100                    # an uploaded utensil's name is cut to this many characters
-# The bite values listed under "edit values" besides its tolerances.
-_BITE_KEYS = ("fork_press_force_n", "food_mass_g")
+# The bite values listed under "edit values" besides its tolerances, and its phase durations.
+_BITE_KEYS = ("scoop_entry_tilt_deg", "scoop_stroke_cm", "scoop_depth_cm", "fork_press_force_n", "food_mass_g")
+_PHASE_KEYS = ("reach_in_s", "stroke_s", "press_s", "lift_s", "carry_s", "mouth_s", "return_s")
 _COST_KEYS = ("balance_posture", "balance_effort", "balance_smoothness")
+# Labels that say more than the key's words.
+_LABELS = {"scoop_stroke_cm": "scoop stroke length", "stroke_s": "stroke (spoon)", "press_s": "press (fork)"}
+# The search's sizes listed under "edit values", with their labels.
+_SEARCH_KEYS = {"n_round1": "poses in round 1", "n_round2": "poses in round 2", "shortlist": "short list size"}
 _SCENE_FIELDS = ("from_edge_cm", "sideways_cm", "radius_cm", "seat_height_cm", "table_height_cm", "edge_distance_cm")
 _UNITS = {"mm": "mm", "cm": "cm", "deg": "°", "n": "N", "g": "g", "s": "s"}
 _JOINT_UNITS = {"range_min": "°", "range_max": "°", "locked_at": "°", "strength_scale": "× healthy", "weight": ""}
@@ -97,7 +106,7 @@ class EditRow:
     value: float | None
     unit: str
     source: str                 # a citation, "estimate", "definition" or "user"
-    group: str                  # "condition", "movement" (joint weights), "bite" or "cost"
+    group: str                  # "condition", "movement" (joint weights), "bite", "phases", "cost" or "search"
 
 
 # --- the run --------------------------------------------------------------------------------------------
@@ -165,14 +174,15 @@ def _check_utensil(utensil: str) -> None:
         raise FieldError(f"utensil file {utensil} not found; give spoon, fork or the path of an STL file", "utensil")
 
 
-def to_config(state: GuiState) -> RunConfig:
+def to_config(state: GuiState, *, search: bool = False) -> RunConfig:
     """The run the setup describes, checked as the command line checks it.
 
     Nothing ticked means ``("healthy",)``; the edits become the overrides, in
     the order typed. The scoop tick boxes apply to a spoon only. Raises
     ``FieldError`` (a ``ConfigError``) with the command line's message, in
     the command line's order of checks: the utensil, the overrides and scoop
-    styles, the scene, the conditions, the person.
+    styles, the scene, the conditions, the person, and with ``search`` the
+    search's own numbers (as ``easybite search`` reads them).
     """
     _check_utensil(state.utensil)
     cfg = RunConfig(
@@ -187,6 +197,8 @@ def to_config(state: GuiState) -> RunConfig:
     _checked(lambda: validate_scene(cfg.scene, defaults), _scene_field, state)
     _checked(lambda: run_settings(cfg, defaults), _conditions_field, state)
     _checked(lambda: body_dims(cfg.person, defaults), _person_field, state)
+    if search:
+        _checked(lambda: search_settings(defaults), _defaults_field, state)
     return cfg
 
 
@@ -205,7 +217,7 @@ def _row(key: str, label: str, entry: Sourced, unit: str, group: str, edits: dic
 def _value_row(table: str, name: str, entry: Sourced, group: str, edits: dict) -> EditRow:
     stem, _, suffix = name.rpartition("_")
     unit = _UNITS.get(suffix, "")
-    label = _words(stem if unit else name).removeprefix("balance ")
+    label = _LABELS.get(name, _words(stem if unit else name).removeprefix("balance "))
     return _row(f"{table}.{name}", label, entry, unit, group, edits)
 
 
@@ -215,8 +227,11 @@ def editable_values(state: GuiState) -> list[EditRow]:
     First every joint field the ticked conditions set, as they combine (a
     later condition replaces an earlier one), in joint order (group
     ``"condition"``); then every joint's weight (``"movement"``); then the
-    bite's tolerances, fork press force and food mass (``"bite"``) and the
-    three cost balances (``"cost"``), from the packaged defaults. Raises
+    bite's tolerances, the scoop's entry tilt, stroke and depth, the fork
+    press force and the food mass (``"bite"``), the bite's phase durations
+    (``"phases"``), the three cost balances (``"cost"``) and the search's
+    two round sizes and short-list size (``"search"``), from the packaged
+    defaults. Each is overridden as ``--set`` overrides it. Raises
     ``ConfigError`` for a condition that cannot be read.
     """
     defaults = load_defaults()
@@ -232,7 +247,10 @@ def editable_values(state: GuiState) -> list[EditRow]:
              for joint in JOINTS]
     rows += [_value_row("bite", name, entry, "bite", state.edits) for name, entry in defaults["bite"].items()
              if "tolerance" in name or name in _BITE_KEYS]
+    rows += [_value_row("bite", name, defaults["bite"][name], "phases", state.edits) for name in _PHASE_KEYS]
     rows += [_value_row("cost", name, defaults["cost"][name], "cost", state.edits) for name in _COST_KEYS]
+    rows += [_row(f"search.{name}", label, defaults["search"][name], "", "search", state.edits)
+             for name, label in _SEARCH_KEYS.items()]
     return rows
 
 
@@ -406,36 +424,9 @@ def can_export(r: PoseResult) -> bool:
     return r.status == "feasible"
 
 
-def point_label(point: PointResult, points: Sequence[PointResult]) -> str:
-    """``point`` in words: its dish, which tested position it is, and where that is, in centimetres."""
-    same_dish = [p for p in points if p.dish == point.dish]
-    k = next(i for i, p in enumerate(same_dish) if p is point)
-    where = "centre" if k == 0 else f"ring {k}"
-    return (f"{point.dish}, {where} ({_cm(point.from_edge_m)} cm from the edge, "
-            f"{_cm(point.sideways_m)} cm sideways)")
-
-
-def _cm(x_m: float) -> str:
-    return f"{round(x_m * 100.0, 1) + 0.0:g}"
-
-
-def point_rows(result: PoseResult) -> list[dict]:
-    """One row per tested point of ``result``, in the order tested: where it is and its cells.
-
-    Each point is put through ``report.result_cells`` as a pose of that one
-    point, so a point's numbers are formatted as a row's are and a point
-    with no movement found shows its reason and no numbers.
-    """
-    rows = []
-    for i, p in enumerate(result.points):
-        cells = result_cells(point_label(p, result.points), _combine(result.pose, [p]))
-        rows.append({**cells, "index": i, "dish": p.dish, "outcome": p.bite.outcome})
-    return rows
-
-
 def _table_row(label: str, r: PoseResult) -> dict:
     return {**result_cells(label, r), "label": label, "playable": is_playable(r), "exportable": can_export(r),
-            "points": point_rows(r)}
+            "pose_words": pose_words(r.pose), "points": point_rows(r)}
 
 
 def table_rows(rows: Sequence[tuple[str, PoseResult]], sort_key: str = "sort_order",
@@ -446,7 +437,8 @@ def table_rows(rows: Sequence[tuple[str, PoseResult]], sort_key: str = "sort_ord
     for the pose, scoop and status columns); every other pose comes after
     them, in the order given, whichever way the sort goes. Each row also says
     whether it can be watched (``playable``), whether a reference file is
-    offered for it (``exportable``) and holds its ``point_rows``.
+    offered for it (``exportable``), and holds its six pose numbers in words
+    (``report.pose_words``) and its ``point_rows``.
     """
     if sort_key not in dict(COLUMNS):
         raise ValueError(f"unknown column {sort_key!r}")
@@ -484,14 +476,6 @@ def frames_for(sim: SimModel, point: PointResult, fps: int = PLAYBACK_FPS) -> li
         raise ValueError("no movement was found at this point, so there is nothing to play")
     curve = point.bite.curve
     return [sim.frame(q) for q in curve.at(playback_times(curve.T, fps))]
-
-
-def idle_posture(sim: SimModel, defaults: dict) -> np.ndarray:
-    """The posture drawn before a run: the solver's first start posture, raised clear of the table as the solver does.
-
-    Locked joints are at their locks. It is a starting posture, not a result.
-    """
-    return raised_start(sim, next(iter(START_POSTURES)), defaults)
 
 
 # --- downloads ------------------------------------------------------------------------------------------

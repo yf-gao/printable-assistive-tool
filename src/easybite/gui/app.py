@@ -25,9 +25,12 @@ is left behind. A single pose being scored cannot be cancelled: it runs to
 its end (minutes at most), and the server waits up to ``STOP_WAIT_S`` for it.
 
 **Watching.** When a run ends, ``first_to_watch`` (or else the first row
-with a movement) plays; picking a row, a tested point (menu, dot or
-expanded row) or a ghost plays that instead. Playback draws the run's own
-model, built from the setup the run was started with.
+with a movement) plays; picking a row (a click on it or its watch button),
+a tested point (menu, dot or expanded row) or a ghost plays that instead.
+Playback draws the run's own model, built from the setup the run was
+started with, and names the watched pose's six numbers under the caption.
+"Use this pose" in an opened row copies its six numbers into the POSE
+fields.
 """
 
 from __future__ import annotations
@@ -52,7 +55,7 @@ from easybite.gui.state import (REFERENCE_ZIP, FieldError, GuiState, RunState, c
                                 reference_zip, report_files, run_pose, to_config)
 from easybite.model import SimModel
 from easybite.pose import Pose
-from easybite.report import YOUR_POSE, notices, search_extra, search_rows
+from easybite.report import YOUR_POSE, notices, pose_words, search_extra, search_rows
 from easybite.scene import dish_points
 from easybite.search import SearchProgress, SearchResult, nondominated, search
 from easybite.solver import phase_at
@@ -171,16 +174,22 @@ class Runs:
 
     async def _work(self, kind: str, cfg: RunConfig, pose: Pose) -> None:
         try:
-            if kind == "score":
-                result = await threads.io_bound(self._in_thread, _score, cfg, pose)
+            try:
+                if kind == "score":
+                    result = await threads.io_bound(self._in_thread, _score, cfg, pose)
+                else:
+                    result = await threads.io_bound(self._in_thread, _search, cfg, pose, self._events.put,
+                                                    self._cancel)
+            except ConfigError as e:
+                self._finish(None, f"The run stopped at a mistake in the setup: {e}")
+            except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in a background task
+                self._finish(None, f"The run failed: {type(e).__name__}: {e}")
             else:
-                result = await threads.io_bound(self._in_thread, _search, cfg, pose, self._events.put, self._cancel)
-        except ConfigError as e:
-            self._finish(None, f"The run stopped at a mistake in the setup: {e}")
-        except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in a background task
-            self._finish(None, f"The run failed: {type(e).__name__}: {e}")
-        else:
-            self._finish(result, "")
+                self._finish(result, "")
+        except Exception as e:      # noqa: BLE001 - _finish itself failed: the run must still end
+            self.state = RunState(kind=kind, cfg=cfg,
+                                  message=f"The run failed while its results were taken: {type(e).__name__}: {e}")
+            self.version += 1
 
     def drain(self) -> None:
         """Take the search's progress off the queue: the counts, and the rows found so far."""
@@ -261,7 +270,7 @@ class _Page:
                     ui.label("RESULTS").classes("text-xs font-bold tracking-wider text-grey-8")
                     self.results = ResultsPanel(on_watch=self.watch, on_point=self.watch_point,
                                                 on_cancel=runs.cancel, on_ghost=self.ghost_chosen,
-                                                on_export=self.export, on_save=self.save)
+                                                on_export=self.export, on_save=self.save, on_use=self.use_pose)
         ui.separator().classes("mt-4")
         ui.label(NOTICE).classes("text-sm text-grey-8")
         self.panel.score_button.on_click(lambda: self.start("score"))
@@ -319,7 +328,7 @@ class _Page:
         allowed, message = can_start(self.runs.state)
         if allowed:
             try:
-                cfg = to_config(self.state)
+                cfg = to_config(self.state, search=kind == "search")
             except ConfigError as e:
                 self.panel.show_error(e)
                 allowed, message = False, f"Fix the setup first: {e}"
@@ -381,6 +390,15 @@ class _Page:
         if not run_state.rows or run_state.cfg is None:
             raise ConfigError("there is nothing to save yet")
         return await threads.io_bound(report_files, run_state.cfg, list(run_state.rows), run_state.extra)
+
+    def use_pose(self, label: str) -> None:
+        """Copy the six numbers of the row ``label`` into the POSE fields, exactly, and draw the setup with them."""
+        r = dict(self.runs.state.rows).get(label)
+        if r is None:
+            return
+        self.panel.set_pose(run_pose(r.pose))
+        self.refresh()
+        ui.notify(f"The pose of {label} is now in the POSE fields.")
 
     # --- watching ------------------------------------------------------------------------------------
 
@@ -460,7 +478,7 @@ class _Page:
         title = f"{run_state.watching}, {point_label(point, r.points)}"
         if not can_play(point):
             self.view.show(sim.frame(idle_posture(sim, run_defaults(cfg))))
-            self.playback.nothing(title, point.bite.message)
+            self.playback.nothing(title, point.bite.message, pose_words(r.pose))
             return
         frames = frames_for(sim, point)
         ghost_frames = None
@@ -473,4 +491,4 @@ class _Page:
         times = playback_times(point.bite.curve.T)
         phases = [phase_at(point.bite, float(t)) for t in times]
         scoop = f"{point.bite.scoop_style} scoop" if point.bite.kind == "spoon" and point.bite.scoop_style else ""
-        self.playback.load(title, frames, list(times), phases, scoop, ghost=ghost_frames)
+        self.playback.load(title, frames, list(times), phases, scoop, ghost=ghost_frames, pose=pose_words(r.pose))

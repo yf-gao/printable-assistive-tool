@@ -3,7 +3,9 @@
 ``ResultsPanel.render`` draws a ``RunState``: while a run is going, a
 progress bar, how many poses are done out of how many, the elapsed time and
 a Cancel button; then the table (``state.table_rows``: every number from
-``report.result_cells``, sortable by any column, failed rows last), the
+``report.result_cells``, sortable by any column, failed rows last; a
+row opens to its six pose numbers, with "use this pose", and its tested
+points), the
 caveat and counts under it, the choice of a second pose to draw as a ghost,
 "Export reference file" (only for a watched feasible pose) and "Save
 report". What the user does is passed back to the page through the
@@ -34,7 +36,9 @@ _HEADER = r"""
 </q-tr>
 """
 # Each row: a watch button (disabled for a row with nothing to play), the cells, and a button that opens the
-# tested points below it; a click on a point watches that point.
+# tested points below it. A click on a row's cells watches it, as the watch button does (spec 5.13). The opened
+# part gives the pose's six numbers with "use this pose", which copies them into the POSE fields, then the
+# tested points; a click on a point watches that point.
 _BODY = r"""
 <q-tr :props="props" :class="props.selected ? 'bg-blue-1' : ''">
   <q-td auto-width>
@@ -43,10 +47,17 @@ _BODY = r"""
     <q-btn flat round dense size="sm" :icon="props.expand ? 'expand_less' : 'expand_more'"
            @click="props.expand = !props.expand" />
   </q-td>
-  <q-td v-for="col in props.cols" :key="col.name" :props="props" style="white-space: normal">{{ col.value }}</q-td>
+  <q-td v-for="col in props.cols" :key="col.name" :props="props" style="white-space: normal"
+        :class="props.row.playable ? 'cursor-pointer' : ''"
+        @click="props.row.playable && $parent.$emit('watch', props.row.label)">{{ col.value }}</q-td>
 </q-tr>
 <q-tr v-show="props.expand" :props="props">
   <q-td colspan="100%" class="bg-grey-1">
+    <div class="row items-center no-wrap q-gutter-sm text-xs">
+      <span>Pose (palm frame): {{ props.row.pose_words }}</span>
+      <q-btn outline dense no-caps size="sm" label="use this pose" style="white-space: nowrap; flex: none"
+             @click="$parent.$emit('use', props.row.label)" />
+    </div>
     <table class="text-xs">
       <tr><th class="text-left pr-3" v-for="col in props.cols" :key="col.name">
         {{ col.name === 'pose' ? 'tested point' : col.label }}</th></tr>
@@ -67,7 +78,7 @@ class ResultsTable(ui.table):
         fields = [column["field"] for column in self.columns]
         return [*super()._displayed_contents(only_visible=only_visible),
                 *(column["label"] for column in self.columns),
-                *(row.get(name) for row in self.rows for name in fields)]
+                *(row.get(name) for row in self.rows for name in [*fields, "pose_words"])]
 
 
 def elapsed_words(seconds: float) -> str:
@@ -81,7 +92,8 @@ class ResultsPanel:
 
     def __init__(self, *, on_watch: Callable[[str], None], on_point: Callable[[str, int], None],
                  on_cancel: Callable[[], None], on_ghost: Callable[[str | None], None],
-                 on_export: Callable[[], object], on_save: Callable[[], object]) -> None:
+                 on_export: Callable[[], object], on_save: Callable[[], object],
+                 on_use: Callable[[str], None] = lambda label: None) -> None:
         self._on_watch, self._on_point, self._on_ghost = on_watch, on_point, on_ghost
         self.sort_key, self.descending = _DEFAULT_SORT, False
         self._rows: list = []
@@ -104,6 +116,7 @@ class ResultsPanel:
         self.table.on("request", self._sort_requested)
         self.table.on("watch", lambda e: self._on_watch(str(e.args)))
         self.table.on("point", lambda e: self._on_point(str(e.args["label"]), int(e.args["index"])))
+        self.table.on("use", lambda e: on_use(str(e.args)))
         self.notes = ui.label().classes("text-sm text-grey-8")
         self.caveat = ui.label().classes("text-sm")
         self.counts = ui.label().classes("text-sm text-grey-8")

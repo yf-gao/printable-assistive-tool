@@ -434,6 +434,16 @@ def raised_start(sim: SimModel, name: str, defaults: dict) -> np.ndarray:
                           s.start_raise_max_steps)
 
 
+def idle_posture(sim: SimModel, defaults: dict) -> np.ndarray:
+    """The posture drawn before anything is solved (the page, ``easybite view``): the first start posture, raised.
+
+    It is stage A's first start, raised clear of the table as the solver
+    raises it; locked joints are at their locks. It is a starting posture,
+    not a result.
+    """
+    return raised_start(sim, next(iter(START_POSTURES)), defaults)
+
+
 def _starts(sim: SimModel, tl: Timeline, n_starts: int, warm_start: BiteResult | None,
             s: _Settings) -> list[tuple[np.ndarray, ScoopChoice]]:
     """Stage A's starts: the first ``n_starts`` postures, raised clear of the table, with their headings.

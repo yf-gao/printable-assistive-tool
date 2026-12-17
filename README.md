@@ -101,7 +101,11 @@ To score your first pose:
 
 After a few tens of seconds a row appears in the results table and the
 bite plays in the 3D view. Change the pose numbers and score again to
-compare. Tick a condition (such as **Wrist fixed straight**) to see how a
+compare; click a row to watch it, and open it (the arrow at its left) to
+see its six pose numbers, every food position tested and **use this
+pose**, which copies the numbers into the POSE fields. The three arrows
+at the palm show the palm frame the numbers are measured in (the **palm
+axes** box hides them). Tick a condition (such as **Wrist fixed straight**) to see how a
 limit changes the movement; **edit values** lets you change its numbers,
 and **Save as my condition** keeps them. **Export reference file** and
 **Save report** save the files described in [docs/files.md](docs/files.md).
@@ -135,8 +139,8 @@ overriding any you have set.
 Useful variations:
 
 - `--out my-result` also writes `my-result/result.json` and
-  `my-result/report.html` (a page with a plot of every joint through the
-  bite).
+  `my-result/report.html` (a page with every tested food position and a
+  plot of every joint through the bite).
 - `--export-reference my-reference` writes the hand and the utensil at the
   pose as STL files.
 - `--condition stiff-elbow` scores for a person with a stiff elbow;
@@ -175,9 +179,10 @@ through the hand) and printed a short list of five, with each pose's
 exact numbers for `--pose`. With fewer cores it takes longer. A search
 that tries only 36 poses can easily miss better ones, and the output says
 so. In the interface, the **Search for best poses** button runs the
-default numbers of poses (it has no setting for fewer): with the fork and
-a variation radius of 0 it had scored 205 of its 301 poses after 9
-minutes on the 24-core computer. **Cancel** keeps the poses found so far.
+default numbers of poses unless you change them under **edit values**,
+**Search**: with the fork and a variation radius of 0 it had scored 205
+of its 301 poses after 9 minutes on the 24-core computer. **Cancel** keeps
+the poses found so far.
 
 ## Describing your own utensil
 
@@ -226,7 +231,9 @@ over every food position tested.
   from 1 to 7 (higher is a worse posture), shown as a familiar reference.
   It is coarse and was made for healthy workers.
 - **status**: empty when a movement was found at every food position;
-  otherwise why not.
+  otherwise why not, at the first position that failed. The command line
+  then lists every food position with no movement under the table, and the
+  report and the interface show every position tested.
 
 Under the table there is always the notice above. When any joint is
 weaker than healthy, a second note says: "The arm cannot rest on the table

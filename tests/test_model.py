@@ -187,3 +187,12 @@ def test_the_drawn_table_is_still_a_thin_top():
     drawn = [g for g in sim.visual_geoms() if g.name.startswith("table")]
     assert [g.name for g in drawn] == ["table/top"]                         # the solid part is not drawn
     assert drawn[0].kind == "box" and drawn[0].size[2] == pytest.approx(0.015)   # half of 3 cm
+
+
+def test_the_palm_pose_of_a_drawing_frame_is_the_palm_site():
+    # The page draws the palm axes from a drawing frame (final review I3); they must be the model's palm frame.
+    rng = np.random.default_rng(3)
+    for _ in range(5):
+        q = sim.lo + rng.random(len(sim.lo)) * (sim.hi - sim.lo)
+        origin, R = sim.palm_pose(sim.frame(q))
+        assert np.allclose(origin, sim.site_pos("palm"), atol=1e-12) and np.allclose(R, sim.site_mat("palm"), atol=1e-12)
