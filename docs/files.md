@@ -434,16 +434,16 @@ shown inside an object of its own:
     "caveat": "36 poses were tried. A better pose outside those tried may exist.",
     "counts": {
       "error": 0,
-      "feasible": 21,
+      "feasible": 19,
       "infeasible": 0,
-      "rejected": 15
+      "rejected": 17
     },
     "pose_error_check_words": {
       "A": "did not hold: 10/12",
       "B": "held 12/12",
-      "C": "held 12/12",
+      "C": "did not hold: 7/12",
       "D": "held 12/12",
-      "E": "held 12/12"
+      "E": "did not hold: 6/12"
     },
     "pose_error_checks": {
       "A": {
@@ -453,11 +453,11 @@ shown inside an object of its own:
         "n_tried": 12,
         "worst": {
           "effort_joint": "shoulder_lift",
-          "effort_share": 0.129766,
-          "margin_deg": 16.332708,
+          "effort_share": 0.132607,
+          "margin_deg": 16.300401,
           "margin_joint": "elbow_bend",
-          "neck_bend_deg": 18.355827,
-          "shoulder_lift_deg": 63.148629,
+          "neck_bend_deg": 18.902505,
+          "shoulder_lift_deg": 64.346701,
           "trunk_lean_deg": 0.0
         }
       },
@@ -468,27 +468,27 @@ shown inside an object of its own:
         "n_tried": 12,
         "worst": {
           "effort_joint": "shoulder_lift",
-          "effort_share": 0.187065,
-          "margin_deg": 6.137975,
-          "margin_joint": "trunk_lean_forward",
-          "neck_bend_deg": 9.254442,
-          "shoulder_lift_deg": 101.552174,
-          "trunk_lean_deg": 3.228538
+          "effort_share": 0.158263,
+          "margin_deg": 11.815962,
+          "margin_joint": "forearm_rotation",
+          "neck_bend_deg": 11.012862,
+          "shoulder_lift_deg": 87.182763,
+          "trunk_lean_deg": 0.0
         }
       },
       "C": {
-        "holds": true,
+        "holds": false,
         "n_expected": 12,
-        "n_feasible": 12,
+        "n_feasible": 7,
         "n_tried": 12,
         "worst": {
           "effort_joint": "shoulder_lift",
-          "effort_share": 0.134576,
-          "margin_deg": 19.391421,
+          "effort_share": 0.14504,
+          "margin_deg": 17.54805,
           "margin_joint": "trunk_lean_forward",
-          "neck_bend_deg": 15.764413,
-          "shoulder_lift_deg": 85.682094,
-          "trunk_lean_deg": 0.91778
+          "neck_bend_deg": 12.613645,
+          "shoulder_lift_deg": 87.840495,
+          "trunk_lean_deg": 0.0
         }
       },
       "D": {
@@ -498,36 +498,36 @@ shown inside an object of its own:
         "n_tried": 12,
         "worst": {
           "effort_joint": "shoulder_lift",
-          "effort_share": 0.152908,
-          "margin_deg": 15.472777,
-          "margin_joint": "trunk_lean_forward",
-          "neck_bend_deg": 12.919868,
-          "shoulder_lift_deg": 91.313228,
+          "effort_share": 0.141878,
+          "margin_deg": 15.048715,
+          "margin_joint": "elbow_bend",
+          "neck_bend_deg": 19.391883,
+          "shoulder_lift_deg": 77.255522,
           "trunk_lean_deg": 0.0
         }
       },
       "E": {
-        "holds": true,
+        "holds": false,
         "n_expected": 12,
-        "n_feasible": 12,
+        "n_feasible": 6,
         "n_tried": 12,
         "worst": {
           "effort_joint": "shoulder_lift",
-          "effort_share": 0.143424,
-          "margin_deg": 15.662973,
-          "margin_joint": "trunk_lean_forward",
-          "neck_bend_deg": 13.466268,
-          "shoulder_lift_deg": 84.60006,
+          "effort_share": 0.145832,
+          "margin_deg": 11.313546,
+          "margin_joint": "forearm_rotation",
+          "neck_bend_deg": 12.706438,
+          "shoulder_lift_deg": 80.247612,
           "trunk_lean_deg": 0.0
         }
       }
     },
     "poses": {
-      "A": "--pose=2.150101438164711,31.373960077762604,-11.644508466124535,57.298151291906834,-51.75266548991203,-3.344943467527628",
-      "B": "--pose=-8.011026106813993,39.41792909932168,35.84006910931887,-43.59283397214492,60.0,6.509522124196108",
-      "C": "--pose=48.514388638857845,50.0,-0.42387020868829417,-47.83780132493919,-32.3422735595998,18.961200169578532",
-      "D": "--pose=-3.6320424266159534,43.11625393573195,48.988383300602436,40.62422443181276,29.29471828043461,-45.71416849270463",
-      "E": "--pose=15.154882498658692,27.792193451166586,42.64711377826415,59.30028023404853,-11.087852985792699,71.72366530643335"
+      "A": "--pose=2.150101438164711,31.373960077762604,-11.644508466124535,73.64907564595342,-51.75266548991203,-3.344943467527628",
+      "B": "--pose=-5.895479536459952,12.944389744478771,60.0,42.23886904259477,29.250045268818184,63.267977557645686",
+      "C": "--pose=11.838917943958283,14.899141488741082,27.755779427461114,42.5639765100601,21.85990366694362,-34.42894408915903",
+      "D": "--pose=-9.330197577451225,25.491445046277992,-40.0,75.40536066554083,-31.084200624286243,-90.0",
+      "E": "--pose=53.46103221178055,33.246570620685816,56.68490896001458,18.951942566782236,5.7229747250676155,52.25078009068966"
     }
   }
 }

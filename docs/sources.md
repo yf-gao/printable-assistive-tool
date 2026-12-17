@@ -442,7 +442,7 @@ Pose search (`[search]`).
 | `search.toward_fingers_mm` | [-40, 60] | estimate | Not checked. | estimate |
 | `search.out_of_palm_mm` | [5, 50] | estimate | Not checked. | estimate |
 | `search.toward_thumb_mm` | [-40, 60] | estimate | Not checked. | estimate |
-| `search.swing_toward_fingers_deg` | [-90, 90] | estimate | Not checked. | estimate |
+| `search.swing_toward_fingers_deg` | [0, 90] | estimate | Not checked. Below 0 the utensil points back toward the wrist, which the project's owner judged not a natural hold (`docs/validation.md`, "Owner checkpoint"). | estimate |
 | `search.tilt_up_deg` | [-60, 60] | estimate | Not checked. | estimate |
 | `search.roll_deg` | [-90, 90] | estimate | Not checked. | estimate |
 | `search.hand_overlap_mm` | 2 | estimate | Not checked. | estimate |

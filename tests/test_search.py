@@ -10,11 +10,11 @@ import pytest
 
 from conftest import TEST_POSE
 from easybite.evaluate import RunConfig, as_dict, build, evaluate_pose
-from easybite.pose import POSE_FIELDS, Pose
+from easybite.pose import POSE_FIELDS, Pose, pose_matrix
 from easybite.report import check_words
 from easybite.scene import SceneSetup
-from easybite.search import Robustness, SearchSettings, check_pose_error, nondominated, sample_poses, search, \
-    search_settings, thin
+from easybite.search import Robustness, SearchSettings, _round2_poses, check_pose_error, nondominated, sample_poses, \
+    search, search_settings, thin
 from easybite.threads import THREAD_VARIABLES
 from easybite.values import ConfigError, load_defaults, with_overrides
 from standins import CALL_LOG, FIRST_POSE, NEAR_LIMIT_S, crashing_evaluate, environment_evaluate, fake, \
@@ -78,6 +78,15 @@ def test_samples_are_repeatable_and_in_bounds():
     assert len(set(a)) == 50
     assert sample_poses(24, D)[:16] == sample_poses(16, D)
     assert sample_poses(16, D, seed=1) != sample_poses(16, D)
+
+
+def test_no_searched_pose_points_the_utensil_back_toward_the_wrist():
+    # The handle's direction in the palm frame is the first column; its x part is positive toward the fingers.
+    back = Pose(1.8, 37.3, -22.6, -50.3, -28.5, 13.0)              # the owner checkpoint's pose B
+    assert pose_matrix(back)[0, 0] < -0.5
+    edge = fake(30, 3, pose=Pose(0, 15, 20, 0, 0, 0))              # round 2 moves this one either way
+    for p in sample_poses(300, D) + _round2_poses([edge], 200, 100, D):
+        assert pose_matrix(p)[0, 0] >= -1e-9
 
 
 def test_nondominated_and_thin():

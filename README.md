@@ -167,18 +167,21 @@ A **search** scores hundreds of poses, in parallel on all but two of the
 computer's processor cores, and is much slower:
 
 - The default search (spoon, seven food positions, 200 + 100 poses) took
-  **about 2 hours** (7358 s) on a 24-core computer.
+  **about 2 hours** (7358 s) on a 24-core computer. That was measured when
+  the search still tried holds pointing the utensil back toward the wrist,
+  which it no longer does.
 - A single pose can take up to 15 minutes before it is stopped and
   reported as an error.
 
 Try a small search first. This one, with the fork, one food position and
-24 + 12 poses, took **6 minutes** (367 s) on the same 24-core computer:
+24 + 12 poses, took **6 to 11 minutes** in two runs (367 s, and 649 s with
+other work running) on the same 24-core computer:
 
 ```
 uv run easybite search --utensil fork --radius 0 --poses 24,12
 ```
 
-It tried 36 poses (21 feasible, 15 rejected because the utensil passed
+It tried 36 poses (19 feasible, 17 rejected because the utensil passed
 through the hand) and printed a short list of five, with each pose's
 exact numbers for `--pose`. With fewer cores it takes longer. A search
 that tries only 36 poses can easily miss better ones, and the output says

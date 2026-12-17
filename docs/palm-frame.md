@@ -42,6 +42,8 @@ end by that much.
 - **Swing toward fingers** (`swing_toward_fingers_deg`): turns the handle
   within the plane of the palm, from pointing toward the thumb to pointing
   toward the fingers. At 90° the handle points along the fingers.
+  Below 0° it points back toward the wrist; the search does not try those
+  poses, but you can score one.
 - **Tilt up** (`tilt_up_deg`): lifts the working end away from the palm plane
   toward the back of the hand. At 90° the handle stands straight up from the
   back of the hand.

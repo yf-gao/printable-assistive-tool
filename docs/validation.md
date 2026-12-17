@@ -31,6 +31,11 @@ speed runs quoted below were kept as `search-speed-200-100/` and
 | bowl search (added) | 77 of 300 poses feasible | the bowl can be eaten from, but its robust poses are poor ones |
 | 6. the default search within 15 minutes | **fails** | 7358 s; 2813 s even with 24 + 12 poses; cannot fit by lowering the rounds |
 
+All searches in this document were run before the search stopped trying
+holds that point the utensil back toward the wrist (see "Owner checkpoint"),
+with a swing range of −90° to 90°. They have not been rerun; their counts,
+times and short lists would differ now.
+
 Run on 2026-12-17: `uv run pytest -m validation -v -k test_search_speed`
 (twice, with the round sizes below), then
 `uv run pytest -m validation -v -k "not test_search_speed"` with the first
@@ -962,3 +967,68 @@ search named below are kept in this repository under `docs/img/`):
    --utensil fork --from-edge … --sideways … --radius … --pose=…`), and
    check that its row equals the row on the screen.
 9. Judge whether the layout, the playback and the ghost are usable.
+
+## Owner checkpoint
+
+This is a stand-in check by the project's owner, who does not have the
+condition. It is not evidence for a person with a fixed wrist.
+
+Two short-listed poses from check 3's search (wrist fixed straight, spoon,
+plate 20 cm from the edge and 5 cm toward the eating arm) were taken as far
+apart as the short list allows on shoulder lift and trunk lean, scored again
+on the final code, and exported as reference files:
+
+| pose | six pose numbers (mm, mm, mm, °, °, °) | shoulder lift | trunk lean | neck bend | sort order | RULA | nearby poses that still work (of 12) |
+|---|---|---|---|---|---|---|---|
+| A | 60.0, 36.5, 37.7, 67.1, −49.7, −23.7 | 63° | 0° | 16° | 0.221 | 3 | 7 |
+| B | 1.8, 37.3, −22.6, −50.3, −28.5, 13.0 | 110° | 5° | 14° | 0.476 | 4 | 10 |
+
+The model ranks A as the easier pose. Over the whole bite the forearm in
+pose B passes in front of the face at 52 mm or more from the head (measured
+on the saved movement; the solver does not check that pair).
+
+The owner's report, 2026-12-17, after the two movements were also rendered
+as animations from the saved results: "A is better then B. The way of
+holding the spoon in B is not natural. I may be better to eliminate that
+option in searching."
+
+- The owner's judgement agrees with the model's ranking of the two poses.
+- The owner did not say whether the spoon was held at the two poses with a
+  wrist brace, as the checkpoint asks, or whether the judgement rests on the
+  animations. Until that is stated, this is a judgement of the simulated
+  movements, not a report of eating with the holder.
+- Pose B stayed on the short list because the list keeps every pose that no
+  other beats on all five headline measures at once, and B has the smaller
+  neck bend and the larger margin. A pose can therefore be short-listed
+  while being far worse on shoulder lift.
+
+Asked what is not natural about B, the owner answered: "the direction the
+spoon points in the hand". In B the handle points back toward the wrist
+(about 68% of its length runs that way). The handle points toward the wrist
+exactly when the swing is below 0°, whatever the tilt and roll, so the
+search's swing range was narrowed from −90° to 90° to 0° to 90°
+(`[search] swing_toward_fingers_deg`). Such a pose can still be scored on
+its own. This rule is about the hold only: a pose that points forward can
+still lift the shoulder far (poses C and D of check 3 lift it 93° to 95°).
+
+The search after the change, 2026-12-17: wrist fixed straight, spoon, plate
+20 cm from the edge and 5 cm toward the eating arm, at that one position
+only (`easybite search --condition wrist-fixed-straight --utensil spoon
+--radius 0`). It took 3093 s on 24 cores and tried 300 poses: 117 feasible,
+69 infeasible, 112 rejected, 2 errors.
+
+| pose | swing | shoulder lift | trunk lean | neck bend | sort order | RULA | nearby poses that still work (of 12) |
+|---|---|---|---|---|---|---|---|
+| A | 57° | 69° | 0° | 17° | 0.249 | 3 | 12 |
+| B | 22° | 88° | 0° | 13° | 0.307 | 3 | 12 |
+| C | 89° | 77° | 0° | 17° | 0.265 | 3 | 12 |
+| D | 54° | 75° | 0° | 11° | 0.341 | 3 | 9 |
+| E | 8° | 96° | 0° | 13° | 0.353 | 3 | 12 |
+
+Every short-listed pose points the utensil forward. These labels are new:
+pose A here is not the checkpoint's pose A. The checkpoint's pose A, which
+also points forward, still has the lower shoulder lift (63°) and sort order
+(0.221), and those are its worst over seven plate positions, where this
+search tested one. A search tries only some of the possible poses, so it can
+miss a better one that is known. The numbers of nearby poses cannot be
+compared between the two searches for the same reason.
