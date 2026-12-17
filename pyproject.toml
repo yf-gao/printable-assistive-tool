@@ -31,4 +31,7 @@ packages = ["src/easybite"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: solves whole bites (minutes each)"]
+markers = [
+    "slow: solves whole bites (minutes each)",
+    "validation: compares the model with published eating data (about 5.5 hours); run only with -m validation",
+]

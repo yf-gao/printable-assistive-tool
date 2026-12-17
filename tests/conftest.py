@@ -20,6 +20,17 @@ from easybite.values import load_defaults, with_overrides
 TEST_POSE = Pose(0, 15, 20, 20, 0, 0)
 
 
+def pytest_collection_modifyitems(config, items):
+    """Leave the validation tests (about 5.5 hours) out unless the -m expression names them."""
+    if "validation" in (config.getoption("markexpr") or ""):
+        return
+    kept = [item for item in items if item.get_closest_marker("validation") is None]
+    left_out = [item for item in items if item.get_closest_marker("validation") is not None]
+    if left_out:
+        config.hook.pytest_deselected(items=left_out)
+        items[:] = kept
+
+
 def build(conditions=(), utensil="spoon", pose=TEST_POSE, dish=("plate", 0.20, 0.05),
           person=Person(), **overrides):
     """A ``SimModel`` with the example utensil at ``pose`` and one dish ``(kind, from_edge_m, sideways_m)``.
