@@ -119,7 +119,7 @@ def test_editable_values_list_condition_fields_bite_values_and_cost_balances():
     assert by_key["joint.shoulder_lift.strength_scale"].value == 0.3
     assert {r.key for r in rows if r.group == "movement"} == {f"joint.{j}.weight" for j in run_settings(RunConfig()).joints}
     weight = by_key["joint.shoulder_lift.weight"]
-    assert weight.source == "Kee and Karwowski 2003"
+    assert weight.source == "estimate (ranks from Kee and Karwowski 2003)"
     bite = {r.key for r in rows if r.group == "bite"}
     assert {"bite.food_mass_g", "bite.fork_press_force_n", "bite.position_tolerance_mm",
             "bite.spoon_level_tolerance_deg"} <= bite and "bite.reach_in_s" not in bite

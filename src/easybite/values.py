@@ -1,7 +1,9 @@
 """Sourced numbers, unit conversions, default loading and notice text.
 
 Every number easybite uses carries a source: a citation, "estimate",
-"definition" or "user". In TOML files a number is written
+"definition" or "user". An estimate informed by a source it is not read
+from names that source in brackets ("estimate (ranks from Kee and
+Karwowski 2003)"); it is still an estimate. In TOML files a number is written
 ``{ value = ..., source = "..." }``; in Python it becomes a ``Sourced``.
 """
 

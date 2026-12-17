@@ -12,7 +12,10 @@
 #   the published value is model_sign * (model angle) + model_offset.
 #   check = true: compared in test_healthy_eating_ranges_fall_inside_published_ranges.
 # Each [[orthosis]] is one row of the orthosis study's Table 1 (maximum angle over
-# the feeding cycle, free and with the wrist restricted).
+# the feeding cycle, free and with the wrist restricted). model_joint and model_sign
+# mean what they mean for a [[measure]]; model_sign = -1.0 where the study's motion
+# is the model joint's negative direction (shoulder external rotation, supination,
+# wrist extension, radial deviation). Only the direction of each change is compared.
 
 [studies.nakatake2021]
 citation = "Nakatake J, Totoribe K, Arakawa H, Chosa E. Exploring whole-body kinematics when eating real foods with the dominant hand in healthy adults. PLoS One 2021;16(10):e0259184. doi:10.1371/journal.pone.0259184 (PMC8553040)"
@@ -1018,6 +1021,7 @@ restricted_mean = 13.0
 restricted_sd = 22.0
 p = "<0.01"
 model_joint = "shoulder_rotation"
+model_sign = -1.0
 
 [[orthosis]]
 motion = "shoulder abduction"
@@ -1063,6 +1067,7 @@ restricted_mean = 78.0
 restricted_sd = 14.0
 p = "0.50"
 model_joint = "forearm_rotation"
+model_sign = -1.0
 
 [[orthosis]]
 motion = "wrist extension"
@@ -1072,6 +1077,7 @@ restricted_mean = 34.0
 restricted_sd = 2.0
 p = "0.45"
 model_joint = "wrist_bend"
+model_sign = -1.0
 
 [[orthosis]]
 motion = "wrist radial deviation"
@@ -1081,3 +1087,4 @@ restricted_mean = 2.0
 restricted_sd = 3.0
 p = "0.76"
 model_joint = "wrist_side"
+model_sign = -1.0

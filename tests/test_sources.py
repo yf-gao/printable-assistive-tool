@@ -80,6 +80,19 @@ def _person_numbers() -> list[tuple[str, Sourced]]:
     return [(f"person.{k}", Sourced(float(defaults[k]), "estimate")) for k in ("height_cm", "weight_kg")]
 
 
+def _status(source: str) -> str:
+    """The status a number's source asks for: ``estimate`` also for ``"estimate (ranks from …)"``.
+
+    That form is an estimate informed by a retrieved source (the joint
+    weights: ranks from Kee and Karwowski 2003 mapped by judgement onto the
+    model's joints, and for people with these conditions still an estimate,
+    spec section 6). It is counted with the estimates, not as a citation.
+    """
+    if source == "estimate" or (source.startswith("estimate (") and source.endswith(")")):
+        return "estimate"
+    return source if source == "definition" else "verified"
+
+
 def _same(a, b) -> bool:
     if isinstance(a, tuple) or isinstance(b, tuple):
         return isinstance(a, tuple) and isinstance(b, tuple) and len(a) == len(b) \
@@ -89,7 +102,7 @@ def _same(a, b) -> bool:
 
 def test_every_cited_number_is_listed_as_verified():
     rows = parse_sources_md()
-    cited = [(k, s) for k, s in all_sourced_numbers() if s.source not in {"estimate", "definition"}]
+    cited = [(k, s) for k, s in all_sourced_numbers() if _status(s.source) == "verified"]
     assert cited                                                   # Task 18 verified some
     for key, s in cited:
         assert rows[key].status == "verified", key
@@ -106,8 +119,7 @@ def test_every_row_matches_the_data():
         assert key in data, f"{key} is listed but is not a number of the model"
         s = data[key]
         assert _same(row.value, s.value) and row.source == s.source, key
-        expected = s.source if s.source in {"estimate", "definition"} else "verified"
-        assert row.status == expected, key
+        assert row.status == _status(s.source), key
 
 
 def test_parse_reads_only_the_sources_tables(tmp_path):
@@ -121,3 +133,15 @@ def test_parse_reads_only_the_sources_tables(tmp_path):
     ]), encoding="utf-8")
     assert parse_sources_md(md) == {"a.b": Row(2.0, "estimate", "estimate"),
                                     "a.c": Row((0.1, 0.2), "Someone 1999", "verified")}
+
+
+def test_the_joint_weights_are_estimates_informed_by_their_source():
+    # Spec section 6: for people with arthritis the weights stay marked "estimate" though they have a citation.
+    rows = parse_sources_md()
+    weights = {k: s for k, s in all_sourced_numbers() if k.startswith("joints.") and k.endswith(".weight")}
+    assert len(weights) == 11
+    for key, s in weights.items():
+        assert s.source == "estimate (ranks from Kee and Karwowski 2003)", key
+        assert rows[key].status == "estimate" and "[KK]" in SOURCES_MD.read_text(encoding="utf-8")
+    assert _status("estimate (ranks from Kee and Karwowski 2003)") == "estimate"
+    assert _status("Kee and Karwowski 2003") == "verified" and _status("estimate") == "estimate"

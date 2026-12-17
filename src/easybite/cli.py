@@ -27,11 +27,11 @@ anything is solved, so a folder that cannot be made stops the run at once.
 Importing this module sets the thread-count variables to one
 (``threads.one_numerical_thread``) before its own imports load NumPy,
 SciPy, CasADi and MuJoCo, so every command solves with one numerical thread
-and gives the same numbers on any machine; ``main`` sets them again. It has
-to happen here, at import: the console script imports this module, and
-with it NumPy and SciPy, before it calls ``main``. Nothing else runs at
-import: the search's worker processes are started with ``spawn``, which may
-import this module again.
+and gives the same numbers whatever the number of cores; ``main`` sets them
+again. It has to happen here, at import: the console script imports this
+module, and with it NumPy and SciPy, before it calls ``main``. Nothing else
+runs at import: the search's worker processes are started with ``spawn``,
+which may import this module again.
 """
 
 from __future__ import annotations

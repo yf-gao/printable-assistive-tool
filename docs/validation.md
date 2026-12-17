@@ -135,7 +135,9 @@ turn. Both are recorded here so a reader can judge. Neither was chosen by
 looking at any model-versus-published number, and no bite was solved while
 choosing either. `tools/grip_geometry.py` prints each grip's landmarks and
 per-shape clearances (saved in `results/validation/grip-geometry/`) and
-draws it (`.superpowers/…/renders/task18b-grip-{first,corrected}-*.png`).
+draws it from five sides; one view of each grip is kept in this repository
+([first grip](img/validation-grip-first.png),
+[corrected grip](img/validation-grip-corrected.png)).
 
 The model's hand (relaxed posture, 1.70 m person, palm frame of
 `docs/palm-frame.md`, in mm): the palm solid spans x −51 to 51, y −28 to 0,
@@ -187,8 +189,9 @@ the anatomy of a pen (dynamic tripod) grasp, not from any joint angle:
 What a rigid relaxed hand cannot represent: its fingers do not close on the
 handle. In a real pen grasp the thumb and index pads press on the handle
 and the middle finger supports it from below. Here the thumb tip and the
-index tip are each 33.5 mm from the handle's axis (about 25 mm of gap after
-their radius), and the middle fingertip 55 mm. Overlaps with finger
+index tip are each 33.5 mm from the handle's axis (the table below gives
+the gaps from the spoon's surface: 15.5 mm to the thumb's last segment and
+21.0 mm to the index finger's), and the middle fingertip 55 mm. Overlaps with finger
 segments beyond the knuckles would therefore be accepted (real fingers wrap
 there), but this pose has none.
 
@@ -208,8 +211,9 @@ and degrees. With the rounded pose:
 
 The handle points along (0.69, 0.70, 0.20): toward the fingers and 44°
 out of the palm's plane, as a pen points down from the web. The bowl begins
-about 115 mm from the free end, beyond the index and middle fingertips
-(criterion 4). The bowl's up side is (0.12, −0.63, 0.77), toward the thumb
+about 125 mm from the free end (the neck that joins it to the handle starts
+at 115 mm; `tools/make_example_utensils.py`), beyond the index and middle
+fingertips (criterion 4). The bowl's up side is (0.12, −0.63, 0.77), toward the thumb
 and the back of the hand (criterion 5).
 
 Signed distance from the spoon to each shape of the hand (mm; negative
@@ -300,8 +304,8 @@ corrected grip comes closer on the path (the pitch scoop is within 0.2 mm
 at the stroke's start and end) but cannot bring the spoon level by the
 stroke's end. Whether a different start would succeed, or whether the rigid
 grip, the stroke and the arm's ranges together forbid it, these runs cannot
-tell (a later probe answers it: see "Why the pen grasp has no movement"
-below). People change the spoon's angle in their fingers while they scoop;
+tell (a later probe finds that it looks impossible, from a sampled search
+rather than a proof: see "Why the pen grasp has no movement" below). People change the spoon's angle in their fingers while they scoop;
 the model cannot.
 
 As the task asks, the check stops here for the owner. Neither grip was
@@ -347,8 +351,11 @@ What differs, under those unmatched conditions:
 - The palm-fixed movements raise the arm 76° (pose A) to 96° (test pose)
   from hanging, against about 50° in Inagaki's participants. In the renders
   the elbow is at shoulder height at the mouth.
-- With the test pose the forearm stays pronated throughout, where people
-  turn the palm up toward the mouth; pose A matches people's range.
+- With the test pose the forearm turns between 80° and 147° of pronation
+  (counted from palms forward, as in the table), so it never turns the palm
+  up as far as people do toward the mouth (their least pronation is about
+  23°). Pose A's largest pronation matches people's (103°); its least is
+  50°.
 - The model barely moves the wrist sideways (under 2° over the bite), where
   people's range is 14–21° (Nakatake 2017, men and women).
 - Per phase (Nakatake 2021, S3 and S5), with the test pose the model's
@@ -485,7 +492,7 @@ impossible: with it alone no start succeeds, and with every pair but it
 some starts succeed in every variant. (Other pairs were tried alone only
 in the groups listed.)
 
-### The free-hand bound: the hand alone cannot clear the table
+### The free-hand bound: no placement of the hand alone that was tried clears the table
 
 `OMP_NUM_THREADS=1 MUJOCO_GL=egl uv run python tools/pen_grip_probe/free_hand_bound.py`,
 output `results/validation/pen-grip-probe/free_hand_bound.txt`. The arm is
@@ -516,8 +523,8 @@ the table), stroke middle / end:
 - The control behaves as the solver does: the test pose clears the table in
   pitch and left roll, and fails in right roll at mid-stroke (the variant
   in which no start reached the key instants for it, above).
-- For the pen grasp at the 10° tolerance, the stroke's end cannot be
-  reached with the hand clear of the table in any variant: the best
+- For the pen grasp at the 10° tolerance, no placement found reaches the
+  stroke's end with the hand clear of the table, in any variant: the best
   placement found is 18.7 mm (pitch, left roll) and 15.9 mm (right roll)
   short of the 2 mm needed.
 - In every best placement the spoon is turned by the full tolerance and
@@ -694,10 +701,13 @@ With both styles allowed, the test pose scoops with a **roll** (score
 0.3659). Allowed only a **pitch**, it also finds a movement, scoring 0.3712,
 which is higher, so the cheaper style was the one used.
 
-Off-screen renders of both bites (`.superpowers/…/renders/task18-pitch-*`
-and `task18-roll-*`; stroke start, middle and end at 0.6, 1.1 and 1.6 s,
-mid-carry, mouth and mid-return, each wide and close, the stroke also
-across its heading) show:
+Off-screen renders of both bites (stroke start, middle and end at 0.6,
+1.1 and 1.6 s, mid-carry, mouth and mid-return, each wide and close, the
+stroke also across its heading; four are kept in this repository: the
+pitch scoop at the [stroke's start](img/validation-pitch-stroke-start.png),
+at its [end](img/validation-pitch-stroke-end.png) and
+[at the mouth](img/validation-pitch-mouth.png), and the roll scoop at the
+[stroke's middle](img/validation-roll-stroke-middle.png)) show:
 
 - **Pitch** (heading 104°): the bowl enters the food tip down (the
   handle's axis about 20° below level) and comes out nearly level (2°),
@@ -812,9 +822,9 @@ Every `error` is a pose stopped by the pose timeout
 (`[search] pose_timeout_s`, 900 s): 25 of the 300 poses in the default
 search, 2 of 36 in the smaller one.
 
-**No values of `n_round1` and `n_round2` can meet the limit**, so the
-lowering was stopped after one step and the defaults were put back to
-200 and 100:
+**Lowering `n_round1` and `n_round2` cannot meet the limit while the short
+list has five poses**, so the lowering was stopped after one step and the
+defaults were put back to 200 and 100:
 
 - A round cannot end before its slowest pose, and one pose may run up to
   the pose timeout, which is itself 900 s. Round 1 of the smaller search
@@ -880,8 +890,8 @@ The dish's drop handler (dragging) and the dish's position fields are
 covered by Task 19's tests; a real pointer drag is not.
 
 **Seen in headless Firefox** (driven over WebDriver BiDi from a scratch
-script; screenshots `task20-*.png` under
-`.superpowers/sdd/2026-12-16-eating-movement-simulation/renders/`):
+script; the screenshots were working files, and the two of the real
+search named below are kept in this repository under `docs/img/`):
 
 - the starting posture drawn before a run holds the hand and the utensil
   above the table, with the caption saying it is not a result, for the
@@ -916,12 +926,12 @@ script; screenshots `task20-*.png` under
   rejected poses go in well under a second each, so the first 11 were
   scored within the first second). A page opened during the run showed
   the run with "Scored 204 of 301 poses · 0:09:04 elapsed", Cancel and the
-  poses found so far (`task20-real-search-running.png`). After Cancel, within
+  poses found so far ([screenshot](img/validation-real-search-running.png)). After Cancel, within
   a few seconds the page showed the short list built from the 204 poses
   that had finished (A to E and "your pose", A playing), "204 poses were
   tried. A better pose outside those tried may exist. The search was
   cancelled before it finished." and "106 feasible, 5 infeasible,
-  93 rejected, 0 error" (`task20-real-search-cancelled.png`); all 22
+  93 rejected, 0 error" ([screenshot](img/validation-real-search-cancelled.png)); all 22
   worker processes had ended. The pose-error checks had not started, so
   each short-listed pose read "did not hold: 0/0", which wrongly suggested
   a failed check. That was corrected afterwards: a pose whose check never

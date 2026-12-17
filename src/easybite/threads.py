@@ -1,4 +1,9 @@
-"""One numerical thread, so the same setup gives the same numbers on any machine.
+"""One numerical thread, so the same setup gives the same numbers whatever the number of cores.
+
+Only that independence was shown: on one 24-core machine the same result
+file came out with the thread-count variables set to 8 and with them
+unset. Whether other processors, systems or library builds give the same
+last digits has not been tested.
 
 The linear algebra under the solver (the OpenBLAS that CasADi bundles for
 IPOPT and MUMPS) adds up numbers in an order that depends on how many

@@ -17,7 +17,7 @@ range_max    = { value = 60, source = "estimate" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 150, source = "estimate" }
 strength_neg = { value = 150, source = "estimate" }
-weight       = { value = 2, source = "Kee and Karwowski 2003" }
+weight       = { value = 2, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.trunk_lean_side]
 range_min    = { value = -35, source = "estimate" }
@@ -25,7 +25,7 @@ range_max    = { value = 35, source = "estimate" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 150, source = "estimate" }
 strength_neg = { value = 150, source = "estimate" }
-weight       = { value = 6, source = "Kee and Karwowski 2003" }
+weight       = { value = 6, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.trunk_twist]
 range_min    = { value = -45, source = "estimate" }
@@ -33,7 +33,7 @@ range_max    = { value = 45, source = "estimate" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 150, source = "estimate" }
 strength_neg = { value = 150, source = "estimate" }
-weight       = { value = 2, source = "Kee and Karwowski 2003" }
+weight       = { value = 2, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.neck_bend]
 range_min    = { value = -45, source = "AAOS, Botman et al. 2020" }
@@ -41,7 +41,7 @@ range_max    = { value = 45, source = "AAOS, Botman et al. 2020" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 20, source = "estimate" }
 strength_neg = { value = 20, source = "estimate" }
-weight       = { value = 2, source = "Kee and Karwowski 2003" }
+weight       = { value = 2, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.shoulder_plane]
 range_min    = { value = -30, source = "estimate" }
@@ -49,7 +49,7 @@ range_max    = { value = 130, source = "estimate" }
 neutral      = { value = 30, source = "estimate" }
 strength_pos = { value = 40, source = "estimate" }
 strength_neg = { value = 40, source = "estimate" }
-weight       = { value = 4, source = "Kee and Karwowski 2003" }
+weight       = { value = 4, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.shoulder_lift]
 range_min    = { value = 0, source = "estimate" }
@@ -57,7 +57,7 @@ range_max    = { value = 180, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 50, source = "estimate" }
 strength_neg = { value = 50, source = "estimate" }
-weight       = { value = 1.5, source = "Kee and Karwowski 2003" }
+weight       = { value = 1.5, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.shoulder_rotation]
 range_min    = { value = -90, source = "AAOS, Norkin and White 2016" }
@@ -65,7 +65,7 @@ range_max    = { value = 70, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 30, source = "estimate" }
 strength_neg = { value = 30, source = "estimate" }
-weight       = { value = 4, source = "Kee and Karwowski 2003" }
+weight       = { value = 4, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.elbow_bend]
 range_min    = { value = 0, source = "AAOS, Norkin and White 2016" }
@@ -73,7 +73,7 @@ range_max    = { value = 150, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 80, source = "estimate" }
 strength_pos = { value = 50, source = "estimate" }
 strength_neg = { value = 50, source = "estimate" }
-weight       = { value = 1, source = "Kee and Karwowski 2003" }
+weight       = { value = 1, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.forearm_rotation]
 range_min    = { value = -80, source = "AAOS, Norkin and White 2016" }
@@ -81,7 +81,7 @@ range_max    = { value = 80, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 7, source = "estimate" }
 strength_neg = { value = 7, source = "estimate" }
-weight       = { value = 1, source = "Kee and Karwowski 2003" }
+weight       = { value = 1, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.wrist_bend]
 range_min    = { value = -70, source = "AAOS, Norkin and White 2016" }
@@ -89,7 +89,7 @@ range_max    = { value = 80, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 8, source = "estimate" }
 strength_neg = { value = 8, source = "estimate" }
-weight       = { value = 2, source = "Kee and Karwowski 2003" }
+weight       = { value = 2, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 [joints.wrist_side]
 range_min    = { value = -20, source = "AAOS, Norkin and White 2016" }
@@ -97,7 +97,7 @@ range_max    = { value = 30, source = "AAOS, Norkin and White 2016" }
 neutral      = { value = 0, source = "estimate" }
 strength_pos = { value = 8, source = "estimate" }
 strength_neg = { value = 8, source = "estimate" }
-weight       = { value = 3.5, source = "Kee and Karwowski 2003" }
+weight       = { value = 3.5, source = "estimate (ranks from Kee and Karwowski 2003)" }
 
 # Body segments. Lengths are fractions of stature, masses (*_mass) fractions
 # of body mass, and *_com the centre of mass as a fraction of segment length

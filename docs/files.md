@@ -125,8 +125,8 @@ The joints, with the direction their angle counts as positive:
 | joint | what it is |
 |---|---|
 | `trunk_lean_forward` | the trunk leaning forward from upright |
-| `trunk_lean_side` | the trunk leaning sideways |
-| `trunk_twist` | the trunk turning about its long axis |
+| `trunk_lean_side` | the trunk leaning sideways, toward the eating arm |
+| `trunk_twist` | the trunk turning about its long axis, the chest turning away from the eating arm |
 | `neck_bend` | the head bending, chin down |
 | `shoulder_plane` | the direction the arm is raised in: 0° out to the side, 90° straight ahead |
 | `shoulder_lift` | the upper arm raised from hanging, in any direction (0° hanging) |
@@ -407,7 +407,7 @@ of the eleven joints, and `sources` keeps a few of its entries.
         "range_min": "AAOS, Norkin and White 2016",
         "strength_neg": "estimate",
         "strength_pos": "estimate",
-        "weight": "Kee and Karwowski 2003"
+        "weight": "estimate (ranks from Kee and Karwowski 2003)"
       }
     },
     "person": {

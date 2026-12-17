@@ -13,7 +13,11 @@ Each row has a **status**:
   rule the row states. Its `source` in the data is a short citation.
 - **estimate**: nobody has checked the number against a source, or no
   readable source gave it. Its `source` in the data is `"estimate"`.
-  Most numbers are estimates.
+  Most numbers are estimates. A few estimates are informed by a source
+  that was retrieved and read, but are not a value it publishes; their
+  `source` names it in brackets, as `"estimate (ranks from Kee and
+  Karwowski 2003)"` for the joint weights, and they are counted with the
+  estimates.
 - **definition**: the number is a choice of method (a sample count, a
   solver setting, a lock that defines a preset), with nothing to look up.
 
@@ -23,7 +27,8 @@ the presets describe.
 
 `tests/test_sources.py` reads the tables below and checks them against the
 data: every number has a row, every row's value and source are the data's,
-and every number with a citation is verified here. Each table has exactly
+and every number with a citation is verified here (an `"estimate (...)"`
+source is an estimate, not a citation). Each table has exactly
 the columns `key | value | source | where in the source | status`; keys
 are the dotted path of the number (`joints.elbow_bend.range_max`,
 `conditions.stiff-elbow.joint.elbow_bend.range_min`). Lists are written
@@ -128,6 +133,13 @@ out.
 | `wrist_bend` | wrist flexion (2), wrist extension (2) | 2 |
 | `wrist_side` | wrist radial deviation (4), ulnar deviation (3) | 3.5 |
 
+The weights are marked as estimates (`"estimate (ranks from Kee and
+Karwowski 2003)"`, status estimate), not as verified numbers: the ranks
+are read from the paper, but turning them into the model's eleven weights
+is a judgement (below), and the design calls for the weights to stay
+estimates for people with arthritis and the other conditions, whatever
+their citation.
+
 Caveats, which apply to every weight row:
 
 - **The ratings come from healthy people holding still postures.** Twenty
@@ -209,6 +221,12 @@ RULA's inputs are this project's estimates; they are in the table below.
 
 Joint ranges, neutral postures, strength limits and weights (`[joints.*]`). Angles in degrees, strengths in N·m.
 
+A strength limit is a hard rule, but like every rule it is checked within
+the solver's tolerance, `solver.feasible_below` (0.05): a movement counts
+as found when each joint's holding torque is at most 1.05 times its
+strength. A found movement may therefore use up to 105% of a joint's
+strength, and a report's "highest effort" can read up to 105%.
+
 | key | value | source | where in the source | status |
 |---|---|---|---|---|
 | `joints.trunk_lean_forward.range_min` | -25 | estimate | Not checked: no AAOS thoracolumbar value was readable in a retrieved source ([H] leaves it blank). The model leans the trunk at the hip, which mixes hip and spine movement. | estimate |
@@ -216,67 +234,67 @@ Joint ranges, neutral postures, strength limits and weights (`[joints.*]`). Angl
 | `joints.trunk_lean_forward.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.trunk_lean_forward.strength_pos` | 150 | estimate | Not checked. | estimate |
 | `joints.trunk_lean_forward.strength_neg` | 150 | estimate | Not checked. | estimate |
-| `joints.trunk_lean_forward.weight` | 2 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: lower back flexion 2 (extension not rated sitting) [KK]. Was 4. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.trunk_lean_forward.weight` | 2 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: lower back flexion 2 (extension not rated sitting) [KK]. Was 4. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.trunk_lean_side.range_min` | -35 | estimate | As trunk_lean_forward.range_min. | estimate |
 | `joints.trunk_lean_side.range_max` | 35 | estimate | As trunk_lean_forward.range_min. | estimate |
 | `joints.trunk_lean_side.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.trunk_lean_side.strength_pos` | 150 | estimate | Not checked. | estimate |
 | `joints.trunk_lean_side.strength_neg` | 150 | estimate | Not checked. | estimate |
-| `joints.trunk_lean_side.weight` | 6 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: lower back lateral bending 6 [KK]. Was 4. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.trunk_lean_side.weight` | 6 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: lower back lateral bending 6 [KK]. Was 4. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.trunk_twist.range_min` | -45 | estimate | As trunk_lean_forward.range_min. | estimate |
 | `joints.trunk_twist.range_max` | 45 | estimate | As trunk_lean_forward.range_min. | estimate |
 | `joints.trunk_twist.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.trunk_twist.strength_pos` | 150 | estimate | Not checked. | estimate |
 | `joints.trunk_twist.strength_neg` | 150 | estimate | Not checked. | estimate |
-| `joints.trunk_twist.weight` | 2 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: lower back rotation 2 [KK]. Was 4. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.trunk_twist.weight` | 2 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: lower back rotation 2 [KK]. Was 4. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.neck_bend.range_min` | -45 | AAOS, Botman et al. 2020 | Cervical extension 45°, AAOS column [H] (cervical spine page, citing Botman et al. 2020, SDC 1); same on [G]. | verified |
 | `joints.neck_bend.range_max` | 45 | AAOS, Botman et al. 2020 | Cervical flexion 45°, AAOS column [H] (cervical spine page); same on [G]. | verified |
 | `joints.neck_bend.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.neck_bend.strength_pos` | 20 | estimate | Not checked. | estimate |
 | `joints.neck_bend.strength_neg` | 20 | estimate | Not checked. | estimate |
-| `joints.neck_bend.weight` | 2 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: neck flexion 2, extension 2 [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.neck_bend.weight` | 2 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: neck flexion 2, extension 2 [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.shoulder_plane.range_min` | -30 | estimate | Not checked: the retrieved pages give no AAOS horizontal abduction or adduction. | estimate |
 | `joints.shoulder_plane.range_max` | 130 | estimate | As range_min. | estimate |
 | `joints.shoulder_plane.neutral` | 30 | estimate | Not checked. | estimate |
 | `joints.shoulder_plane.strength_pos` | 40 | estimate | Not checked. | estimate |
 | `joints.shoulder_plane.strength_neg` | 40 | estimate | Not checked. | estimate |
-| `joints.shoulder_plane.weight` | 4 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: shoulder adduction 4, the arm moved across the body [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.shoulder_plane.weight` | 4 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: shoulder adduction 4, the arm moved across the body [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.shoulder_lift.range_min` | 0 | estimate | 0 is the arm hanging; the coordinate goes no lower. | estimate |
 | `joints.shoulder_lift.range_max` | 180 | AAOS, Norkin and White 2016 | Shoulder flexion 180°, abduction 180°, AAOS column [H] (shoulder page); same on [G]. The model has one shoulder joint, the arm against the trunk, so the whole movement's value is used. Was 150. | verified |
 | `joints.shoulder_lift.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.shoulder_lift.strength_pos` | 50 | estimate | Not checked. | estimate |
 | `joints.shoulder_lift.strength_neg` | 50 | estimate | Not checked. | estimate |
-| `joints.shoulder_lift.weight` | 1.5 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: shoulder flexion 2, abduction 1; mean 1.5 [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.shoulder_lift.weight` | 1.5 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: shoulder flexion 2, abduction 1; mean 1.5 [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.shoulder_rotation.range_min` | -90 | AAOS, Norkin and White 2016 | Shoulder external (lateral) rotation 90°, AAOS column [H] (shoulder page); same on [G]. | verified |
 | `joints.shoulder_rotation.range_max` | 70 | AAOS, Norkin and White 2016 | Shoulder internal (medial) rotation 70°, AAOS column [H] (shoulder page); same on [G]. | verified |
 | `joints.shoulder_rotation.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.shoulder_rotation.strength_pos` | 30 | estimate | Not checked. | estimate |
 | `joints.shoulder_rotation.strength_neg` | 30 | estimate | Not checked. | estimate |
-| `joints.shoulder_rotation.weight` | 4 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: shoulder medial rotation 2, lateral rotation 6; mean 4 [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.shoulder_rotation.weight` | 4 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: shoulder medial rotation 2, lateral rotation 6; mean 4 [KK]. Was 3. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.elbow_bend.range_min` | 0 | AAOS, Norkin and White 2016 | Elbow extension 0°, AAOS column [H] (elbow and forearm page); same on [G]. | verified |
 | `joints.elbow_bend.range_max` | 150 | AAOS, Norkin and White 2016 | Elbow flexion 150°, AAOS column [H] (elbow and forearm page); same on [G]. | verified |
 | `joints.elbow_bend.neutral` | 80 | estimate | Not checked. | estimate |
 | `joints.elbow_bend.strength_pos` | 50 | estimate | Not checked. | estimate |
 | `joints.elbow_bend.strength_neg` | 50 | estimate | Not checked. | estimate |
-| `joints.elbow_bend.weight` | 1 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: elbow flexion 1, the reference rank [KK]. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.elbow_bend.weight` | 1 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: elbow flexion 1, the reference rank [KK]. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.forearm_rotation.range_min` | -80 | AAOS, Norkin and White 2016 | Supination 80°, AAOS column [H] (elbow and forearm page); same on [G]. | verified |
 | `joints.forearm_rotation.range_max` | 80 | AAOS, Norkin and White 2016 | Pronation 80°, AAOS column [H] (elbow and forearm page); same on [G]. | verified |
 | `joints.forearm_rotation.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.forearm_rotation.strength_pos` | 7 | estimate | Not checked. | estimate |
 | `joints.forearm_rotation.strength_neg` | 7 | estimate | Not checked. | estimate |
-| `joints.forearm_rotation.weight` | 1 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: elbow supination 1, pronation 1 [KK]. Was 1.5. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.forearm_rotation.weight` | 1 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: elbow supination 1, pronation 1 [KK]. Was 1.5. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.wrist_bend.range_min` | -70 | AAOS, Norkin and White 2016 | Wrist extension 70°, AAOS column [H] (wrist and hand page); same on [G]. | verified |
 | `joints.wrist_bend.range_max` | 80 | AAOS, Norkin and White 2016 | Wrist flexion 80°, AAOS column [H] (wrist and hand page); same on [G]. | verified |
 | `joints.wrist_bend.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.wrist_bend.strength_pos` | 8 | estimate | Not checked. | estimate |
 | `joints.wrist_bend.strength_neg` | 8 | estimate | Not checked. | estimate |
-| `joints.wrist_bend.weight` | 2 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: wrist flexion 2, extension 2 [KK]. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.wrist_bend.weight` | 2 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: wrist flexion 2, extension 2 [KK]. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 | `joints.wrist_side.range_min` | -20 | AAOS, Norkin and White 2016 | Radial deviation 20°, AAOS column [H] (wrist and hand page); same on [G]. | verified |
 | `joints.wrist_side.range_max` | 30 | AAOS, Norkin and White 2016 | Ulnar deviation 30°, AAOS column [H] (wrist and hand page); same on [G]. | verified |
 | `joints.wrist_side.neutral` | 0 | estimate | Not checked: the cost's preferred angle, chosen for the model. | estimate |
 | `joints.wrist_side.strength_pos` | 8 | estimate | Not checked. | estimate |
 | `joints.wrist_side.strength_neg` | 8 | estimate | Not checked. | estimate |
-| `joints.wrist_side.weight` | 3.5 | Kee and Karwowski 2003 | Table 5 p. 174, sitting: wrist radial deviation 4, ulnar deviation 3; mean 3.5 [KK]. Was 2. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | verified |
+| `joints.wrist_side.weight` | 3.5 | estimate (ranks from Kee and Karwowski 2003) | Table 5 p. 174, sitting: wrist radial deviation 4, ulnar deviation 3; mean 3.5 [KK]. Was 2. Ratings from 20 healthy young men holding still postures; not checked for people with these conditions. | estimate |
 
 ### body
 
@@ -536,6 +554,12 @@ The default person (code constants in `src/easybite/person.py`, not in `defaults
 |---|---|---|---|---|
 | `conditions.wrist-fixed-angle.joint.wrist_bend.locked_at` | 20 | definition | Part of what the preset is: the description says so. | definition |
 | `conditions.wrist-fixed-angle.joint.wrist_side.locked_at` | 0 | definition | Part of what the preset is: the description says so. | definition |
+
+The wrist lock of 20° is toward the palm (flexion, positive `wrist_bend`),
+a chosen angle with no source. Splints and fused wrists are usually set
+with the wrist bent back: the orthosis study in
+[validation.md](validation.md) held about 30° of extension. The direction
+is for the project's owner to confirm; the preset has not been changed.
 
 ### conditions.wrist-fixed-straight
 

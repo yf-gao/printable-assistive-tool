@@ -74,8 +74,9 @@ uv sync
 ```
 
 `uv sync` downloads easybite's packages into a folder `.venv` inside
-`easybite`; nothing is installed elsewhere on your computer. It needs no
-graphics card.
+`easybite`. uv also keeps its own copy of Python 3.12 and a cache of the
+packages it downloaded, in its own folders in your home directory; nothing
+else is installed. It needs no graphics card.
 
 Every command below is run from the `easybite` folder and starts with
 `uv run`.
@@ -223,7 +224,10 @@ over every food position tested.
   and which joint. Small means the movement only just fits.
 - **highest effort**: the largest share of a joint's strength used to hold
   the arm and utensil up, over the arm's joints, and which joint. 100%
-  would be the joint's full strength.
+  would be the joint's full strength. A movement counts as found when every
+  rule holds within the solver's tolerance (`[solver] feasible_below`,
+  0.05), so a found movement may use up to 1.05 times a joint's strength
+  and this cell can read up to 105%.
 - **scoop**: which way the spoon scooped: **pitch** (tip down, then level,
   like a shovel) or **roll** (tipped sideways). Empty for a fork.
 - **sort order (not a verdict)**: the cost the movement was chosen by
@@ -257,25 +261,42 @@ Read these before you trust a result.
   close on the handle. People adjust a spoon in their fingers while they
   scoop; the model cannot.
 - The values for the conditions are typical values. None has been checked
-  on people with those conditions. Of the 225 numbers the model uses, 37
-  were checked against a published source (for healthy adults), 149 are
-  estimates and 39 are choices of method ([docs/sources.md](docs/sources.md)).
+  on people with those conditions. Of the 225 numbers the model uses, 26
+  were checked against a published source (for healthy adults), 160 are
+  estimates (11 of them, the joint weights, are ranks from a published
+  study turned into weights by judgement) and 39 are choices of method
+  ([docs/sources.md](docs/sources.md)).
+- The preset "Wrist fixed at an angle" locks the wrist 20° toward the palm,
+  a chosen angle with no source. Splints usually hold the wrist bent back
+  (the orthosis study in [docs/validation.md](docs/validation.md) held
+  about 30° of extension), so the direction is still to be confirmed;
+  until then, change its angle under **edit values** if it does not fit
+  (a negative angle bends the wrist back).
+- With the bowl ticked, the starting pose (0, 15, 20, 20, 0, 0) has no
+  movement for a healthy person; a search for the bowl found poses that
+  work, but few that survive a small mounting error ("The bowl" in
+  [docs/validation.md](docs/validation.md)).
 
-**What validation found.** The model was compared with published
-measurements of people eating, and its acceptance checks were run on
-2026-12-17. The outcome is mixed. In full in
+**What validation found.** The acceptance checks were run on 2026-12-17
+and the outcome is mixed. The model's movements have **not** been compared
+with published measurements of people eating under matching conditions:
+the check meant to do that could not be made (first point below). They
+were set beside those measurements only for context, under conditions
+that do not match the studies (second and third points). In full in
 [docs/validation.md](docs/validation.md); in short:
 
 - **The model has not been compared with people's measured movements.**
   The check that should have done it (a healthy person holding a spoon in
   an ordinary pen grasp, against published joint angles) **failed**: the
-  model finds no movement for a pen grasp, and a later probe showed why
+  model finds no movement for a pen grasp, and a later probe found that
   one looks impossible. With the spoon held rigidly where a pen grasp holds
   it, and close to level at the end of the scoop, no placement of the hand
   that was tried keeps it clear of the table (a sampled search, not a
-  proof). People turn the spoon in their fingers; the model's fingers do
-  not move. See "Why the pen grasp has no movement" in
-  [docs/validation.md](docs/validation.md).
+  proof). Which input departs from a real pen grasp is left open: the
+  rigid grip, the scoop's required angle and its 10° tolerance, the food's
+  height above the table, or a hand that cannot close on the handle or
+  turn the spoon in its fingers as people do. See "Why the pen grasp has
+  no movement" in [docs/validation.md](docs/validation.md).
 - For context only, under conditions that do not match the studies: the
   model's palm-fixed movements raise the arm to 76–96°, where people eating
   with a free spoon raised it to about 50°. Why is not known.
@@ -295,7 +316,13 @@ measurements of people eating, and its acceptance checks were run on
 
 **Other limits.** One bite is simulated, with one arm (right or left).
 Only a plate and a bowl are modelled. The interface runs on your own
-computer for one person at a time. Linux is the only tested system.
+computer for one person at a time. It has no login and is meant for use
+on your own machine: by default it listens only on this computer
+(`127.0.0.1`), and with `--host` set to another address it warns that
+anyone who can reach that address can use it and upload files; its page's
+live connection accepts any origin, as the interface framework (NiceGUI)
+ships it. easybite has been run on Linux only; Windows and macOS are
+untested.
 
 ## Where the numbers come from
 
@@ -318,8 +345,8 @@ uv run pytest -m "not slow"
 uv run pytest
 ```
 
-The first runs the quick tests (580 tests, about a minute); the second
-runs all the usual tests, including ones that solve real bites (608 tests,
+The first runs the quick tests (627 tests, about a minute); the second
+runs all the usual tests, including ones that solve real bites (655 tests,
 18 minutes here). The comparison with published data runs only on request
 (`uv run pytest -m validation`) and takes about 5.5 hours.
 
