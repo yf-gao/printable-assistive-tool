@@ -923,9 +923,10 @@ script; screenshots `task20-*.png` under
   cancelled before it finished." and "106 feasible, 5 infeasible,
   93 rejected, 0 error" (`task20-real-search-cancelled.png`); all 22
   worker processes had ended. The pose-error checks had not started, so
-  each short-listed pose reads "did not hold: 0/0" (the search's own
-  wording for an unchecked pose, as on the command line). The search was
-  not let run to its end.
+  each short-listed pose read "did not hold: 0/0", which wrongly suggested
+  a failed check. That was corrected afterwards: a pose whose check never
+  ran now reads "not checked" on the page, on the command line and in the
+  saved report. The search was not let run to its end.
 
 **Left for the owner**, in a desktop browser (`uv run easybite gui`):
 

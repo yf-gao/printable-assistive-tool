@@ -210,7 +210,7 @@ Top level:
 | `poses` | one entry per pose, in the order of the table |
 | `user_conditions` | only when a condition file of your own was used: its file name and its text |
 | `utensil_files` | only when a utensil of your own was used: its file names, its description's text and the STL's SHA-256 |
-| `extra` | a search only: `caveat`, `counts` (tried poses by status), `pose_error_checks` and `poses` (each pose's exact numbers, ready for `--pose=`) |
+| `extra` | a search only: `caveat`, `counts` (tried poses by status), `pose_error_checks`, `pose_error_check_words` (each check as the table and the page word it) and `poses` (each pose's exact numbers, ready for `--pose=`) |
 
 Each entry of `poses`:
 
@@ -429,9 +429,17 @@ shown inside an object of its own:
       "infeasible": 0,
       "rejected": 15
     },
+    "pose_error_check_words": {
+      "A": "did not hold: 10/12",
+      "B": "held 12/12",
+      "C": "held 12/12",
+      "D": "held 12/12",
+      "E": "held 12/12"
+    },
     "pose_error_checks": {
       "A": {
         "holds": false,
+        "n_expected": 12,
         "n_feasible": 10,
         "n_tried": 12,
         "worst": {
@@ -446,6 +454,7 @@ shown inside an object of its own:
       },
       "B": {
         "holds": true,
+        "n_expected": 12,
         "n_feasible": 12,
         "n_tried": 12,
         "worst": {
@@ -460,6 +469,7 @@ shown inside an object of its own:
       },
       "C": {
         "holds": true,
+        "n_expected": 12,
         "n_feasible": 12,
         "n_tried": 12,
         "worst": {
@@ -474,6 +484,7 @@ shown inside an object of its own:
       },
       "D": {
         "holds": true,
+        "n_expected": 12,
         "n_feasible": 12,
         "n_tried": 12,
         "worst": {
@@ -488,6 +499,7 @@ shown inside an object of its own:
       },
       "E": {
         "holds": true,
+        "n_expected": 12,
         "n_feasible": 12,
         "n_tried": 12,
         "worst": {
@@ -512,13 +524,17 @@ shown inside an object of its own:
 }
 ```
 
-`counts` gives the tried poses by status. Each pose-error check scored
-the pose 12 more times (`n_tried`), with each of its six numbers in turn
+`counts` gives the tried poses by status. Each pose-error check scores
+the pose 12 more times (`n_expected`), with each of its six numbers in turn
 shifted up and down by 5 mm or 5°, because a hand never sits in a holder
-exactly. `holds` is true only when every shifted pose was feasible, and
-`worst` is the worst headline over the shifted poses that were. `poses`
-gives each short-listed pose's exact numbers, ready to paste after
-`easybite score`.
+exactly; `n_tried` is how many of those were scored. `holds` is true only
+when all 12 were scored and every one was feasible, and `worst` is the
+worst headline over the shifted poses that were. `pose_error_check_words`
+gives each check in the words the terminal and the page use: "held 12/12"
+or "did not hold: 10/12" for a whole check, "not checked" when the search
+was cancelled before the check began, and "checked 7 of 12, cancelled"
+when it was cancelled part-way through it. `poses` gives each short-listed
+pose's exact numbers, ready to paste after `easybite score`.
 
 ## The reference export
 

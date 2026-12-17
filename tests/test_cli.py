@@ -10,7 +10,7 @@ import pytest
 
 from conftest import TEST_POSE, StandInSolver
 from easybite.cli import main
-from easybite.condition import list_presets
+from easybite.condition import list_presets, load_condition, save_condition
 from easybite.evaluate import PoseResult, RunConfig, evaluate_pose
 from easybite.person import Person
 from easybite.pose import Pose
@@ -368,6 +368,25 @@ def test_no_folder_is_made_for_a_run_that_is_refused(capsys, scored, searched, t
     assert cli(capsys, *command, "--radius", "0", *mistake, *folders)[0] == 2
     assert list(tmp_path.iterdir()) == []
     assert scored == [] and searched == []
+
+
+def two_files_called_mine(tmp_path) -> list[str]:
+    """Two different condition files, both called mine.toml, given as ``--condition`` options."""
+    options = []
+    for folder, name in (("a", "stiff-elbow"), ("b", "weak-shoulder")):
+        (tmp_path / folder).mkdir()
+        save_condition(tmp_path / folder / "mine.toml", load_condition(name))
+        options += ["--condition", str(tmp_path / folder / "mine.toml")]
+    return options
+
+
+@pytest.mark.parametrize("command", [["score", "--pose", POSE], ["search", "--poses", "4,0", "--workers", "1"]])
+def test_two_condition_files_of_one_name_are_refused_before_solving(capsys, scored, searched, tmp_path, command):
+    # Final review I5: the refusal came when the result was written, after the run.
+    out = tmp_path / "out"
+    code, _, err = cli(capsys, *command, "--radius", "0", *two_files_called_mine(tmp_path), "--out", str(out))
+    assert code == 2 and "both called mine.toml" in err and len(err.strip().splitlines()) == 1
+    assert scored == [] and searched == [] and not out.exists()
 
 
 # --- view, gui --------------------------------------------------------------------------------------

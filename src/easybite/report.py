@@ -161,7 +161,17 @@ def pose_option(pose: Pose) -> str:
 
 
 def check_words(check: Robustness) -> str:
-    """A pose-error check in words: ``held 12/12`` or ``did not hold: 9/12``."""
+    """A pose-error check in words, the only place it is worded.
+
+    ``held 12/12`` or ``did not hold: 9/12`` for a whole check; ``not
+    checked`` when no shifted pose was tried and ``checked 7 of 12,
+    cancelled`` when the search was cancelled part-way through the check,
+    since neither says anything about the pose.
+    """
+    if check.n_tried == 0:
+        return "not checked"
+    if check.n_tried < check.n_expected:
+        return f"checked {check.n_tried} of {check.n_expected}, cancelled"
     return f"held {check.n_feasible}/{check.n_tried}" if check.holds else \
         f"did not hold: {check.n_feasible}/{check.n_tried}"
 
@@ -177,9 +187,14 @@ def search_rows(result: SearchResult) -> list[tuple[str, PoseResult, Robustness 
 
 
 def search_extra(result: SearchResult, labeled: Sequence[tuple[str, PoseResult, Robustness | None]]) -> dict:
-    """What a search's result file and report keep besides its rows: caveat, counts, checks and each exact pose."""
-    return {"caveat": result.caveat, "counts": result.counts,
-            "pose_error_checks": {label: check for label, _, check in labeled if check is not None},
+    """What a search's result file and report keep besides its rows: caveat, counts, checks and each exact pose.
+
+    Each pose-error check is kept as numbers (``pose_error_checks``) and in
+    the words ``check_words`` gives it (``pose_error_check_words``).
+    """
+    checks = {label: check for label, _, check in labeled if check is not None}
+    return {"caveat": result.caveat, "counts": result.counts, "pose_error_checks": checks,
+            "pose_error_check_words": {label: check_words(check) for label, check in checks.items()},
             "poses": {label: pose_option(r.pose) for label, r, _ in labeled}}
 
 

@@ -243,6 +243,18 @@ def all_rule_values(sim: SimModel, tl: Timeline, choice: ScoopChoice, times: np.
     return out
 
 
+def _finite(values: list[tuple[float, ConstraintValue]]) -> list[tuple[float, ConstraintValue]]:
+    """``values`` unchanged, or ``ValueError`` if any is not a finite number.
+
+    ``max`` passes over a NaN that is not first, so a verdict taken from these
+    values would ignore it; the bite becomes an ``error`` instead.
+    """
+    for t, v in values:
+        if not math.isfinite(v.value):
+            raise ValueError(f"the rule {v.name} ({v.subject}) is not a finite number at {t:.2f} s: {v.value}")
+    return values
+
+
 def _largest(values: Sequence[ConstraintValue]) -> float:
     return max(v.value for v in values)
 
@@ -447,7 +459,7 @@ def _key_attempt(sim: SimModel, tl: Timeline, problem: StageA, start: tuple[np.n
                  params: Params, defaults: dict) -> _KeyAttempt:
     out, Q, choice = problem.solve(*start, params)
     choice = _wrap(choice)
-    values = all_rule_values(sim, tl, choice, np.array(problem.instants), Q, defaults)
+    values = _finite(all_rule_values(sim, tl, choice, np.array(problem.instants), Q, defaults))
     return _KeyAttempt(Q, choice, out.objective, max(v.value for _, v in values), tuple(values))
 
 
@@ -548,7 +560,7 @@ def _refine_variant(sim: SimModel, v: _Variant, defaults: dict, s: _Settings, pa
         out, control, choice = problem.solve(control, choice, params, slots)
         choice = _wrap(choice)
         curve = JointCurve(tl.T, control)
-        values = all_rule_values(sim, tl, choice, fine, curve.at(fine), defaults)
+        values = _finite(all_rule_values(sim, tl, choice, fine, curve.at(fine), defaults))
         _, worst = max(values, key=lambda tv: tv[1].value)
         if worst.value <= s.feasible_below:
             measured = _measure(sim, tl, choice, curve, fine, params, defaults)

@@ -168,7 +168,8 @@ def search_settings(defaults: dict) -> SearchSettings:
 class Robustness:
     holds: bool                    # every shifted pose was tried and is feasible
     n_feasible: int
-    n_tried: int
+    n_tried: int                   # fewer than n_expected only when the search was cancelled during the check
+    n_expected: int                # the shifted poses of a whole check: each pose number up and down
     worst: Headline | None         # the worst headline over the feasible shifted poses; None if none is
 
 
@@ -287,7 +288,7 @@ def _pose_error_poses(pose: Pose, defaults: dict) -> list[Pose]:
 def _robustness(results: Sequence[PoseResult], n_expected: int) -> Robustness:
     feasible = [r for r in results if r.status == "feasible"]
     return Robustness(holds=len(results) == n_expected and len(feasible) == n_expected,
-                      n_feasible=len(feasible), n_tried=len(results),
+                      n_feasible=len(feasible), n_tried=len(results), n_expected=n_expected,
                       worst=worst([r.worst for r in feasible]) if feasible else None)
 
 
@@ -525,11 +526,20 @@ class _Pool:
 # --- the search -------------------------------------------------------------------------------------------
 
 def _checked_defaults(cfg: RunConfig) -> dict:
-    """``run_defaults(cfg)`` after the checks that would otherwise fail in every worker."""
+    """``run_defaults(cfg)`` after the checks that would otherwise fail in every worker or after a round.
+
+    Every ``[search]`` number is read here, so a mistake in one is raised
+    before any pose is scored, not after the rounds that come before its use.
+    """
     defaults = run_defaults(cfg)
     validate_scene(cfg.scene, defaults)
     run_settings(cfg, defaults)
     _bounds(defaults)
+    search_settings(defaults)
+    number(defaults, "search", "round2_spread", least="positive")
+    _per_field(defaults, "thin_unit_mm", "thin_unit_deg")
+    _per_field(defaults, "shift_mm", "shift_deg")
+    number(defaults, "search", "hand_overlap_mm", least="zero")
     return defaults
 
 

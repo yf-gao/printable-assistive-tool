@@ -43,7 +43,7 @@ from nicegui import app as nicegui_app
 from nicegui import background_tasks, ui
 from nicegui import run as threads
 
-from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_settings
+from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_files, run_settings
 from easybite.gui.panels import SetupPanel
 from easybite.gui.results import ResultsPanel
 from easybite.gui.scene3d import MESH_URL, Playback, SceneView, mesh_folder
@@ -130,10 +130,18 @@ class Runs:
         self._tried: list[PoseResult] = []
 
     def start(self, kind: str, cfg: RunConfig, pose: Pose) -> tuple[bool, str]:
-        """Start a ``"score"`` or a ``"search"`` of ``pose`` with ``cfg``; ``(False, why)`` while another runs."""
+        """Start a ``"score"`` or a ``"search"`` of ``pose`` with ``cfg``; ``(False, why)`` while another runs.
+
+        The files a saved result keeps (``run_files``) are checked first, so a
+        refusal there comes before the run rather than when its report is saved.
+        """
         allowed, message = can_start(self.state)
         if not allowed:
             return allowed, message
+        try:
+            run_files(cfg)
+        except ConfigError as e:
+            return False, f"Fix the setup first: {e}"
         self.state = RunState(running=True, kind=kind, cfg=cfg, started_at=time.monotonic(),
                               progress=(0, 1 if kind == "score" else 0))
         self._events, self._cancel = queue.Queue(), threading.Event()

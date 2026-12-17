@@ -18,7 +18,7 @@ from collections.abc import Callable
 from nicegui import events, ui
 
 from easybite.gui.state import RunState, is_playable, table_rows
-from easybite.report import COLUMNS, check_words
+from easybite.report import COLUMNS
 
 CANCEL = "Cancel"
 EXPORT = "Export reference file"
@@ -171,13 +171,12 @@ class ResultsPanel:
         self.caveat.set_text(run.caveat)
         self.caveat.set_visibility(bool(run.caveat))
         counts = (run.extra or {}).get("counts")
-        checks = (run.extra or {}).get("pose_error_checks") or {}
+        checks = (run.extra or {}).get("pose_error_check_words") or {}
         words = []
         if counts:
             words.append("Tried poses by status: " + ", ".join(f"{n} {status}" for status, n in counts.items()) + ".")
         if checks:
-            words.append("Pose-error checks: " + "; ".join(f"{label} {check_words(check)}"
-                                                           for label, check in checks.items()) + ".")
+            words.append("Pose-error checks: " + "; ".join(f"{label} {check}" for label, check in checks.items()) + ".")
         self.counts.set_text(" ".join(words))
         self.counts.set_visibility(bool(words))
         self._render_actions(run)

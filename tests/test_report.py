@@ -3,6 +3,7 @@ import json
 import math
 import re
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -16,9 +17,10 @@ from easybite.evaluate import FEASIBLE_REASON, REJECTED_REASON, PointResult, Pos
 from easybite.measures import Headline, measure_bite
 from easybite.person import Person
 from easybite.problems import segment_grid
-from easybite.report import COLUMNS, SCHEMA_VERSION, notices, result_cells, result_dict, terminal_table, \
-    write_report_html, write_result_json
+from easybite.report import COLUMNS, SCHEMA_VERSION, check_words, notices, result_cells, result_dict, search_extra, \
+    terminal_table, write_report_html, write_result_json
 from easybite.scene import SceneSetup
+from easybite.search import Robustness
 from easybite.solver import BiteResult, StyleAttempt, _measure, phase_at
 from easybite.symbolic import params_of
 from easybite.values import NOTICE, TABLE_REST_NOTE, load_defaults
@@ -391,3 +393,25 @@ def test_sources_of_the_person(feasible):
     cfg = RunConfig(person=Person(height_cm=158.0, arm="left"), scene=SceneSetup(radius_cm=0.0))
     assert result_dict(cfg, [("A", feasible)])["sources"]["person"] == \
         {"height_cm": "user", "weight_kg": "estimate", "arm": "user"}
+
+
+# --- the pose-error check in words (final review I7) ------------------------------------------------------
+
+@pytest.mark.parametrize("n_feasible, n_tried, holds, words", [
+    (12, 12, True, "held 12/12"), (9, 12, False, "did not hold: 9/12"), (0, 0, False, "not checked"),
+    (5, 5, False, "checked 5 of 12, cancelled"), (3, 7, False, "checked 7 of 12, cancelled")])
+def test_check_words(n_feasible, n_tried, holds, words):
+    assert check_words(Robustness(holds, n_feasible, n_tried, 12, None)) == words
+
+
+def test_a_searchs_check_words_reach_the_result_file_and_the_report(tmp_path, cfg, feasible):
+    result = SimpleNamespace(caveat="1 poses were tried.", counts={"feasible": 1})
+    labeled = [("A", feasible, Robustness(False, 0, 0, 12, None)), ("B", feasible, Robustness(False, 4, 4, 12, None))]
+    extra = search_extra(result, labeled)
+    assert extra["pose_error_check_words"] == {"A": "not checked", "B": "checked 4 of 12, cancelled"}
+    rows = [(label, r) for label, r, _ in labeled]
+    write_result_json(tmp_path / "result.json", cfg, rows, extra)
+    write_report_html(tmp_path / "report.html", cfg, rows, extra)
+    assert read_json(tmp_path / "result.json")["extra"]["pose_error_check_words"] == extra["pose_error_check_words"]
+    page = (tmp_path / "report.html").read_text()
+    assert "not checked" in page and "checked 4 of 12, cancelled" in page and "did not hold" not in page

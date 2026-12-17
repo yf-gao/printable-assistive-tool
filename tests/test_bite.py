@@ -105,6 +105,12 @@ def test_strength_values_one_per_free_joint():
     locked = build(conditions=["wrist-fixed-straight"])
     vs = [v for v in rule_values(locked, timeline("spoon", "pitch", D), ScoopChoice(), 3.0, locked.neutral_q(), D) if v.group == "strength"]
     assert "wrist_bend" not in {v.subject for v in vs}
+def test_a_nan_strength_value_is_kept_not_dropped():
+    # The larger of a joint's two directions is taken with a NaN kept, so the solver's finiteness check sees it.
+    q = sim.neutral_q() * np.nan
+    vs = [v for v in rule_values(sim, timeline("spoon", "pitch", D), ScoopChoice(), 3.0, q, D, exact_collisions=False)
+          if v.group == "strength"]
+    assert vs and all(math.isnan(v.value) for v in vs)
 def test_food_weight_counts_only_when_food_is_on():
     DH = with_overrides(D, {"bite.food_mass_g": 500}); tl = timeline("spoon", "pitch", D)
     q = Q(shoulder_plane=90, shoulder_lift=70, elbow_bend=40)

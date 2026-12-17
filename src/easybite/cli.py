@@ -50,7 +50,7 @@ one_numerical_thread()      # before the imports below load the numerical librar
 
 from easybite import model
 from easybite.condition import list_presets, load_condition
-from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_settings
+from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_defaults, run_files, run_settings
 from easybite.model import SimModel
 from easybite.person import ARMS, Person
 from easybite.pose import POSE_FIELDS, Pose
@@ -219,6 +219,7 @@ def _score(args: argparse.Namespace) -> int:
     cfg = _config(args)
     pose = _pose(args.pose, "--pose")
     sim = _checked_model(cfg)
+    run_files(cfg)              # the files a saved result keeps: a refusal there comes now, not after solving
     out = _make_folder(args.out, "--out")
     reference = _make_folder(args.export_reference, "--export-reference")
     result = evaluate_pose(cfg, pose, sim)
@@ -257,6 +258,7 @@ def _search(args: argparse.Namespace) -> int:
     if args.workers is not None:
         settings = replace(settings, workers=args.workers)
     _checked_model(cfg)         # a mistake in the run is reported here, once, rather than by every worker
+    run_files(cfg)              # the files a saved result keeps: a refusal there comes now, not after the search
     out = _make_folder(args.out, "--out")
     progress = _ProgressLine(sys.stderr)
     try:

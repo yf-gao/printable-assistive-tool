@@ -388,7 +388,8 @@ def rule_values(sim: SimModel, tl: Timeline, choice: ScoopChoice, t: float, q: n
     out, strength = [], {}
     for (name, group, subject), value in zip(compiled.labels, values):
         if group == "strength":
-            strength[subject] = max(strength.get(subject, -math.inf), float(value))
+            old, value = strength.get(subject, -math.inf), float(value)
+            strength[subject] = value if value > old or math.isnan(value) else old    # max(), keeping a NaN
         else:
             out.append(ConstraintValue(name, group, subject, float(value)))
     out += [ConstraintValue("strength", "strength", joint, value) for joint, value in strength.items()]

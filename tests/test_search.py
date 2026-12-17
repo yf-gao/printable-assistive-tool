@@ -1,5 +1,6 @@
 import multiprocessing
 import os
+import re
 import threading
 import time
 from dataclasses import replace
@@ -10,6 +11,7 @@ import pytest
 from conftest import TEST_POSE
 from easybite.evaluate import RunConfig, as_dict, build, evaluate_pose
 from easybite.pose import POSE_FIELDS, Pose
+from easybite.report import check_words
 from easybite.scene import SceneSetup
 from easybite.search import Robustness, SearchSettings, check_pose_error, nondominated, sample_poses, search, \
     search_settings, thin
@@ -198,6 +200,20 @@ def test_cancel_returns_what_was_solved():
     assert r.caveat == f"{r.tried} poses were tried. A better pose outside those tried may exist. " \
                        f"The search was cancelled before it finished."
     assert len(r.robustness) == len(r.shortlist) and all(not rb.holds for rb in r.robustness)
+    # Cancelled before the checks began: each is "not checked", never a failed check (final review I7).
+    assert all(rb.n_tried == 0 and rb.n_expected == 12 for rb in r.robustness)
+    assert {check_words(rb) for rb in r.robustness} <= {"not checked"}
+
+
+def test_a_check_cut_short_says_how_far_it_got():
+    ev = threading.Event()
+    rounds = SMALL.n_round1 + SMALL.n_round2
+    r = stand_in_search(progress=lambda s: ev.set() if s.done >= rounds + 3 else None, cancel=ev)
+    assert r.cancelled and r.shortlist
+    words = [check_words(rb) for rb in r.robustness]
+    assert any(re.fullmatch(r"checked (\d+) of 12, cancelled", w) for w in words), words
+    assert all(w == "not checked" or re.fullmatch(r"checked \d+ of 12, cancelled", w) or w.startswith(("held 12/12",
+               "did not hold: ")) for w in words), words
 
 
 def test_cancel_does_not_wait_for_running_poses():
@@ -281,6 +297,18 @@ def test_a_configuration_mistake_is_raised_before_any_pose_is_tried():
         stand_in_search(RunConfig(overrides=(("search.roll_deg", (90.0, -90.0)),)))
 
 
+@pytest.mark.parametrize("key, bad", [("search.shift_mm", 0), ("search.shift_deg", -5), ("search.round2_spread", 0),
+                                      ("search.thin_unit_mm", 0), ("search.thin_unit_deg", -90),
+                                      ("search.hand_overlap_mm", -1), ("search.n_round2", 2.5)])
+def test_every_search_number_is_checked_before_any_pose_is_scored(monkeypatch, tmp_path, key, bad):
+    # Final review I5: shift_mm was read only after rounds 1 and 2, round2_spread after round 1.
+    log = tmp_path / "calls.txt"
+    monkeypatch.setenv(CALL_LOG, str(log))
+    with pytest.raises(ConfigError, match=key.replace(".", r"\.")):
+        stand_in_search(RunConfig(overrides=((key, bad),)), evaluate=logging_evaluate)
+    assert not log.exists()
+
+
 def test_a_model_that_cannot_be_built_in_a_worker_raises_its_configuration_error():
     seen = []
     with pytest.raises(ConfigError, match=r"description file .*utensil\.toml not found"):
@@ -305,7 +333,7 @@ def test_pose_error_check_shifts_each_number_both_ways():
     assert rb.worst.trunk_lean_deg == pytest.approx(10 + 0.05 * 5)
     # Out of the palm 12 - 5 = 7 mm is rejected, a roll of 28 + 5 = 33° is infeasible.
     edge = check_pose_error(RunConfig(), Pose(0, 12, 20, 20, 0, 28), D, settings=SMALL, evaluate=stand_in_evaluate)
-    assert edge == Robustness(holds=False, n_feasible=10, n_tried=12, worst=edge.worst) and edge.worst is not None
+    assert edge == Robustness(holds=False, n_feasible=10, n_tried=12, n_expected=12, worst=edge.worst) and edge.worst is not None
 
 
 # --- one real search ---------------------------------------------------------------------------------

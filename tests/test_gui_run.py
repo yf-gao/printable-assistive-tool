@@ -24,7 +24,8 @@ from nicegui.testing.user_simulation import user_simulation
 
 import standins
 from conftest import _element, button, choose, click, edit, set_number, tick
-from easybite.evaluate import PoseResult, evaluate_pose
+from easybite.condition import load_condition, save_condition
+from easybite.evaluate import PoseResult, RunConfig, evaluate_pose
 from easybite.gui import app as gui_app
 from easybite.gui.results import ResultsTable
 from easybite.gui.scene3d import IDLE_CAPTION
@@ -148,6 +149,8 @@ async def test_second_start_refused_and_cancel_keeps_results(user, stand_ins):
     assert multiprocessing.active_children() == []
     kept = labels(user)
     assert kept and kept[0] in ("A", YOUR_POSE) and not any(label.startswith("tried") for label in kept)
+    if "A" in kept:                     # cancelled in round 1, so no pose-error check ran (final review I7)
+        await user.should_see("A not checked")
 
 
 async def test_export_is_offered_only_for_feasible_rows(user, stand_ins):
@@ -222,6 +225,19 @@ async def test_a_setup_with_a_mistake_is_not_run(user, stand_ins):
     await user.open("/"); set_number(user, "Height", 1.7); click(user, "Score this pose")
     await user.should_see("Fix the setup first")
     assert not runs().state.running and stand_ins.scored == []
+
+
+def test_two_condition_files_of_one_name_are_refused_when_the_run_starts(tmp_path):
+    # Final review I5: the page refused them only when the report was saved, after the run.
+    files = []
+    for folder, name in (("a", "stiff-elbow"), ("b", "weak-shoulder")):
+        (tmp_path / folder).mkdir()
+        save_condition(tmp_path / folder / "mine.toml", load_condition(name))
+        files.append(str(tmp_path / folder / "mine.toml"))
+    r = gui_app.Runs()
+    allowed, message = r.start("score", RunConfig(conditions=tuple(files)), GuiState().pose)
+    assert not allowed and "both called mine.toml" in message
+    assert not r.state.running and r.version == 0
 
 
 async def test_a_column_sorts_on_the_server(user, stand_ins):

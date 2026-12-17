@@ -137,6 +137,9 @@ class SimModel:
         q = np.asarray(q, dtype=float)
         if q.shape != (len(JOINTS),):
             raise ValueError(f"a posture has {len(JOINTS)} joint angles, got shape {q.shape}")
+        if not np.all(np.isfinite(q)):
+            bad = ", ".join(name for name, a in zip(JOINTS, q) if not np.isfinite(a))
+            raise ValueError(f"a posture's joint angles must be finite numbers; not finite: {bad}")
         self.data.qpos[:] = q
         self.data.qvel[:] = 0.0
         mujoco.mj_kinematics(self.model, self.data)

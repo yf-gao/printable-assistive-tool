@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+import easybite.curve
+import easybite.problems
 import easybite.solver
 from conftest import Q, Qn, build, found, solve
 from easybite.bite import COLLISION_SCALE_M, ConstraintValue, ScoopChoice, timeline
@@ -291,3 +293,63 @@ def test_the_blocker_is_looked_for_at_the_earliest_failing_instant():
     problem = SimpleNamespace(instants=[load, carry])
     b = easybite.solver._closest_blocker(sim, PITCH, problem, _attempt(values, [bad, bad]), D, S)
     assert b.phase == "load" and b.detail.endswith("at 1.10 s")
+
+
+# --- a non-finite number is an error, never a verdict (final review I4) --------------------------
+
+class _FakeStageA:
+    """Stage A without IPOPT: its answer is ``answer(Q_key)``."""
+
+    def __init__(self, tl, answer):
+        self.instants, self._answer = tuple(tl.key_instants()), answer
+
+    def solve(self, Q_key, choice, params):
+        return SimpleNamespace(objective=0.0, converged=True), self._answer(np.array(Q_key)), choice
+
+
+class _FakeStageB:
+    """Stage B without IPOPT: the curve it is given comes back unchanged."""
+
+    def __init__(self, tl, dt):
+        s = easybite.solver._settings(D)
+        self.times = easybite.problems.segment_grid(tl, dt)
+        self.n = easybite.curve.n_control(tl.T, s.control_spacing)
+
+    def solve(self, control, choice, params, slots):
+        return SimpleNamespace(converged=True), control, choice
+
+
+def _fake_stages(monkeypatch, answer):
+    monkeypatch.setattr(easybite.solver, "_stage_a", lambda sim, tl, defaults, s: _FakeStageA(tl, answer))
+    monkeypatch.setattr(easybite.solver, "_stage_b", lambda sim, tl, dt, defaults, s: _FakeStageB(tl, dt))
+
+
+def test_a_nan_posture_from_stage_a_is_an_error_not_a_crash(monkeypatch):
+    # The final review's probe: stage A's answer replaced by NaN made solve_bite die inside MuJoCo.
+    _fake_stages(monkeypatch, lambda Q_key: np.full_like(Q_key, np.nan))
+    r = solve_bite(build(utensil="fork"), "fork", D)
+    assert r.outcome == "error" and "finite" in r.message, r.message
+
+
+def test_a_nan_rule_value_at_a_later_instant_is_an_error(monkeypatch):
+    # Stage A's key instants are all met; the fine grid has one NaN value after its first instant,
+    # which a plain max() would pass over and call the movement found.
+    sim = build(utensil="fork")
+    keys = set(timeline("fork", None, D).key_instants())
+    met = ConstraintValue("collision", "collision", "hand-table", -1.0)
+
+    def values(sim, tl, choice, t, q, defaults, **kwargs):
+        late = t not in keys and t > 1.0
+        return [met, ConstraintValue("collision", "collision", "utensil-table", math.nan if late else -1.0)]
+    monkeypatch.setattr(easybite.solver, "rule_values", values)
+    _fake_stages(monkeypatch, lambda Q_key: Q_key)
+    r = solve_bite(sim, "fork", D)
+    assert r.outcome == "error" and "finite" in r.message, r.message
+
+
+def test_a_non_finite_posture_is_refused_by_the_model():
+    sim = build()
+    for bad in (np.nan, np.inf):
+        q = sim.neutral_q(); q[3] = bad
+        with pytest.raises(ValueError, match="finite"):
+            sim.set_q(q)
