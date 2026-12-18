@@ -38,7 +38,7 @@ from easybite.utensil import Utensil
 from easybite.values import ConfigError
 
 GROUPS: tuple[str, ...] = ("utensil", "hand", "forearm", "upper_arm", "trunk", "head",
-                           "table", "rim", "dish_floor")
+                           "table", "rim", "dish_floor", "holder")
 SITES: tuple[str, ...] = ("shoulder", "elbow", "wrist", "palm", "mouth", "working_point")
 # Groups whose geoms belong to one dish; only the active dish's count.
 _DISH_GROUPS = ("rim", "dish_floor")
@@ -362,12 +362,29 @@ def _add_utensil(spec: mujoco.MjSpec, utensil: Utensil) -> None:
     body.add_site(name="working_point", pos=list(map(float, utensil.working_point)), quat=list(map(float, quat)))
 
 
+def _add_holder(spec: mujoco.MjSpec, pieces: Sequence[np.ndarray], palm_in_hand: np.ndarray) -> None:
+    """The holder's convex pieces as one body under the hand, at the palm origin with the palm frame's axes.
+
+    Each piece is a vertex array in the palm frame, metres, and becomes the mesh geom ``holder/piece{k}`` in
+    geom group ``COLLISION_ONLY_GROUP``: it takes part in distances and is not drawn.
+    """
+    body = spec.body("hand").add_body(name="holder", pos=list(map(float, palm_in_hand)))
+    for k, vertices in enumerate(pieces):
+        hull = trimesh.convex.convex_hull(np.asarray(vertices, dtype=float))
+        spec.add_mesh(name=f"holder_piece{k}", uservert=hull.vertices.flatten().tolist(),
+                      userface=hull.faces.flatten().tolist())
+        body.add_geom(name=f"holder/piece{k}", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=f"holder_piece{k}",
+                      group=COLLISION_ONLY_GROUP)
+
+
 def build_sim(person: Person, settings: Settings, setup: SceneSetup, utensil: Utensil,
-              defaults: dict) -> SimModel:
+              defaults: dict, holder_pieces: Sequence[np.ndarray] | None = None) -> SimModel:
     """The model of ``person`` seated at the table of ``setup``, holding ``utensil``.
 
     The utensil starts at the zero pose; call ``SimModel.set_pose``. The
     model is for the right arm; a left arm is handled by mirroring elsewhere.
+    ``holder_pieces`` (vertex arrays in the palm frame, metres) add a body ``holder`` of convex mesh geoms
+    for the replay check (``holder/replay.py``); without them the model is exactly what it was.
     """
     validate_scene(setup, defaults)
     dims = body_dims(person, defaults)
@@ -383,6 +400,8 @@ def build_sim(person: Person, settings: Settings, setup: SceneSetup, utensil: Ut
     add_body(spec, dims, settings, hand, setup.seat_height_cm / 100.0)
     add_scene(spec, setup, dims, defaults)
     _add_utensil(spec, utensil)
+    if holder_pieces is not None:
+        _add_holder(spec, holder_pieces, -np.asarray(hand.wrist_in_palm))
     with warnings.catch_warnings():
         # With the arm hanging (all angles zero, MuJoCo's reference posture)
         # shoulder_plane and shoulder_rotation turn about the same axis, so

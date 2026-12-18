@@ -197,3 +197,46 @@ def test_the_palm_pose_of_a_drawing_frame_is_the_palm_site():
         origin, R = sim.palm_pose(sim.frame(q))
         assert np.allclose(origin, sim.site_pos("palm"), atol=1e-12)
         assert np.allclose(R, sim.site_mat("palm"), atol=1e-12)
+
+
+# --- the holder's convex pieces (used by the replay check only) -------------------------------------------------
+
+def _box_piece(centre_mm, half_mm=5.0):
+    """A cube as a vertex array in the palm frame, metres."""
+    corners = np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)], dtype=float)
+    return (np.asarray(centre_mm, dtype=float) + corners * half_mm) / 1000.0
+
+
+def test_model_without_pieces_has_no_holder():
+    from easybite.evaluate import RunConfig, build as build_run
+    m = build_run(RunConfig()).model
+    names = [m.geom(i).name for i in range(m.ngeom)]
+    assert not any(n.startswith("holder") for n in names)
+    assert all(m.body(i).name != "holder" for i in range(m.nbody))
+
+
+def test_model_with_pieces_adds_exactly_them():
+    from easybite.evaluate import RunConfig, build as build_run
+    a = build_run(RunConfig()).model
+    pieces = [_box_piece((20, 15, 0)), _box_piece((40, 15, 0)), _box_piece((60, 15, 10))]
+    b = build_run(RunConfig(), holder_pieces=pieces).model
+    assert (b.ngeom, b.nbody) == (a.ngeom + 3, a.nbody + 1)
+    assert [b.geom(i).name for i in range(b.ngeom) if b.geom(i).name.startswith("holder")] == \
+        ["holder/piece0", "holder/piece1", "holder/piece2"]
+    assert all(b.geom_group[b.geom(f"holder/piece{k}").id] == 3 for k in range(3))   # COLLISION_ONLY_GROUP
+
+
+def test_pieces_leave_the_level_1_distances_alone():
+    from easybite.bite import PAIRS
+    from easybite.evaluate import RunConfig, build as build_run
+    a = build_run(RunConfig())
+    b = build_run(RunConfig(), holder_pieces=[_box_piece((20, 15, 0)), _box_piece((60, 15, 10))])
+    assert np.array_equal(a.distances(a.neutral_q(), PAIRS), b.distances(b.neutral_q(), PAIRS))
+
+
+def test_a_piece_sits_in_the_palm_frame():
+    from easybite.evaluate import RunConfig, build as build_run
+    sim = build_run(RunConfig(), holder_pieces=[_box_piece((0, 0, 0))])
+    sim.set_q(sim.neutral_q())
+    g = sim.model.geom("holder/piece0").id
+    assert np.allclose(sim.data.geom_xpos[g], sim.site_pos("palm"), atol=1e-6)

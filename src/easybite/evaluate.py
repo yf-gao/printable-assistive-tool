@@ -34,7 +34,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Literal
@@ -217,18 +217,20 @@ def run_files(cfg: RunConfig) -> dict:
     return out
 
 
-def _build(cfg: RunConfig, defaults: dict) -> SimModel:
-    return build_sim(cfg.person, run_settings(cfg, defaults), cfg.scene, _utensil(cfg.utensil), defaults)
+def _build(cfg: RunConfig, defaults: dict, holder_pieces: Sequence[np.ndarray] | None = None) -> SimModel:
+    return build_sim(cfg.person, run_settings(cfg, defaults), cfg.scene, _utensil(cfg.utensil), defaults,
+                     holder_pieces)
 
 
-def build(cfg: RunConfig) -> SimModel:
+def build(cfg: RunConfig, holder_pieces: Sequence[np.ndarray] | None = None) -> SimModel:
     """The model ``cfg`` describes: its person, conditions, overrides, utensil and scene.
 
     ``joint.*`` and ``hand_posture`` overrides go to ``apply_conditions``;
     every other override goes to ``with_overrides``. The utensil is at the
     zero pose and the first ticked dish at the selected position.
+    ``holder_pieces`` are the holder's convex pieces for the replay check (``model.build_sim``).
     """
-    return _build(cfg, run_defaults(cfg))
+    return _build(cfg, run_defaults(cfg), holder_pieces)
 
 
 # --- one pose -----------------------------------------------------------------------------------------
