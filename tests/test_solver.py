@@ -270,6 +270,32 @@ def test_a_weak_shoulder_is_still_named_strength():
     assert b.kind == "strength" and b.subject.startswith("shoulder")
 
 
+ARM_RAISED_CLEAR = dict(shoulder_plane=50, shoulder_lift=70, elbow_bend=60)    # above the table, no joint at a limit
+
+
+def test_a_posture_off_the_scoop_path_is_named_by_that_rule_not_out_of_reach():
+    # The bowl study: holds whose scoop missed its path by a few mm were all reported "target out of reach".
+    sim = build(); q = Q(sim, **ARM_RAISED_CLEAR)
+    assert over(sim, 1.1, q) == {"task"}                             # no joint, strength or collision cause
+    b = blocker_at(sim, 1.1, q)
+    assert (b.kind, b.rule, b.phase) == ("unknown", "stroke_position", "load")
+    assert "stroke_tilt" in b.detail and b.detail.endswith("at 1.10 s")
+    sentence = easybite.solver._sentence(b)
+    assert "out of reach" not in sentence and "scoop's path" in sentence
+
+
+def test_every_task_rule_has_its_own_words():
+    names = set()
+    for kind, style in (("spoon", "pitch"), ("spoon", "roll_left"), ("fork", None)):
+        tl = timeline(kind, style, D); sim = build(utensil=kind) if kind == "fork" else build()
+        for t in tl.key_instants():
+            names |= {v.name for v in easybite.solver.rule_values(sim, tl, ScoopChoice(), t, Q(sim), D)
+                      if v.group == "task"}
+    sentences = {easybite.solver._sentence(easybite.solver.Blocker("unknown", "load", "working_end", "", rule=n))
+                 for n in names}
+    assert len(sentences) == len(names) and not any("out of reach" in x for x in sentences), sentences
+
+
 def _attempt(values, Q_rows):
     return easybite.solver._KeyAttempt(np.array(Q_rows), ScoopChoice(), 0.0, max(v.value for _, v in values), tuple(values))
 

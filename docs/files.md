@@ -240,7 +240,9 @@ Each entry of `points`: the dish and its position (`dish`, `from_edge_cm`,
 `sideways_cm`); the solver's `outcome` (`found`, `not_found` or `error`),
 its `message`, and, when no movement was found, a `blocker` (`kind`:
 `range`, `strength`, `collision` or `unknown`, with the `phase`, the
-`subject` and a `detail`); how hard it tried (`n_starts`,
+`subject` and a `detail`; for `unknown`, `rule` names the task rule that
+fails most, such as `stroke_position` when the spoon leaves the scoop's
+path, and `detail` lists every task rule not met there); how hard it tried (`n_starts`,
 `n_refinements`, `attempts` per scoop style); `converged` (`false` means
 the movement is verified but the optimiser stopped early, so the cost may
 not be the lowest); the cost's parts (`cost`); the measures per joint and

@@ -75,6 +75,16 @@ START_HEADINGS_DEG: tuple[float, ...] = (0.0, 90.0, 180.0, 270.0)
 _RAISING_JOINTS = ("elbow_bend", "shoulder_lift")
 _START_TABLE_PAIRS = tuple((group, "table") for group in ("hand", "forearm", "upper_arm", "utensil"))
 _NO_ROOM_M = 1e-9                      # a stroke-centre radius this small is no room (rounding of cm sums)
+# What each task rule's failure means, for a blocker with no joint, strength or collision cause.
+_RULE_WORDS = {"start": "the utensil cannot reach its starting place above the dish",
+               "end": "the utensil cannot get back to its place above the dish",
+               "stroke_position": "the spoon cannot follow the scoop's path",
+               "stroke_tilt": "the spoon cannot hold the scoop's tilt",
+               "press_position": "the fork cannot follow the press's path",
+               "press_direction": "the fork cannot press straight down",
+               "up": "the utensil cannot be kept level enough",
+               "mouth_position": "the utensil cannot reach the mouth",
+               "mouth_cone": "the utensil cannot point into the mouth"}
 _PHASE_WORDS = {"load": "loading the food", "carry": "the carry", "mouth": "the approach to the mouth",
                 "return": "the return"}
 
@@ -85,6 +95,7 @@ class Blocker:
     phase: str
     subject: str        # a joint name, or a pair such as "hand–table"
     detail: str
+    rule: str = ""      # for kind "unknown": the task rule that fails most at the instant, if any
 
 
 @dataclass(frozen=True)
@@ -302,7 +313,8 @@ def _name_blocker(sim: SimModel, tl: Timeline, choice: ScoopChoice, t: float, q:
 
     In order: a locked joint whose release lowers the instant's largest rule
     value (the one lowering it most), a strength limit, a collision, a free
-    joint near a bound whose release lowers it, else unknown.
+    joint near a bound whose release lowers it, else the task rule that fails
+    most (kind unknown, every failing task rule in the detail).
     """
     values = rule_values(sim, tl, choice, t, q, defaults)
     phase = tl.segment_at(t).phase
@@ -334,6 +346,10 @@ def _name_blocker(sim: SimModel, tl: Timeline, choice: ScoopChoice, t: float, q:
     best = most_freeing(j for j in range(len(JOINTS)) if sim.free[j])
     if best is not None:
         return Blocker("range", phase, JOINTS[best], f"{_bound_words(sim, q, best)} at {t:.2f} s")
+    task = sorted((v for v in over if v.group == "task"), key=lambda v: -v.value)
+    if task:
+        return Blocker("unknown", phase, task[0].subject,
+                       f"{', '.join(v.name for v in task)} not met at {t:.2f} s", rule=task[0].name)
     return Blocker("unknown", phase, "working_end", "target out of reach")
 
 
@@ -348,6 +364,8 @@ def _sentence(b: Blocker) -> str:
         return f"the {first.replace('_', ' ')} cannot keep clear of the {second.replace('_', ' ')} during {during}"
     if b.subject == "stroke":
         return f"{_NO_ROOM} during {during}"
+    if b.rule in _RULE_WORDS:
+        return f"{_RULE_WORDS[b.rule]} during {during}"
     return f"the target is out of reach during {during}"
 
 
