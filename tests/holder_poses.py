@@ -10,3 +10,9 @@ from easybite.pose import Pose
 # generate_holder(RunConfig(), pose): every pose of the scan built, with the screw away from the hand. This one is in
 # the middle of the scan; its bridge lies on the plate.
 BUILDS = Pose(40.0, 14.0, 0.0, 70.0, 0.0, 0.0)
+
+# A pose behind the hand that builds on the band's arm with the example spoon and band at the default scale 1.00
+# (the arm then lies 3.5 mm inside the model hand). Found while fixing Task 7 (the bridge may reach into the hand's
+# keep-out within its footprint) by trying out_of_palm_mm −40, −45 and −50 at (40, ·, 0, 70, 0, 0): all built on
+# the arm; this is the middle one.
+BACK_OF_HAND = Pose(40.0, -45.0, 0.0, 70.0, 0.0, 0.0)

@@ -13,7 +13,8 @@ import trimesh
 
 from easybite.evaluate import RunConfig, _utensil, build
 from easybite.holder.assemble import BUILT, HolderRequest, generate_holder, load_request_clip
-from easybite.holder.band import keep_out
+from easybite.hand import hand_mesh
+from easybite.holder.band import _Body, keep_out
 from easybite.holder.pocket import handle_axes
 from easybite.holder.settings import holder_settings
 from easybite.holder.solid import closed_solid, to_manifold
@@ -21,7 +22,7 @@ from easybite.person import Person
 from easybite.pose import Pose, pose_matrix
 from easybite.values import ConfigError, load_defaults
 
-from holder_poses import BUILDS
+from holder_poses import BACK_OF_HAND, BUILDS
 
 S = holder_settings(load_defaults())
 
@@ -99,9 +100,32 @@ def test_utensil_at_the_pose(built):                         # acceptance check 
         assert (h ^ u.translate((s * along).tolist())).volume() < 1e-3
 
 
+def footprint_ball(h) -> m3.Manifold:
+    """The ball ``footprint_mm`` across around the bridge's attach point (right-arm palm frame), where the bridge
+    may reach into the hand's keep-out to meet the band."""
+    return m3.Manifold.sphere(S.footprint_mm / 2, 48).translate(h.footprint_centre)
+
+
 def test_holder_keeps_clear_of_the_hand_except_the_band(built):
     k = keep_out(build(RunConfig()), S.skin_clearance_mm)
-    assert ((to_manifold(built.holder) - built.band.solid) ^ k).volume() == pytest.approx(0, abs=1e-2)
+    rest = to_manifold(built.holder) - built.band.solid - footprint_ball(built)
+    assert (rest ^ k).volume() == pytest.approx(0, abs=1e-2)
+
+
+def test_back_of_the_hand_reaches_the_arm_inside_the_hand():
+    # At scale 1.00 the example band's arm lies inside the model hand (and its keep-out); within the footprint the
+    # bridge still reaches it.
+    h = generate_holder(RunConfig(), BACK_OF_HAND)
+    assert h.band.placement.scale == 1.0 and h.band.fit.overlap_mm > S.skin_clearance_mm
+    assert h.outcome == "built" and "arm" in h.attaches_to
+    k = keep_out(build(RunConfig()), S.skin_clearance_mm)
+    rest = to_manifold(h.holder) - h.band.solid - footprint_ball(h)
+    assert (rest ^ k).volume() == pytest.approx(0, abs=1e-2)
+    # what lies inside the model hand, besides the band, is no deeper than the band's own overlap
+    sim = build(RunConfig())
+    hand = _Body(trimesh.Trimesh(np.asarray(hand_mesh(sim.hand).vertices) * 1000.0, hand_mesh(sim.hand).faces,
+                                 process=False))
+    assert hand.depth(to_manifold(h.holder) - h.band.solid) <= h.band.fit.overlap_mm + 0.05
 
 
 def test_report_numbers(built):
@@ -163,12 +187,6 @@ def test_screw_with_no_room_is_refused():
     assert h.holder is None and h.screw is None and h.test_piece is None and h.mass_g is None
 
 
-def test_pocket_and_band_apart_are_refused():
-    # 60 mm beyond the back of the hand: at scale 1.00 the band's arm lies inside the hand grown by the skin
-    # clearance, so the bridge, kept clear of that, never meets it.
-    h = generate_holder(RunConfig(), Pose(40.0, -60.0, 0.0, 70.0, 0.0, 0.0))
-    assert h.outcome == "refused" and len(h.right_solid.decompose()) == 2
-    assert h.holder is None and h.screw is None
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), "35", True])

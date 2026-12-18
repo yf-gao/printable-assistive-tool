@@ -13,8 +13,12 @@ The order of work:
    the band. If neither is, the holder is refused.
 3. **Footprint.** Of the band parts a bridge may join, the one nearest the pocket block's centroid; the footprint
    is that part within a ball ``footprint_mm`` across around its point nearest the centroid.
-4. **Bridge.** ``hull(block ∪ footprint ∪ boss) − keep_out − way_in − knob_room``.
-5. **Solid.** ``(band ∪ ((block ∪ boss ∪ bridge) − keep_out)) − way_in − knob_room``: the right arm's holder
+4. **Bridge.** ``hull(block ∪ footprint ∪ boss) − (keep_out − ball) − way_in − knob_room``, where ``ball`` is
+   the footprint's ball. Within the ball the keep-out is not removed, so the bridge reaches the band even where the
+   band lies inside the model hand (the design takes the band as it is in the file; a real clip springs open by
+   that overlap). Bridge material within the footprint may therefore lie inside the model hand by up to the
+   band's overlap (``fit.overlap_mm``); everywhere else the bridge keeps the skin clearance.
+5. **Solid.** ``(band ∪ ((block ∪ boss) − keep_out) ∪ bridge) − way_in − knob_room``: the right arm's holder
    before its thread is cut. More than one piece is refused.
 6. **Thread.** The threaded hole is cut last.
 """
@@ -84,6 +88,8 @@ class Holder:
     band_to_seat_mm: float | None
     attaches_to: tuple[str, ...]              # band parts the bridge's footprint lies on
     screw_side: ScrewSide | None
+    # the centre of the footprint's ball (right-arm palm frame, mm), within which the bridge may enter the keep-out
+    footprint_centre: tuple[float, float, float] | None = None
 
 
 def load_request_clip(request: HolderRequest) -> Clip:
@@ -187,11 +193,11 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     band_to_seat = _nearest(band.solid, seat)[1]
 
     def result(outcome, reason, *, right_solid=None, holder=None, screw=None, test_piece=None, mass=None,
-               attaches_to=(), screw_side=None) -> Holder:
+               attaches_to=(), screw_side=None, footprint_centre=None) -> Holder:
         return Holder(outcome=outcome, reason=reason, warnings=(), pose=pose, cfg=cfg, request=request,
                       settings=settings, band=band, holder=holder, screw=screw, test_piece=test_piece,
                       right_solid=right_solid, mass_g=mass, band_to_seat_mm=band_to_seat,
-                      attaches_to=attaches_to, screw_side=screw_side)
+                      attaches_to=attaches_to, screw_side=screw_side, footprint_centre=footprint_centre)
 
     # 2. The screw side: the side whose screw points away from the hand first.
     pockets = {side: build_pocket(utensil, side, settings) for side in _SIDES}
@@ -219,21 +225,22 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     centroid = to_trimesh(chosen.block).center_mass
     nearest = {name: _nearest(band.parts[name], centroid) for name in clip.attach}
     part = min(clip.attach, key=lambda name: nearest[name][1])
-    ball = m3.Manifold.sphere(settings.footprint_mm / 2, _FOOTPRINT_SEGMENTS).translate(
-        tuple(float(c) for c in nearest[part][0]))
+    centre = tuple(float(c) for c in nearest[part][0])
+    ball = m3.Manifold.sphere(settings.footprint_mm / 2, _FOOTPRINT_SEGMENTS).translate(centre)
     footprint = band.parts[part] ^ ball
     attaches_to = tuple(name for name in PARTS if _meets(band.parts[name], ball))
 
     # 4–5. The bridge and the holder for the right arm.
     cut = chosen.way_in + chosen.knob_room
-    bridge = m3.Manifold.batch_hull([chosen.block, footprint, chosen.boss]) - skin - cut
-    pocket_side = m3.Manifold.batch_boolean([chosen.block, chosen.boss, bridge], m3.OpType.Add) - skin
-    right_solid = (band.solid + pocket_side) - cut
+    bridge = m3.Manifold.batch_hull([chosen.block, footprint, chosen.boss]) - (skin - ball) - cut
+    pocket_side = (chosen.block + chosen.boss) - skin
+    right_solid = m3.Manifold.batch_boolean([band.solid, pocket_side, bridge], m3.OpType.Add) - cut
     if right_solid.status() != m3.Error.NoError:
         return result("error", f"error: the library refused the holder ({right_solid.status()})",
-                      attaches_to=attaches_to, screw_side=screw_side)
+                      attaches_to=attaches_to, screw_side=screw_side, footprint_centre=centre)
     if len(right_solid.decompose()) != 1:
-        return result("refused", REFUSED, right_solid=right_solid, attaches_to=attaches_to, screw_side=screw_side)
+        return result("refused", REFUSED, right_solid=right_solid, attaches_to=attaches_to, screw_side=screw_side,
+                      footprint_centre=centre)
 
     # 6. The thread, cut last: after the mirror for a left arm, from a right-handed thread.
     solid = right_solid.mirror((0.0, 0.0, 1.0)) if left else right_solid
@@ -243,9 +250,10 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     test_piece = _closed(pocket_test_piece(chosen.pocket, chosen.parts))
     if holder is None or screw is None or test_piece is None:
         return result("error", "error: the holder, screw or test piece is not one closed solid",
-                      right_solid=right_solid, attaches_to=attaches_to, screw_side=screw_side)
+                      right_solid=right_solid, attaches_to=attaches_to, screw_side=screw_side,
+                      footprint_centre=centre)
 
     # 7–8. Mass, and the parts.
     mass = float(holder.volume) * settings.density_g_cm3 / 1000.0
     return result("built", BUILT, right_solid=right_solid, holder=holder, screw=screw, test_piece=test_piece,
-                  mass=mass, attaches_to=attaches_to, screw_side=screw_side)
+                  mass=mass, attaches_to=attaches_to, screw_side=screw_side, footprint_centre=centre)
