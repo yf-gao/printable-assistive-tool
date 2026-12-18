@@ -75,10 +75,16 @@ def _components(mesh: trimesh.Trimesh) -> list[trimesh.Trimesh]:
     return parts
 
 
+def _signed_volume(mesh: trimesh.Trimesh) -> float:
+    """The volume ``mesh`` encloses, negative when its faces run inside-out (0 for a flat shell)."""
+    tri = np.asarray(mesh.vertices)[np.asarray(mesh.faces)]
+    return float(np.einsum("ij,ij->", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])) / 6.0)
+
+
 def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
     """One closed solid from ``mesh``: vertices merged, cracks filled, shells unioned.
 
-    Components with 4 or fewer faces or no volume are dropped. A component
+    Components with 4 or fewer faces or no volume are dropped; one wound inside-out is turned. A component
     that still cannot be a solid raises ``ConfigError``.
     """
     merged = trimesh.Trimesh(mesh.vertices, mesh.faces, process=True)
@@ -87,8 +93,11 @@ def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
         if len(part.faces) < _MIN_FACES:
             continue
         filled = _fill_cracks(part)
-        if abs(filled.volume) < _ZERO_VOLUME_MM3:
+        volume = _signed_volume(filled)
+        if abs(volume) < _ZERO_VOLUME_MM3:
             continue
+        if volume < 0:                        # a shell wound inside-out: turn it the right way
+            filled = trimesh.Trimesh(filled.vertices, np.asarray(filled.faces)[:, ::-1], process=False)
         try:
             solids.append(to_manifold(filled))
         except m3.ManifoldError as e:

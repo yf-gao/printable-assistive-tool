@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 import trimesh
 
+from easybite.values import ConfigError
 from easybite.holder.solid import canonical, closed_solid, surface_points, thickness
 
 
@@ -42,3 +43,24 @@ def test_surface_points_are_repeatable_and_outward():
     s = m3.Manifold.sphere(10, 64)
     p, n = surface_points(s, 200)
     assert np.array_equal(p, surface_points(s, 200)[0]) and np.all(np.einsum("ij,ij->i", p, n) > 0)
+
+
+def test_closed_solid_turns_an_inside_out_shell():
+    box = trimesh.creation.box((10, 10, 10))
+    inside_out = trimesh.Trimesh(box.vertices, box.faces[:, ::-1], process=False)
+    assert closed_solid(inside_out).volume() == pytest.approx(1000.0, rel=1e-6)
+
+
+def test_closed_solid_refuses_a_shell_that_cannot_be_closed():
+    box = trimesh.creation.box((10, 10, 10))
+    faces = box.faces.copy()
+    faces[0] = faces[0][::-1]                      # one face wound the other way: its edges are used twice the same way
+    with pytest.raises(ConfigError, match="the mesh cannot be made into a closed solid: Not manifold"):
+        closed_solid(trimesh.Trimesh(box.vertices, faces, process=False))
+
+
+def test_closed_solid_refuses_a_mesh_with_no_shell_with_volume():
+    flat = trimesh.Trimesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [2, 0, 0], [2, 1, 0]],
+                           [[0, 1, 2], [1, 3, 2], [1, 4, 3], [4, 5, 3], [2, 1, 0], [2, 3, 1], [3, 4, 1], [3, 5, 4]])
+    with pytest.raises(ConfigError, match="no shell with volume"):
+        closed_solid(flat)
