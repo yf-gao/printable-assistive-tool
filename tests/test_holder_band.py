@@ -51,7 +51,7 @@ def test_scale_in_bounds_is_returned():
 def test_band_sits_on_the_palm(sim):
     b = place_band(example_clip(), BandPlacement(1.0), sim, S)
     lo, hi = np.array(b.solid.bounding_box()[:3]), np.array(b.solid.bounding_box()[3:])
-    assert lo[0] == pytest.approx(12.5, abs=0.2) and hi[0] == pytest.approx(37.5, abs=0.2)
+    assert lo[0] == pytest.approx(22.5, abs=0.2) and hi[0] == pytest.approx(47.5, abs=0.2)
     assert b.fit.gap_mm == pytest.approx(24.0, abs=0.1) and b.fit.palm_thickness_mm == pytest.approx(27.5, abs=0.1)
     assert b.fit.overlap_mm > 0                               # a 24 mm gap on a 27.5 mm palm
 
@@ -144,9 +144,9 @@ def test_overlap_depth_is_the_distance_to_the_skin(sim):
 
 def test_example_band_overlap_follows_the_gap(sim):
     """Gap 24 mm on a 27.5 mm palm: the arm is in the hand. Gap 31.2 mm: nothing of the band is, once it is
-    clear of the thumb (35 mm toward the fingers; at 25 mm the thumb's metacarpal passes through the band's far side)."""
-    assert place_band(example_clip(), BandPlacement(1.0, "thumb", 35.0), sim, S).fit.overlap_mm > 1.0
-    clear = place_band(example_clip(), BandPlacement(1.3, "thumb", 35.0), sim, S)
+    clear of the thumb (the default 35 mm toward the fingers; at 25 mm the thumb's metacarpal passes through the band's far side)."""
+    assert place_band(example_clip(), BandPlacement(1.0), sim, S).fit.overlap_mm > 1.0
+    clear = place_band(example_clip(), BandPlacement(1.3), sim, S)
     assert clear.fit.gap_mm > clear.fit.palm_thickness_mm
     assert clear.fit.overlap_mm < 0.1
     assert place_band(example_clip(), BandPlacement(1.3, "thumb", 25.0), sim, S).fit.overlap_mm > 1.0   # the thumb

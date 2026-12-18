@@ -32,7 +32,7 @@ _RAY_START_MM = 1e-3                 # rays start this far off a face, into the 
 class BandPlacement:
     scale: float
     closed_end: Literal["thumb", "little_finger"] = "thumb"
-    toward_fingers_mm: float = 25.0
+    toward_fingers_mm: float = 35.0
 
 
 @dataclass(frozen=True)

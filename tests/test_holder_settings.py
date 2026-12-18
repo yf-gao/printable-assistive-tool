@@ -11,7 +11,7 @@ from easybite.values import ConfigError, load_defaults
 def test_defaults_read():
     s = holder_settings(load_defaults())
     assert (s.clearance_mm, s.wall_mm, s.screw_diameter_mm, s.screw_pitch_mm) == (0.3, 2.4, 10.0, 2.5)
-    assert (s.scale_min, s.scale_max, s.footprint_mm, s.band_toward_fingers_mm) == (0.5, 2.0, 25.0, 25.0)
+    assert (s.scale_min, s.scale_max, s.footprint_mm, s.band_toward_fingers_mm) == (0.5, 2.0, 25.0, 35.0)
 
 
 def test_overrides_only_holder_keys():

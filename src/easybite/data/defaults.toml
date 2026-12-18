@@ -343,7 +343,7 @@ knob_room_mm           = { value = 10, source = "estimate" }
 skin_clearance_mm      = { value = 2, source = "estimate" }
 bridge_min_area_mm2    = { value = 40, source = "estimate" }
 footprint_mm           = { value = 25, source = "estimate" }
-band_toward_fingers_mm = { value = 25, source = "estimate" }
+band_toward_fingers_mm = { value = 35, source = "estimate" }
 scale_min              = { value = 0.5, source = "definition" }
 scale_max              = { value = 2.0, source = "definition" }
 warn_overlap_mm        = { value = 3, source = "definition" }

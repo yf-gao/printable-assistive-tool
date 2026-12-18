@@ -495,7 +495,7 @@ Palm-clip holder generator (`[holder]`).
 | `holder.skin_clearance_mm` | 2 | estimate | Not checked. | estimate |
 | `holder.bridge_min_area_mm2` | 40 | estimate | Not checked. | estimate |
 | `holder.footprint_mm` | 25 | estimate | Not checked. | estimate |
-| `holder.band_toward_fingers_mm` | 25 | estimate | Not checked. | estimate |
+| `holder.band_toward_fingers_mm` | 35 | estimate | Not checked. At 25 mm the model's thumb metacarpal passes through the example band; at 35 mm it clears. | estimate |
 | `holder.scale_min` | 0.5 | definition | Chosen for the method; nothing to look up. | definition |
 | `holder.scale_max` | 2 | definition | Chosen for the method; nothing to look up. | definition |
 | `holder.warn_overlap_mm` | 3 | definition | Chosen for the method; nothing to look up. | definition |
