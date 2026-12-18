@@ -6,14 +6,15 @@ each slab's convex hull grown by the clearance and swept outward (toward +x)
 by the pocket's length and 10 mm more, all unioned, then shifted by the
 clearance toward the screw. The wall opposite the screw therefore sits on the
 handle's face; the screw side has twice the clearance and the edges have the
-clearance (plan decision 2). It is removed from the whole holder, so the
-pocket never narrows toward its mouth (plan decision 3).
+clearance (plan decision 2). It is cut off at the handle's free end, so the
+pocket's closed end is an exact stop that puts the handle seat where the pose
+says. It is removed from the whole holder, so the pocket never narrows toward
+its mouth (plan decision 3).
 
 **The block** is the way in within the pocket's length (from the handle's free
 end to ``depth_beyond_seat_mm`` past the seat), grown by the wall thickness.
 Growing it by the wall also carries it ``wall_mm`` past the free end, which is
-kept as the closed end (the stop that sets how deep the utensil sits); past
-the mouth it is cut off.
+kept as the closed end, ``wall_mm`` thick; past the mouth it is cut off.
 
 Both are unions of convex pieces, and each piece is grown as the convex hull
 of its vertices summed with a sphere's (or a capsule's), which is the
@@ -49,7 +50,7 @@ class Pocket:
     """The pocket in the utensil frame, in millimetres."""
 
     block: m3.Manifold          # the way in, within the pocket's length, grown by wall_mm; closed at the free end
-    way_in: m3.Manifold         # the whole utensil swept outward, grown and shifted (plan decision 2)
+    way_in: m3.Manifold         # the whole utensil swept outward, grown and shifted (plan decision 2); x >= free_end_x
     axes: np.ndarray            # 3x3 columns: along the handle, across its width, through its thickness
     side: int                   # +1 or -1: the screw presses from +side·axes[:, 2]
     pressed_point: np.ndarray   # (3,) on the handle's face on the screw's side, at the seat's x
@@ -167,9 +168,10 @@ def build_pocket(utensil: Utensil, side: int, settings: HolderSettings) -> Pocke
 
     way_pieces, wall_pieces = [], []
     for slab in _slabs(solid, free_end_x, _SLAB_MM):
-        piece = _grown(_vertices(slab.hull()), capsule).translate(shift)
+        # Cut off at the handle's free end, so the pocket's closed end is an exact stop there.
+        piece = _grown(_vertices(slab.hull()), capsule).translate(shift).trim_by_plane(_X, free_end_x)
         way_pieces.append(piece)
-        inner = piece.trim_by_plane(_X, free_end_x).trim_by_plane(-_X, -mouth_x)   # within the pocket's length
+        inner = piece.trim_by_plane(-_X, -mouth_x)                                  # within the pocket's length
         if not inner.is_empty():
             wall_pieces.append(_grown(_vertices(inner), wall_ball))
     way_in = m3.Manifold.batch_boolean(way_pieces, m3.OpType.Add)

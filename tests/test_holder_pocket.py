@@ -124,6 +124,16 @@ def test_closed_at_the_free_end():
 
 
 @pytest.mark.parametrize("side", [1, -1])
+def test_the_closed_end_is_an_exact_stop_on_the_free_end(side):
+    u = example_utensil("spoon"); p = _pocket("spoon", side); handle = to_manifold(mm_mesh(u.mesh))
+    inside = p.block - p.way_in
+    assert (inside ^ handle.translate([-0.05, 0, 0])).volume() > 0.1       # 0.05 mm deeper already meets the end wall
+    start, d = np.array([p.free_end_x + _BACK_MM, 0.0, 0.0]), np.array([-1.0, 0.0, 0.0])
+    assert _first_hit(inside, start, d, entering=True) - _BACK_MM == pytest.approx(0, abs=0.05)
+    assert _first_hit(inside, start, d, entering=False) - _BACK_MM == pytest.approx(S.wall_mm, abs=0.05)
+
+
+@pytest.mark.parametrize("side", [1, -1])
 def test_fork_pocket_holds_its_handle(side):
     u = example_utensil("fork"); p = _pocket("fork", side); handle = to_manifold(mm_mesh(u.mesh))
     inside = p.block - p.way_in
