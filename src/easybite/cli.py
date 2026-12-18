@@ -1,4 +1,5 @@
-"""The ``easybite`` command: score one pose, search poses, look at the model, start the interface, list presets.
+"""The ``easybite`` command: score one pose, search poses, look at the model, start the interface, list presets,
+write a holder's pocket test.
 
 ``easybite score --pose TF,OP,TT,SW,TU,RO`` scores one pose over every
 ticked dish and tested dish position and prints the results table;
@@ -301,6 +302,20 @@ def _view(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pocket_test(args: argparse.Namespace) -> int:
+    from easybite.holder.output import write_pocket_test    # imported here: the other commands do not need it
+    from easybite.holder.settings import holder_settings
+    from easybite.values import load_defaults
+    overrides = dict(_override(s) for s in args.set)
+    holder_settings(load_defaults(), overrides)             # a refused setting stops the run before any folder
+    if args.utensil not in KINDS and not Path(args.utensil).is_file():
+        raise ConfigError(f"utensil file {args.utensil} not found; give spoon, fork or the path of an STL file")
+    out = _make_folder(args.out, "--out")
+    for path in write_pocket_test(out, args.utensil, overrides):
+        print(f"Wrote {path}")
+    return 0
+
+
 def _gui(args: argparse.Namespace) -> int:
     from easybite.gui import app        # imported here: the other commands do not need the interface's packages
     app.run(host=args.host, port=args.port)
@@ -374,6 +389,18 @@ def _parser() -> argparse.ArgumentParser:
                                            "interface draws (a starting posture, not a result).")
     view.add_argument("--pose", metavar="TF,OP,TT,SW,TU,RO", help=f"{pose_help} (default: all zero)")
     view.set_defaults(run=_view)
+
+    test = commands.add_parser("pocket-test", help="write the pocket test piece, the screw and the utensil",
+                               description="Write a small test piece (the pocket and its threaded boss, no band), "
+                                           "the printed screw and the utensil, to print first and check the fit.")
+    test.add_argument("--utensil", default=RunConfig().utensil, metavar="spoon|fork|PATH",
+                      help="an example utensil or the path of an STL with its .toml description beside it "
+                           "(default: %(default)s)")
+    test.add_argument("--set", action="append", default=[], metavar="holder.KEY=VALUE",
+                      help="override one holder setting, such as holder.clearance_mm=0.4 (millimetres); repeatable")
+    test.add_argument("--out", required=True, metavar="DIR",
+                      help="write pocket-test.stl, screw.stl and utensil.stl into DIR")
+    test.set_defaults(run=_pocket_test)
 
     gui = commands.add_parser("gui", help="start the graphical interface in the browser")
     gui.add_argument("--port", type=int, default=8080, help="(default: %(default)s)")

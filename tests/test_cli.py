@@ -461,3 +461,23 @@ def test_real_score_runs_end_to_end(tmp_path):
 def test_no_movement_found_is_exit_zero():
     r = run("score", "--pose", POSE, "--radius", "0", "--utensil", "fork", "--set", "joint.elbow_bend.locked_at=0")
     assert r.returncode == 0 and "No movement found" in r.stdout and "elbow" in r.stdout
+
+
+# --- pocket-test -----------------------------------------------------------------------------------
+
+def test_pocket_test_command(tmp_path, capsys):
+    code, out, err = cli(capsys, "pocket-test", "--out", str(tmp_path / "pt"), "--set", "holder.clearance_mm=0.4")
+    assert code == 0, err
+    for name in ("pocket-test.stl", "screw.stl", "utensil.stl"):
+        assert (tmp_path / "pt" / name).exists() and name in out
+
+
+def test_pocket_test_refuses_other_settings(tmp_path, capsys):
+    code, out, err = cli(capsys, "pocket-test", "--out", str(tmp_path / "pt"), "--set", "bite.food_mass_g=20")
+    assert code == 2 and "only holder settings" in err
+    assert not (tmp_path / "pt").exists()
+
+
+def test_pocket_test_refuses_a_missing_utensil(tmp_path, capsys):
+    code, out, err = cli(capsys, "pocket-test", "--out", str(tmp_path), "--utensil", str(tmp_path / "nope.stl"))
+    assert code == 2 and "not found" in err
