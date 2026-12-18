@@ -96,3 +96,32 @@ def test_owner_clips_place(sim, name):
     clip = load_clip(MODELS / f"{name}.stl")
     b = place_band(clip, BandPlacement(1.0), sim, S)
     assert b.fit.gap_mm > 0 and b.fit.inner_length_mm > 0 and b.fit.thinnest_mm > 0
+
+
+def test_no_overlap_when_a_square_band_clears_the_palm(sim):
+    """A box-shaped band with a 30 mm gap on the 27.5 mm palm: nothing of it is inside the hand.
+
+    (The example band's half-round closed end cuts the palm's corners at any scale, so it cannot show this.)
+    """
+    import manifold3d as m3
+    from easybite.holder.clip import PARTS, Clip
+
+    def box(lo, hi):
+        return m3.Manifold.cube(tuple(np.subtract(hi, lo))).translate(tuple(lo))
+
+    parts = {"plate": box((-12.5, 0, -50), (12.5, 3.5, 12)), "closed_end": box((-12.5, -33, 12), (12.5, 3.5, 15)),
+             "arm": box((-12.5, -33, -50), (12.5, -30, 12))}
+    band = m3.Manifold.batch_boolean(list(parts.values()), m3.OpType.Add)
+    b = place_band(Clip("box", band, parts, PARTS, 183.6), BandPlacement(1.0), sim, S)
+    assert b.fit.gap_mm == pytest.approx(30.0, abs=0.1) and b.fit.gap_mm > b.fit.palm_thickness_mm
+    assert b.fit.overlap_mm == pytest.approx(0.0, abs=1e-3)
+
+
+def test_overlap_depth_is_the_distance_to_the_skin(sim):
+    """A 4 mm cube in the middle of the palm, its deepest corner 6 mm below the palm skin (y = 0)."""
+    from easybite.holder.band import _overlap
+    import manifold3d as m3
+    cube = m3.Manifold.cube((4.0, 4.0, 4.0)).translate((-2.0, -6.0, -2.0))        # y from -6 to -2
+    assert _overlap(cube, sim) == pytest.approx(6.0, abs=1e-3)
+    clear = m3.Manifold.cube((4.0, 4.0, 4.0)).translate((-2.0, 1.0, -2.0))        # wholly off the skin
+    assert _overlap(clear, sim) == 0.0
