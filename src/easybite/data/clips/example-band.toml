@@ -1,0 +1,14 @@
+# Example palm-clip band shipped with easybite, built by tools/make_example_band.py.
+# It has no utensil holder, so nothing is cut away. The mesh is already in the clip frame.
+units = "mm"
+hand_length = 183.6                      # the hand length this clip suits: level 1's default hand
+palm_point = [0, 0, 0]                   # on the plate's inner face, at the band's centre
+out_of_palm = [0, 1, 0]                  # the plate's inner face's normal, pointing away from the hand
+toward_closed_end = [0, 0, 1]
+cut = []                                 # no utensil holder
+attach = ["plate", "closed_end", "arm"]
+
+[parts]                                  # boxes that split the band into its parts
+plate = { min = [-20, -12, -50], max = [20, 10, 39] }
+closed_end = { min = [-20, -40, 39], max = [20, 10, 70] }
+arm = { min = [-20, -40, -50], max = [20, -12, 39] }

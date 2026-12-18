@@ -27,6 +27,17 @@ def test_closed_solid_unions_overlapping_shells_and_drops_flat_bits():
     assert s.volume() == pytest.approx(1500.0, rel=1e-6) and len(s.decompose()) == 1
 
 
+def test_closed_solid_unions_overlapping_bodies_of_one_shell():
+    a = trimesh.creation.box((10, 10, 10))
+    a.apply_translation((5, 5, 5))                      # [0, 10]^3
+    b = trimesh.creation.box((5, 5, 5))
+    b.apply_translation((7.5, 7.5, 7.5))                # [5, 10]^3: inside a, sharing the corner (10, 10, 10)
+    shell = trimesh.util.concatenate([a, b])
+    shell.merge_vertices()
+    s = closed_solid(shell)
+    assert s.volume() == pytest.approx(1000.0, rel=1e-6) and len(s.decompose()) == 1
+
+
 def test_canonical_is_order_independent():
     m = trimesh.creation.icosphere()
     shuffled = trimesh.Trimesh(m.vertices, m.faces[::-1], process=False)

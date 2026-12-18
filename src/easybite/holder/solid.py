@@ -104,7 +104,12 @@ def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
             raise ConfigError(f"the mesh cannot be made into a closed solid: {e}") from e
     if not solids:
         raise ConfigError("the mesh cannot be made into a closed solid: it holds no shell with volume")
-    return m3.Manifold.batch_boolean(solids, m3.OpType.Add)
+    union = m3.Manifold.batch_boolean(solids, m3.OpType.Add)
+    # A shell whose bodies overlap (two bodies joined at a vertex, say) comes through as overlapping pieces, with
+    # zero-volume dust beside them: union the pieces again.
+    everything = union.decompose()
+    pieces = [p for p in everything if p.volume() > _ZERO_VOLUME_MM3]
+    return m3.Manifold.batch_boolean(pieces, m3.OpType.Add) if len(everything) > 1 else union
 
 
 def canonical(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
