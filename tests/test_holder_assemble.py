@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from types import SimpleNamespace
 from importlib import resources
 from pathlib import Path
 
@@ -12,17 +13,21 @@ import pytest
 import trimesh
 
 from easybite.evaluate import RunConfig, _utensil, build
-from easybite.holder.assemble import BUILT, HolderRequest, generate_holder, load_request_clip
 from easybite.hand import hand_mesh
+from easybite.holder import assemble
+from easybite.holder.assemble import (
+    BAND_CUT_IN_TWO, BAND_OVERLAPS, BUILT, NOT_ONE_PIECE, ON_THE_ARM, ON_THE_ARM_MOVES, SCREW_TOWARD_HAND,
+    HolderRequest, generate_holder, load_request_clip)
 from easybite.holder.band import _Body, keep_out
 from easybite.holder.pocket import handle_axes
 from easybite.holder.settings import holder_settings
-from easybite.holder.solid import closed_solid, to_manifold
+from easybite.holder.solid import closed_solid, to_manifold, to_trimesh
 from easybite.person import Person
 from easybite.pose import Pose, pose_matrix
 from easybite.values import ConfigError, load_defaults
 
-from holder_poses import BACK_OF_HAND, BUILDS
+from holder_poses import BACK_OF_HAND, BUILDS, NARROW_BRIDGE, ON_SKIN, POSE_A, THROUGH_BAND, THROUGH_PLATE
+from test_holder_screw import _turn, crest_angle_deg
 
 S = holder_settings(load_defaults())
 
@@ -166,30 +171,196 @@ def test_run_overrides_are_refused():
         generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("joint.elbow", 1.0),)))
 
 
-def test_left_arm_is_the_right_mirrored_with_the_hole_cut_after():
-    r = generate_holder(RunConfig(), BUILDS)
-    left = generate_holder(RunConfig(person=Person(arm="left")), BUILDS)
-    assert left.outcome == "built" and left.screw_side == r.screw_side
-    same = (left.right_solid - r.right_solid) + (r.right_solid - left.right_solid)
-    assert same.volume() == pytest.approx(0, abs=1e-6)
-    a, b = to_manifold(left.holder), to_manifold(r.holder).mirror((0.0, 0.0, 1.0))
-    hole = r.right_solid.volume() - to_manifold(r.holder).volume()
-    assert hole > 100.0
-    # Only the thread's handedness differs: the left holder's thread is right-handed, the mirror's left-handed.
-    # A hole on the wrong axis would differ by twice the hole.
-    assert ((a - b) + (b - a)).volume() < 0.5 * hole
-    assert left.screw.export(file_type="stl") == r.screw.export(file_type="stl")
-
-
 def test_screw_with_no_room_is_refused():
     h = generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("holder.knob_room_mm", 60.0),)))
     assert h.outcome == "refused" and h.screw_side is None and h.attaches_to == ()
     assert h.holder is None and h.screw is None and h.test_piece is None and h.mass_g is None
 
 
-
-
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), "35", True])
 def test_band_position_must_be_a_finite_number(bad):
     with pytest.raises(ConfigError, match="band position toward the fingers"):
         generate_holder(RunConfig(), BUILDS, HolderRequest(toward_fingers_mm=bad))
+
+
+# --- Refusals, warnings, left arm and repeatability (design section 5.7) -------------------------------------------
+
+
+def stl(mesh: trimesh.Trimesh) -> bytes:
+    return mesh.export(file_type="stl")
+
+
+def mirror_z(solid: m3.Manifold) -> m3.Manifold:
+    return solid.mirror((0.0, 0.0, 1.0))
+
+
+def _on_axis(h, radius: float, z_low: float, z_high: float) -> m3.Manifold:
+    """A plain cylinder on the screw's axis, in the thread frame's heights (0 at the boss's outer face, + toward the
+    handle), placed in the holder's frame."""
+    cylinder = m3.Manifold.cylinder(z_high - z_low, radius, quality=96).translate([0.0, 0.0, z_low])
+    return cylinder.transform(np.asarray(h.thread_placement)[:3])
+
+
+def _hole_radius() -> float:
+    return S.screw_diameter_mm / 2 + S.thread_clearance_mm
+
+
+def filled(h) -> m3.Manifold:
+    """The holder with its threaded hole filled by a plain cylinder, so the thread's handedness does not count."""
+    return to_manifold(h.holder) + _on_axis(h, _hole_radius() + 0.01, -S.screw_pitch_mm - 1.0, 40.0)
+
+
+def thread_handedness(h) -> str:
+    """The helix direction of the threaded hole's crest, measured in the thread frame as in Task 5."""
+    void = _on_axis(h, _hole_radius() + 0.01, 1.0, S.boss_length_mm - 1.0) - to_manifold(h.holder)
+    local = void.transform(np.linalg.inv(np.asarray(h.thread_placement))[:3])
+    # The hole's thread starts one pitch outside the boss's face, with 48 rings of points a pitch: slice on rings.
+    z0 = S.screw_pitch_mm
+    turn = _turn(crest_angle_deg(local, z0 + S.screw_pitch_mm / 4) - crest_angle_deg(local, z0))
+    assert abs(abs(turn) - 90.0) < 8.0, turn          # a quarter pitch turns the crest a quarter turn
+    return "right" if turn > 0 else "left"
+
+
+def test_handle_on_the_skin_is_refused():
+    h = generate_holder(RunConfig(), ON_SKIN)
+    assert h.outcome == "refused"
+    assert h.reason.startswith("No room for the pocket between the utensil and the hand: its wall is ")
+    assert h.reason.endswith(f" mm thick there, where {S.wall_mm:g} mm is needed.")
+    assert h.holder is None and h.screw is None
+
+
+def test_utensil_through_the_band_is_refused():
+    h = generate_holder(RunConfig(), THROUGH_BAND)
+    assert h.outcome == "refused" and h.reason.startswith("The utensil passes through the clip's band")
+    assert h.reason == BAND_CUT_IN_TWO
+    assert h.holder is None and h.screw is None
+
+
+def test_utensil_through_the_plate_is_refused_with_the_band_left_thin():
+    h = generate_holder(RunConfig(), THROUGH_PLATE)
+    assert h.outcome == "refused" and h.holder is None
+    head = "The utensil passes through the clip's band: the band is left "
+    assert h.reason.startswith(head) and h.reason.endswith(f" mm thick where {S.wall_mm:g} mm is needed.")
+    assert float(h.reason[len(head):].split(" mm")[0]) == pytest.approx(1.75, abs=0.06)   # 3.5 mm plate, half cut
+
+
+def test_screw_unreachable_is_refused():
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("holder.knob_room_mm", 60.0),)))
+    assert h.outcome == "refused" and h.reason.startswith("The screw cannot be reached: on both sides of the handle")
+    head = "The screw cannot be reached: on both sides of the handle the knob's room meets "
+    what, rest = h.reason[len(head):].split(" (by ")
+    assert what in ("the hand", "the band", "the hand and the band")
+    assert rest.endswith(" mm on the nearer side).") and float(rest.split(" mm")[0]) > 0
+    # warnings are given for refused holders too, wherever the numbers exist
+    assert BAND_OVERLAPS.format(o=h.band.fit.overlap_mm) in h.warnings
+
+
+def test_back_of_the_hand_builds_on_the_arm():      # acceptance check 5
+    h = generate_holder(RunConfig(), BACK_OF_HAND)
+    assert h.outcome == "built" and "arm" in h.attaches_to
+    assert any(w.startswith("The pocket is fused to the clip's springy arm") for w in h.warnings)
+    # the arm springs open by the band's overlap, which is not zero at scale 1.00
+    assert ON_THE_ARM + ON_THE_ARM_MOVES.format(o=h.band.fit.overlap_mm) in h.warnings
+
+
+def test_overlap_warning_at_scale_one(built):
+    h = built
+    assert any(w.startswith("The band overlaps the model hand by ") for w in h.warnings) == \
+        (h.band.fit.overlap_mm > S.warn_overlap_mm)
+    assert h.band.fit.overlap_mm > S.warn_overlap_mm          # the example band at scale 1.00: 3.5 mm
+
+
+def test_no_overlap_warning_when_raised(built):
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("holder.warn_overlap_mm", 10.0),)))
+    assert not any(w.startswith("The band overlaps the model hand by ") for w in h.warnings)
+
+
+def test_left_arm_is_the_mirror_with_a_right_handed_thread():     # Review Focus 5 and acceptance check 7
+    for closed_end in ("thumb", "little_finger"):
+        r = generate_holder(RunConfig(), BUILDS, HolderRequest(closed_end=closed_end))
+        l = generate_holder(RunConfig(person=Person(arm="left")), BUILDS, HolderRequest(closed_end=closed_end))
+        assert r.outcome == "built" and l.outcome == "built", (closed_end, r.reason, l.reason)
+        a, b = filled(l), mirror_z(filled(r))
+        assert ((a - b) + (b - a)).volume() < 1e-3 * a.volume()
+        assert thread_handedness(l) == "right" and thread_handedness(r) == "right"
+        # the helper tells them apart: the right arm's holder mirrored, threaded hole and all, is left-handed
+        mirrored = SimpleNamespace(holder=to_trimesh(mirror_z(to_manifold(r.holder))),
+                                   thread_placement=l.thread_placement)
+        assert thread_handedness(mirrored) == "left"
+        assert stl(l.screw) == stl(r.screw)
+        assert l.warnings == r.warnings
+
+
+def test_repeatable_bytes(built):                   # acceptance check 8
+    b = generate_holder(RunConfig(), BUILDS)
+    assert stl(built.holder) == stl(b.holder) and stl(built.screw) == stl(b.screw)
+    assert built.warnings == b.warnings and built.reason == b.reason
+
+
+def test_narrow_bridge_is_refused_at_the_defaults():
+    h = generate_holder(RunConfig(), NARROW_BRIDGE)
+    assert h.outcome == "refused" and h.holder is None
+    head = "No solid path from the clip to the pocket: the bridge is "
+    assert h.reason.startswith(head)
+    assert h.reason.endswith(f" mm² at its narrowest, where {S.bridge_min_area_mm2:g} mm² is needed.")
+    assert float(h.reason[len(head):].split(" mm²")[0]) < S.bridge_min_area_mm2
+
+
+def test_narrow_bridge_is_refused():
+    # BUILDS's pocket stands 10.5 mm off the plate: planes between the block and the band cut only the bridge
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("holder.bridge_min_area_mm2", 1e6),)))
+    assert h.outcome == "refused" and h.holder is None
+    head = "No solid path from the clip to the pocket: the bridge is "
+    assert h.reason.startswith(head) and h.reason.endswith(" mm² at its narrowest, where 1e+06 mm² is needed.")
+    area = float(h.reason[len(head):].split(" mm²")[0])
+    assert S.bridge_min_area_mm2 < area < 1e6           # at the default minimum the same pose builds (the fixture)
+
+
+def test_pocket_and_band_apart_is_refused(monkeypatch):
+    # Constructed: no pose has been found where the bridge fails to join (inside the footprint it may reach the
+    # band even within the hand), so the bridge is taken away.
+    monkeypatch.setattr(assemble, "_bridge", lambda *args, **kwargs: m3.Manifold())
+    h = generate_holder(RunConfig(), BUILDS)            # the pocket stands off the plate
+    assert h.outcome == "refused" and h.reason == NOT_ONE_PIECE and h.holder is None
+
+
+def test_screw_toward_the_hand_is_warned(monkeypatch):
+    # Constructed: no pose has been found where only the side toward the hand has room (a scan of 96 poses found
+    # none), so the side away from the hand is reported as meeting the hand and the other side as clear. At pose A
+    # the knob room toward the hand meets only the hand, which is not part of the holder, so the holder still builds.
+    calls = []
+
+    def first_side_blocked(knob_room, skin, band):
+        calls.append(knob_room)
+        return (True, False) if len(calls) == 1 else (False, False)
+
+    monkeypatch.setattr(assemble, "_knob_room_meets", first_side_blocked)
+    h = generate_holder(RunConfig(), POSE_A)
+    assert len(calls) == 2
+    assert h.outcome == "built" and h.screw_side == "toward the hand"
+    assert h.warnings[-1] == SCREW_TOWARD_HAND
+
+
+def test_library_fault_is_an_error(monkeypatch):
+    def fault(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(assemble, "_bridge", fault)
+    h = generate_holder(RunConfig(), BUILDS)
+    assert h.outcome == "error" and h.holder is None
+    assert h.reason == ("Error: the holder is not one closed solid (RuntimeError: boom). This is a fault in easybite, "
+                        "not a property of the pose.")
+    assert BAND_OVERLAPS.format(o=h.band.fit.overlap_mm) in h.warnings
+
+
+def test_open_solid_is_an_error(monkeypatch):
+    monkeypatch.setattr(assemble, "_closed", lambda solid: None)
+    h = generate_holder(RunConfig(), BUILDS)
+    assert h.outcome == "error" and h.holder is None
+    assert h.reason.startswith("Error: the holder is not one closed solid (")
+    assert h.reason.endswith("). This is a fault in easybite, not a property of the pose.")
+
+
+def test_config_error_inside_the_geometry_still_raises():
+    with pytest.raises(ConfigError, match="holder.screw_diameter_mm"):
+        generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("holder.screw_diameter_mm", 5.0),)))

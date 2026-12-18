@@ -19,8 +19,14 @@ The order of work:
    that overlap). Bridge material within the footprint may therefore lie inside the model hand by up to the
    band's overlap (``fit.overlap_mm``); everywhere else the bridge keeps the skin clearance.
 5. **Solid.** ``(band ∪ ((block ∪ boss) − keep_out) ∪ bridge) − way_in − knob_room``: the right arm's holder
-   before its thread is cut. More than one piece is refused.
-6. **Thread.** The threaded hole is cut last.
+   before its thread is cut.
+6. **Checks** (``checks.py``, design section 5.7), in order, the first that applies being the reason: the way in
+   cuts the band in two; it leaves the band thinner than the wall; a pocket wall thinner than the wall ends near
+   the hand; the solid is more than one piece; the bridge is too narrow.
+7. **Thread.** The threaded hole is cut last. Anything that is not one closed solid is an error, as is any
+   exception the libraries raise; a ``ConfigError`` (the user's input) is raised as it is.
+
+Warnings are given for refused holders too, wherever their numbers exist.
 """
 
 from __future__ import annotations
@@ -37,6 +43,10 @@ import trimesh
 
 from easybite.evaluate import RunConfig, _utensil, build, run_defaults
 from easybite.holder.band import BandPlacement, PlacedBand, check_scale, keep_out, place_band, prefill_scale
+from easybite.holder.checks import (  # noqa: F401  (the sentences are part of this module's interface)
+    BAND_CUT_IN_TWO, BAND_OVERLAPS, BAND_THIN, BAND_TOO_THIN, BRIDGE_TOO_NARROW, LONG_BRIDGE, NEAR_HAND_MM,
+    NO_ROOM_FOR_POCKET, NOT_CLOSED, NOT_ONE_PIECE, ON_THE_ARM, ON_THE_ARM_MOVES, SCREW_TOWARD_HAND,
+    SCREW_UNREACHABLE, WALL_TOLERANCE_MM, band_cut, bridge_narrowest, depth_into, pocket_wall, warnings)
 from easybite.holder.clip import PARTS, Clip, example_clip, load_clip
 from easybite.holder.pocket import Pocket, build_pocket
 from easybite.holder.screw import ScrewParts, pocket_test_piece, screw_parts
@@ -47,7 +57,6 @@ from easybite.pose import Pose, pose_matrix
 from easybite.values import ConfigError
 
 BUILT = "The holder was built."
-REFUSED = "refused"                     # placeholder reason; Task 8 gives each refusal its sentence
 _PROBE_MM = 30.0                        # how far out along the screw the screw side's test point lies
 _MEETS_MM3 = 1e-3                       # two solids sharing less volume than this do not meet
 _FOOTPRINT_SEGMENTS = 48
@@ -73,8 +82,8 @@ class Holder:
     """A holder built at a pose, or the reason it was not."""
 
     outcome: Literal["built", "refused", "error"]
-    reason: str                               # one sentence
-    warnings: tuple[str, ...]
+    reason: str                               # one sentence: BUILT, a refusal or an error (checks.py)
+    warnings: tuple[str, ...]                 # in the order of checks.py, for refused holders too
     pose: Pose
     cfg: RunConfig
     request: HolderRequest
@@ -90,6 +99,9 @@ class Holder:
     screw_side: ScrewSide | None
     # the centre of the footprint's ball (right-arm palm frame, mm), within which the bridge may enter the keep-out
     footprint_centre: tuple[float, float, float] | None = None
+    # the threaded hole's frame in the holder's frame (4x4, a rotation and a shift; on the mirrored axis for a left
+    # arm): z = 0 at the boss's outer face, +z along the screw toward the handle
+    thread_placement: np.ndarray | None = None
 
 
 def load_request_clip(request: HolderRequest) -> Clip:
@@ -166,11 +178,33 @@ def _closed(solid: m3.Manifold) -> trimesh.Trimesh | None:
     return mesh if mesh.is_watertight else None
 
 
+def _why_not_closed(solid: m3.Manifold, name: str) -> str | None:
+    """Why ``solid`` (called ``name``) is not one closed solid, or None if it is."""
+    if solid.status() != m3.Error.NoError:
+        return f"{name}: manifold3d status {solid.status().name}"
+    pieces = len(solid.decompose())
+    if pieces != 1:
+        return f"{name}: {pieces} pieces"
+    return None if _closed(solid) is not None else f"{name}: its mesh is not watertight"
+
+
+def _knob_room_meets(knob_room: m3.Manifold, skin: m3.Manifold, band: m3.Manifold) -> tuple[bool, bool]:
+    """Whether a knob room meets the hand's keep-out, and whether it meets the band."""
+    return _meets(knob_room, skin), _meets(knob_room, band)
+
+
+def _bridge(block: m3.Manifold, footprint: m3.Manifold, boss: m3.Manifold, skin: m3.Manifold, ball: m3.Manifold,
+            cut: m3.Manifold) -> m3.Manifold:
+    """``hull(block ∪ footprint ∪ boss) − (keep_out − ball) − cut``."""
+    return m3.Manifold.batch_hull([block, footprint, boss]) - (skin - ball) - cut
+
+
 def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderRequest()) -> Holder:
-    """The holder for ``cfg``'s person, hand and utensil at ``pose``, built or refused.
+    """The holder for ``cfg``'s person, hand and utensil at ``pose``: built, refused with its reason, or an error.
 
     A malformed request (a holder setting, the clip, the scale factor or the band's position) raises
-    ``ConfigError`` before anything is built.
+    ``ConfigError`` before anything is built; so does a screw setting that cannot be printed. Any other exception
+    raised while building (from ``manifold3d`` or ``trimesh``, say) is the outcome ``"error"``.
     """
     defaults = run_defaults(cfg)
     settings = holder_settings(defaults, dict(request.overrides))
@@ -189,71 +223,109 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     T[:3, 3] *= 1000.0
     seat = T[:3, 3]
     left = cfg.person.arm == "left"
-    skin = keep_out(sim, settings.skin_clearance_mm)
-    band_to_seat = _nearest(band.solid, seat)[1]
+    s = settings
 
-    def result(outcome, reason, *, right_solid=None, holder=None, screw=None, test_piece=None, mass=None,
-               attaches_to=(), screw_side=None, footprint_centre=None) -> Holder:
-        return Holder(outcome=outcome, reason=reason, warnings=(), pose=pose, cfg=cfg, request=request,
+    # What is known of the holder so far; the warnings use whatever exists.
+    known: dict = dict(band_to_seat_mm=None, attaches_to=(), screw_side=None, footprint_centre=None,
+                       thread_placement=None)
+
+    def result(outcome, reason, *, right_solid=None, holder=None, screw=None, test_piece=None, mass=None) -> Holder:
+        found = warnings(band.fit, s.wall_mm, s.warn_overlap_mm, s.warn_bridge_mm, known["band_to_seat_mm"],
+                         known["attaches_to"], known["screw_side"])
+        return Holder(outcome=outcome, reason=reason, warnings=found, pose=pose, cfg=cfg, request=request,
                       settings=settings, band=band, holder=holder, screw=screw, test_piece=test_piece,
-                      right_solid=right_solid, mass_g=mass, band_to_seat_mm=band_to_seat,
-                      attaches_to=attaches_to, screw_side=screw_side, footprint_centre=footprint_centre)
+                      right_solid=right_solid, mass_g=mass, **known)
 
-    # 2. The screw side: the side whose screw points away from the hand first.
-    pockets = {side: build_pocket(utensil, side, settings) for side in _SIDES}
+    def attempt() -> Holder:
+        skin = keep_out(sim, s.skin_clearance_mm)
+        known["band_to_seat_mm"] = _nearest(band.solid, seat)[1]
 
-    def outside(side: int) -> float:
-        p = pockets[side]
-        direction = T[:3, :3] @ (side * np.asarray(p.axes[:, 2], dtype=float))
-        return _signed_distance(skin, T[:3, :3] @ p.pressed_point + seat + _PROBE_MM * direction)
+        # 2. The screw side: the side whose screw points away from the hand first.
+        pockets = {side: build_pocket(utensil, side, s) for side in _SIDES}
 
-    order = sorted(_SIDES, key=outside, reverse=True)
-    chosen = None
-    for rank, side in enumerate(order):
-        pocket = pockets[side]
-        parts = screw_parts(pocket, settings)
-        knob_room = _move(parts.knob_room, T)
-        if not _meets(knob_room, skin) and not _meets(knob_room, band.solid):
-            chosen = _Side(pocket, parts, _move(pocket.block, T), _move(pocket.way_in, T), _move(parts.boss, T),
-                           knob_room)
-            screw_side: ScrewSide = "away from the hand" if rank == 0 else "toward the hand"
-            break
-    if chosen is None:
-        return result("refused", REFUSED)
+        def outside(side: int) -> float:
+            p = pockets[side]
+            direction = T[:3, :3] @ (side * np.asarray(p.axes[:, 2], dtype=float))
+            return _signed_distance(skin, T[:3, :3] @ p.pressed_point + seat + _PROBE_MM * direction)
 
-    # 3. The footprint on the nearest band part a bridge may join.
-    centroid = to_trimesh(chosen.block).center_mass
-    nearest = {name: _nearest(band.parts[name], centroid) for name in clip.attach}
-    part = min(clip.attach, key=lambda name: nearest[name][1])
-    centre = tuple(float(c) for c in nearest[part][0])
-    ball = m3.Manifold.sphere(settings.footprint_mm / 2, _FOOTPRINT_SEGMENTS).translate(centre)
-    footprint = band.parts[part] ^ ball
-    attaches_to = tuple(name for name in PARTS if _meets(band.parts[name], ball))
+        chosen, blocked = None, []
+        for rank, side in enumerate(sorted(_SIDES, key=outside, reverse=True)):
+            pocket = pockets[side]
+            parts = screw_parts(pocket, s)
+            knob_room = _move(parts.knob_room, T)
+            hand_met, band_met = _knob_room_meets(knob_room, skin, band.solid)
+            if not hand_met and not band_met:
+                chosen = _Side(pocket, parts, _move(pocket.block, T), _move(pocket.way_in, T), _move(parts.boss, T),
+                               knob_room)
+                known["screw_side"] = "away from the hand" if rank == 0 else "toward the hand"
+                break
+            blocked.append((knob_room, hand_met, band_met))
+        if chosen is None:
+            depths = [max(depth_into(skin, room) if hand_met else 0.0,
+                          depth_into(band.solid, room) if band_met else 0.0) for room, hand_met, band_met in blocked]
+            hand_met, band_met = any(b[1] for b in blocked), any(b[2] for b in blocked)
+            what = "the hand and the band" if hand_met and band_met else "the hand" if hand_met else "the band"
+            return result("refused", SCREW_UNREACHABLE.format(what=what, mm=min(depths)))
+        known["thread_placement"] = _thread_placement(chosen.parts, T, left)
 
-    # 4–5. The bridge and the holder for the right arm.
-    cut = chosen.way_in + chosen.knob_room
-    bridge = m3.Manifold.batch_hull([chosen.block, footprint, chosen.boss]) - (skin - ball) - cut
-    pocket_side = (chosen.block + chosen.boss) - skin
-    right_solid = m3.Manifold.batch_boolean([band.solid, pocket_side, bridge], m3.OpType.Add) - cut
-    if right_solid.status() != m3.Error.NoError:
-        return result("error", f"error: the library refused the holder ({right_solid.status()})",
-                      attaches_to=attaches_to, screw_side=screw_side, footprint_centre=centre)
-    if len(right_solid.decompose()) != 1:
-        return result("refused", REFUSED, right_solid=right_solid, attaches_to=attaches_to, screw_side=screw_side,
-                      footprint_centre=centre)
+        # 3. The footprint on the nearest band part a bridge may join.
+        centroid = to_trimesh(chosen.block).center_mass
+        nearest = {name: _nearest(band.parts[name], centroid) for name in clip.attach}
+        part = min(clip.attach, key=lambda name: nearest[name][1])
+        centre = tuple(float(c) for c in nearest[part][0])
+        ball = m3.Manifold.sphere(s.footprint_mm / 2, _FOOTPRINT_SEGMENTS).translate(centre)
+        footprint = band.parts[part] ^ ball
+        known["attaches_to"] = tuple(name for name in PARTS if _meets(band.parts[name], ball))
+        known["footprint_centre"] = centre
 
-    # 6. The thread, cut last: after the mirror for a left arm, from a right-handed thread.
-    solid = right_solid.mirror((0.0, 0.0, 1.0)) if left else right_solid
-    solid = solid - chosen.parts.hole_at(_thread_placement(chosen.parts, T, left))
-    holder = _closed(solid)
-    screw = _closed(chosen.parts.screw)
-    test_piece = _closed(pocket_test_piece(chosen.pocket, chosen.parts))
-    if holder is None or screw is None or test_piece is None:
-        return result("error", "error: the holder, screw or test piece is not one closed solid",
-                      right_solid=right_solid, attaches_to=attaches_to, screw_side=screw_side,
-                      footprint_centre=centre)
+        # 4–5. The bridge and the holder for the right arm.
+        cut = chosen.way_in + chosen.knob_room
+        bridge = _bridge(chosen.block, footprint, chosen.boss, skin, ball, cut)
+        pocket_side = (chosen.block + chosen.boss) - skin
+        right_solid = m3.Manifold.batch_boolean([band.solid, pocket_side, bridge], m3.OpType.Add) - cut
+        if right_solid.status() != m3.Error.NoError:
+            return result("error", NOT_CLOSED.format(detail=f"manifold3d status {right_solid.status().name}"))
 
-    # 7–8. Mass, and the parts.
-    mass = float(holder.volume) * settings.density_g_cm3 / 1000.0
-    return result("built", BUILT, right_solid=right_solid, holder=holder, screw=screw, test_piece=test_piece,
-                  mass=mass, attaches_to=attaches_to, screw_side=screw_side, footprint_centre=centre)
+        # The checks at the pose, in order.
+        def refused(reason: str) -> Holder:
+            return result("refused", reason, right_solid=right_solid)
+
+        cut_band = band_cut(band.solid, cut + _move(chosen.parts.hole, T))
+        if cut_band.in_two:
+            return refused(BAND_CUT_IN_TWO)
+        if cut_band.thinnest_mm is not None and cut_band.thinnest_mm < s.wall_mm - WALL_TOLERANCE_MM:
+            return refused(BAND_TOO_THIN.format(t=cut_band.thinnest_mm, wall=s.wall_mm))
+        wall = pocket_wall(right_solid, chosen.pocket.way_in, T, chosen.pocket.mouth_x,
+                           chosen.pocket.pressed_point, chosen.pocket.axes[:, 2], s.screw_diameter_mm, s.wall_mm,
+                           lambda: keep_out(sim, s.skin_clearance_mm + NEAR_HAND_MM))
+        if wall is not None:
+            return refused(NO_ROOM_FOR_POCKET.format(t=wall, wall=s.wall_mm))
+        if len(right_solid.decompose()) != 1:
+            return refused(NOT_ONE_PIECE)
+        narrowest = bridge_narrowest(right_solid, chosen.block, band.solid, centroid, np.asarray(centre))
+        if narrowest is not None and narrowest < s.bridge_min_area_mm2:
+            return refused(BRIDGE_TOO_NARROW.format(a=narrowest, min=s.bridge_min_area_mm2))
+
+        # 6. The thread, cut last: after the mirror for a left arm, from a right-handed thread.
+        solid = right_solid.mirror((0.0, 0.0, 1.0)) if left else right_solid
+        solid = solid - chosen.parts.hole_at(known["thread_placement"])
+        test_piece = pocket_test_piece(chosen.pocket, chosen.parts)
+        shapes = {"holder": solid, "screw": chosen.parts.screw, "test piece": test_piece}
+        closed = {name: _closed(shape) for name, shape in shapes.items()}
+        for name, mesh in closed.items():
+            if mesh is None:
+                detail = _why_not_closed(shapes[name], f"the {name}") or f"the {name}: not closed"
+                return result("error", NOT_CLOSED.format(detail=detail))
+
+        # 7–8. Mass, and the parts.
+        holder = closed["holder"]
+        mass = float(holder.volume) * s.density_g_cm3 / 1000.0
+        return result("built", BUILT, right_solid=right_solid, holder=holder, screw=closed["screw"],
+                      test_piece=closed["test piece"], mass=mass)
+
+    try:
+        return attempt()
+    except ConfigError:
+        raise
+    except Exception as e:          # a fault in the geometry libraries or in easybite, never a property of the pose
+        return result("error", NOT_CLOSED.format(detail=f"{type(e).__name__}: {e}"))
