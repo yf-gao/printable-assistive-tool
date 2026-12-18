@@ -481,3 +481,11 @@ def test_pocket_test_refuses_other_settings(tmp_path, capsys):
 def test_pocket_test_refuses_a_missing_utensil(tmp_path, capsys):
     code, out, err = cli(capsys, "pocket-test", "--out", str(tmp_path), "--utensil", str(tmp_path / "nope.stl"))
     assert code == 2 and "not found" in err
+
+
+@pytest.mark.parametrize("setting", ["holder.screw_diameter_mm=6", "holder.screw_pitch_mm=10",
+                                     "holder.knob_diameter_mm=10.5"])
+def test_pocket_test_refuses_a_screw_that_cannot_work(tmp_path, capsys, setting):
+    code, out, err = cli(capsys, "pocket-test", "--out", str(tmp_path / "pt"), "--set", setting)
+    assert code == 2 and setting.split("=")[0] in err
+    assert not (tmp_path / "pt").exists()

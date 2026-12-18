@@ -68,7 +68,8 @@ def test_thread_size():
 def test_screw_goes_into_its_hole():
     sp = _parts()
     # the threaded part only: the screw above its knob (the screw's own frame, knob on 0 <= z <= knob_height)
-    threaded = sp.screw ^ m3.Manifold.cube([200, 200, 200]).translate([-100, -100, S.knob_height_mm])
+    # and short of its tip, which reaches 2 mm past the handle's face, where the hole stops
+    threaded = sp.screw ^ m3.Manifold.cube([200, 200, sp.length_mm - 2.0]).translate([-100, -100, S.knob_height_mm])
     assert threaded.volume() > 100.0
     assert (threaded - sp.hole_in_screw_frame()).volume() == pytest.approx(0, abs=1e-2)
 
@@ -162,3 +163,63 @@ def test_pocket_test_refuses_other_settings(tmp_path):
     from easybite.values import ConfigError
     with pytest.raises(ConfigError, match="only holder settings"):
         write_pocket_test(tmp_path, "spoon", {"bite.food_mass_g": 20})
+
+
+def _beyond_pressed_face(parts: ScrewParts, margin: float = 1e-3) -> m3.Manifold:
+    """The half-space past the handle's pressed face plane (thread frame z > face), in the utensil frame."""
+    face = parts.length_mm - 2.0
+    return m3.Manifold.cube([400, 400, 100]).translate([-200, -200, face + margin]).transform(parts.placement[:3])
+
+
+def test_hole_removes_nothing_beyond_the_pressed_face():
+    p, sp = _pocket(), _parts()
+    far = _beyond_pressed_face(sp)
+    assert (pocket_test_piece(p, sp) ^ far).volume() == pytest.approx(
+        (pocket_test_piece_without_hole(p, sp) ^ far).volume(), abs=1e-6)
+    assert (sp.hole ^ far).volume() == pytest.approx(0, abs=1e-6)
+
+
+def _thin_spoon():
+    import dataclasses
+    spoon = example_utensil("spoon")
+    squashed = trimesh.Trimesh(np.asarray(spoon.mesh.vertices) * [1.0, 1.0, 0.5], spoon.mesh.faces, process=False)
+    return dataclasses.replace(spoon, mesh=squashed)
+
+
+def test_a_thin_handle_keeps_its_opposite_wall_intact():
+    thin = _thin_spoon()
+    p = build_pocket(thin, 1, S)
+    handle = np.asarray(thin.mesh.vertices)[np.asarray(thin.mesh.vertices)[:, 0] < -0.039] * 1000.0
+    assert np.ptp(handle[:, 2]) <= 1.5                                # the handle at its free end is 1.25 mm thick
+    sp = screw_parts(p, S)
+    piece = pocket_test_piece(p, sp)
+    plain = (p.block + sp.boss) - p.way_in
+    # the wall on the far side of the handle: everything beyond the pressed face plane is untouched by the hole
+    far = _beyond_pressed_face(sp)
+    assert (piece ^ far).volume() > 0
+    assert (plain - piece).volume() > 0
+    assert ((plain ^ far) - piece).volume() == pytest.approx(0, abs=1e-6)
+
+
+def test_hole_at_places_the_hole_and_refuses_a_mirror():
+    sp = _parts()
+    assert (sp.hole_at(sp.placement) ^ sp.hole).volume() == pytest.approx(sp.hole.volume(), rel=1e-9)
+    assert (sp.hole_at(sp.placement) - sp.hole).volume() == pytest.approx(0, abs=1e-9)
+    mirror = np.diag([1.0, 1.0, -1.0, 1.0]) @ sp.placement          # a reflection in z: det -1
+    with pytest.raises(ValueError, match="determinant"):
+        sp.hole_at(mirror)
+    # a proper rotation (the mirrored holder's axis, turned half a turn about x) is accepted and stays a thread
+    turned = np.diag([1.0, -1.0, -1.0, 1.0]) @ sp.placement
+    assert sp.hole_at(turned).volume() == pytest.approx(sp.hole.volume(), rel=1e-6)
+
+
+@pytest.mark.parametrize("change, setting", [
+    ({"screw_diameter_mm": 6.0}, "holder.screw_diameter_mm"),
+    ({"screw_pitch_mm": 10.0}, "holder.screw_pitch_mm"),
+    ({"knob_diameter_mm": 10.5}, "holder.knob_diameter_mm"),
+])
+def test_screw_settings_that_cannot_work_are_refused(change, setting):
+    import dataclasses
+    from easybite.values import ConfigError
+    with pytest.raises(ConfigError, match=setting):
+        screw_parts(_pocket(), dataclasses.replace(S, **change))

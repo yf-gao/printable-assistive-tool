@@ -41,7 +41,8 @@ _FLAT_RATIO = 0.125             # the flat of a crest and of a root, as a fracti
 _POINTS_PER_TURN = 48
 _KNOB_SEGMENTS = 64
 _BOSS_SEGMENTS = 64
-_PAST_FACE_MM = 2.0             # the thread reaches this far past the handle's pressed face
+_PAST_FACE_MM = 2.0             # the screw's thread reaches this far past the handle's pressed face
+_MIN_SCREW_DIAMETER_MM = 8.0    # design 5.5: coarse thread, 8 mm or larger
 _EMBED_MM = 1.0                 # the boss starts this far inside the block's outer face, so it fuses with it
 # How far the knob's underside sits outward of the boss's outer face when the screw is tight (the thread's 2 mm
 # past the handle's face) plus the same again for backing it off to let the handle slide.
@@ -53,17 +54,33 @@ class ScrewParts:
     """The screw's pieces. ``placement`` maps the thread frame into the utensil frame (4x4, a proper rotation)."""
 
     boss: m3.Manifold           # solid boss on the pocket wall, around the screw's axis (utensil frame)
-    hole: m3.Manifold           # right-handed threaded hole tool, cut last (utensil frame)
+    hole: m3.Manifold           # right-handed threaded hole tool, cut last (utensil frame): hole_at(placement)
     knob_room: m3.Manifold      # where the knob and a finger go, from the boss's outer face outward (utensil frame)
     screw: m3.Manifold          # printable screw, its own frame: axis +z, knob from z = 0
     length_mm: float            # threaded length
     placement: np.ndarray       # thread frame -> utensil frame
     knob_height_mm: float
+    hole_local: m3.Manifold     # the hole tool in the thread frame; it ends on the handle's pressed face plane
+
+    def hole_at(self, placement: np.ndarray) -> m3.Manifold:
+        """The hole tool (right-handed thread, clipped at the pressed face) placed by a 4x4 rigid ``placement``.
+
+        ``placement`` maps the thread frame to where the hole goes, for a holder that was mirrored (plan decision
+        4): it must be a proper rotation plus a shift. A reflection would turn the thread left-handed:
+        ``ValueError``.
+        """
+        placement = np.asarray(placement, dtype=float)
+        if placement.shape != (4, 4):
+            raise ValueError(f"placement must be 4x4, not {placement.shape}")
+        rotation = placement[:3, :3]
+        if not np.allclose(rotation @ rotation.T, np.eye(3), atol=1e-6) or np.linalg.det(rotation) < 0.0:
+            raise ValueError("placement must be a rotation and a shift (determinant +1); a mirror would make the "
+                             "thread left-handed")
+        return self.hole_local.transform(placement[:3])
 
     def hole_in_screw_frame(self) -> m3.Manifold:
         """The hole tool moved into the screw's frame, where the screw's thread sits in it."""
-        back = np.linalg.inv(self.placement)
-        return self.hole.transform(back[:3]).translate([0.0, 0.0, self.knob_height_mm])
+        return self.hole_local.translate([0.0, 0.0, self.knob_height_mm])
 
 
 def _profile(major_radius: float, depth: float) -> np.ndarray:
@@ -105,12 +122,27 @@ def _distance_to_outer_face(pocket: Pocket, toward: np.ndarray) -> float:
     return hits[0]
 
 
-def screw_parts(pocket: Pocket, settings: HolderSettings) -> ScrewParts:
-    """The boss, hole, knob room and screw for ``pocket``, the screw's axis through its pressed point."""
-    s = settings
+def check_screw_settings(s: HolderSettings) -> None:
+    """Refuse (``ConfigError``, naming the ``holder.*`` setting) a screw that cannot be printed or turned."""
+    if s.screw_diameter_mm < _MIN_SCREW_DIAMETER_MM:
+        raise ConfigError(f"holder.screw_diameter_mm: {s.screw_diameter_mm:g} mm is too thin for a printed coarse "
+                          f"thread; use {_MIN_SCREW_DIAMETER_MM:g} mm or more")
+    if _DEPTH_RATIO * s.screw_pitch_mm >= s.screw_diameter_mm / 2:
+        raise ConfigError(f"holder.screw_pitch_mm: a pitch of {s.screw_pitch_mm:g} mm cuts a thread "
+                          f"{_DEPTH_RATIO * s.screw_pitch_mm:g} mm deep, as deep as the screw's radius "
+                          f"({s.screw_diameter_mm / 2:g} mm); use a finer pitch or a thicker screw")
+    if s.knob_diameter_mm <= s.screw_diameter_mm + 2 * s.thread_clearance_mm:
+        raise ConfigError(f"holder.knob_diameter_mm: the knob ({s.knob_diameter_mm:g} mm) must be wider than the "
+                          f"screw and its hole ({s.screw_diameter_mm + 2 * s.thread_clearance_mm:g} mm)")
     if s.knob_height_mm < s.screw_pitch_mm:
         raise ConfigError("holder.knob_height_mm: the knob must be at least one thread pitch tall "
                           f"({s.screw_pitch_mm:g} mm)")
+
+
+def screw_parts(pocket: Pocket, settings: HolderSettings) -> ScrewParts:
+    """The boss, hole, knob room and screw for ``pocket``, the screw's axis through its pressed point."""
+    s = settings
+    check_screw_settings(s)
     outward = pocket.side * np.asarray(pocket.axes[:, 2], dtype=float)        # from the handle toward the screw's knob
     to_block_face = _distance_to_outer_face(pocket, outward)
     to_boss_face = to_block_face + s.boss_length_mm
@@ -131,10 +163,11 @@ def screw_parts(pocket: Pocket, settings: HolderSettings) -> ScrewParts:
     boss = placed(_cylinder(radius + s.wall_mm, 0.0, s.boss_length_mm + _EMBED_MM, _BOSS_SEGMENTS))
 
     # The hole starts one pitch outside the boss's outer face (whole pitches keep the thread's phase) and ends
-    # as far past the handle's face as the screw reaches (the handle's own space, short of the opposite wall).
-    hole_length = to_boss_face + _PAST_FACE_MM + s.screw_pitch_mm
-    hole = placed(thread_rod(s.screw_diameter_mm + 2 * s.thread_clearance_mm, s.screw_pitch_mm, hole_length)
-                  .translate([0.0, 0.0, -s.screw_pitch_mm]))
+    # exactly on the handle's pressed face plane: it only has to pass the screw side's wall, and must not cut
+    # the handle's space beyond (the opposite wall sits on the handle there).
+    hole_local = thread_rod(s.screw_diameter_mm + 2 * s.thread_clearance_mm, s.screw_pitch_mm,
+                            to_boss_face + s.screw_pitch_mm).translate([0.0, 0.0, -s.screw_pitch_mm])
+    hole = placed(hole_local)
 
     travel = s.knob_height_mm + s.knob_room_mm + KNOB_TRAVEL_MM
     knob_room = placed(_cylinder(s.knob_diameter_mm / 2 + s.knob_room_mm, -travel, 0.0, _KNOB_SEGMENTS))
@@ -145,7 +178,7 @@ def screw_parts(pocket: Pocket, settings: HolderSettings) -> ScrewParts:
     screw = (_cylinder(s.knob_diameter_mm / 2, 0.0, s.knob_height_mm, _KNOB_SEGMENTS)
              + rod.translate([0.0, 0.0, s.knob_height_mm - s.screw_pitch_mm]))
     return ScrewParts(boss=boss, hole=hole, knob_room=knob_room, screw=screw, length_mm=length,
-                      placement=placement, knob_height_mm=s.knob_height_mm)
+                      placement=placement, knob_height_mm=s.knob_height_mm, hole_local=hole_local)
 
 
 def pocket_test_piece(pocket: Pocket, parts: ScrewParts) -> m3.Manifold:

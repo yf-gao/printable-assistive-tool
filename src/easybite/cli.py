@@ -304,10 +304,12 @@ def _view(args: argparse.Namespace) -> int:
 
 def _pocket_test(args: argparse.Namespace) -> int:
     from easybite.holder.output import write_pocket_test    # imported here: the other commands do not need it
+    from easybite.holder.screw import check_screw_settings
     from easybite.holder.settings import holder_settings
     from easybite.values import load_defaults
     overrides = dict(_override(s) for s in args.set)
-    holder_settings(load_defaults(), overrides)             # a refused setting stops the run before any folder
+    # a refused setting stops the run before any folder is made
+    check_screw_settings(holder_settings(load_defaults(), overrides))
     if args.utensil not in KINDS and not Path(args.utensil).is_file():
         raise ConfigError(f"utensil file {args.utensil} not found; give spoon, fork or the path of an STL file")
     out = _make_folder(args.out, "--out")
