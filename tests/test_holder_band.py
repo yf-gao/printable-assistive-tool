@@ -9,11 +9,11 @@ import pytest
 import trimesh
 
 from easybite.evaluate import RunConfig, build
-from easybite.hand import hand_mesh
-from easybite.holder.band import BandPlacement, check_scale, keep_out, place_band, prefill_scale
+from easybite.hand import hand_mesh, palm_mesh
+from easybite.holder.band import BandPlacement, _Body, check_scale, keep_out, place_band, prefill_scale
 from easybite.holder.clip import example_clip, load_clip
 from easybite.holder.settings import holder_settings
-from easybite.holder.solid import to_manifold
+from easybite.holder.solid import to_manifold, to_trimesh
 from easybite.person import Person, body_dims
 from easybite.values import ConfigError, load_defaults
 
@@ -56,13 +56,28 @@ def test_band_sits_on_the_palm(sim):
     assert b.fit.overlap_mm > 0                               # a 24 mm gap on a 27.5 mm palm
 
 
+def _palm_distance(part, sim) -> float:
+    """The smallest distance from a vertex of ``part`` to the palm slab's surface, mm (0 when a vertex is on it)."""
+    palm = mm_mesh(palm_mesh(sim.hand))
+    best = np.inf
+    for v in np.asarray(to_trimesh(part).vertices):
+        nearest = trimesh.triangles.closest_point(palm.triangles, np.broadcast_to(v, (len(palm.triangles), 3)))
+        best = min(best, float(np.linalg.norm(nearest - v, axis=1).min()))
+    return best
+
+
 @pytest.mark.parametrize("side, sign", [("thumb", 1.0), ("little_finger", -1.0)])
-def test_band_touches_the_palm_skin_and_edge(sim, side, sign):
-    b = place_band(example_clip(), BandPlacement(1.0, side, 30.0), sim, S)
+@pytest.mark.parametrize("scale", [1.0, 2.0])
+def test_band_touches_the_palm_skin_and_closed_end_rests_on_the_palm_edge(sim, side, sign, scale):
+    b = place_band(example_clip(), BandPlacement(scale, side, 30.0), sim, S)
     assert b.fit.palm_breadth_mm == pytest.approx(80.8, abs=0.1)
     assert b.parts["plate"].bounding_box()[1] == pytest.approx(0.0, abs=1e-6)          # plate's inner face on y = 0
-    hit = b.solid.ray_cast((30.0, -b.fit.palm_thickness_mm / 2, 0.0), (30.0, -b.fit.palm_thickness_mm / 2, sign * 100.0))[0]
-    assert hit.position[2] == pytest.approx(sign * b.fit.palm_breadth_mm / 2, abs=1e-6)  # inside of the closed end
+    y = -b.fit.palm_thickness_mm / 2
+    hit = b.solid.ray_cast((30.0, y, 0.0), (30.0, y, sign * 200.0))[0]
+    assert sign * hit.position[2] >= b.fit.palm_breadth_mm / 2 - 1e-6                    # inside of the closed end: at or beyond the edge
+    palm = _Body(mm_mesh(palm_mesh(sim.hand)))
+    assert palm.depth(b.parts["closed_end"]) <= 0.05 + 1e-9                              # no more than 0.05 mm into the palm slab
+    assert _palm_distance(b.parts["closed_end"], sim) <= 0.1                             # and touching it
     lo, hi = np.array(b.solid.bounding_box()[:3]), np.array(b.solid.bounding_box()[3:])
     assert (lo[0] + hi[0]) / 2 == pytest.approx(30.0, abs=0.2)
     assert set(b.parts) == set(example_clip().parts)
@@ -125,3 +140,21 @@ def test_overlap_depth_is_the_distance_to_the_skin(sim):
     assert _overlap(cube, sim) == pytest.approx(6.0, abs=1e-3)
     clear = m3.Manifold.cube((4.0, 4.0, 4.0)).translate((-2.0, 1.0, -2.0))        # wholly off the skin
     assert _overlap(clear, sim) == 0.0
+
+
+def test_example_band_overlap_follows_the_gap(sim):
+    """Gap 24 mm on a 27.5 mm palm: the arm is in the hand. Gap 31.2 mm: nothing of the band is, once it is
+    clear of the thumb (35 mm toward the fingers; at 25 mm the thumb's metacarpal passes through the band's far side)."""
+    assert place_band(example_clip(), BandPlacement(1.0, "thumb", 35.0), sim, S).fit.overlap_mm > 1.0
+    clear = place_band(example_clip(), BandPlacement(1.3, "thumb", 35.0), sim, S)
+    assert clear.fit.gap_mm > clear.fit.palm_thickness_mm
+    assert clear.fit.overlap_mm < 0.1
+    assert place_band(example_clip(), BandPlacement(1.3, "thumb", 25.0), sim, S).fit.overlap_mm > 1.0   # the thumb
+
+
+def test_the_closed_end_is_moved_off_the_palm_edge(sim):
+    """The half-round closed end cuts the palm's corners where it first touches the edge: it is moved out of them."""
+    b = place_band(example_clip(), BandPlacement(1.0, "little_finger", 30.0), sim, S)
+    y = -b.fit.palm_thickness_mm / 2
+    hit = b.solid.ray_cast((30.0, y, 0.0), (30.0, y, -200.0))[0]
+    assert -hit.position[2] > b.fit.palm_breadth_mm / 2 + 1.0

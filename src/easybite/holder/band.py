@@ -15,7 +15,7 @@ import numpy as np
 import trimesh
 from scipy.spatial import cKDTree
 
-from easybite.hand import hand_mesh
+from easybite.hand import hand_mesh, palm_mesh
 from easybite.holder.clip import Clip
 from easybite.holder.settings import HolderSettings
 from easybite.holder.solid import surface_points, thickness, to_manifold, to_trimesh
@@ -111,42 +111,78 @@ def _palm_dimensions(sim: SimModel) -> tuple[float, float]:
     return mm(extent[1]), mm(extent[2])
 
 
-_HAND_SAMPLES = 200_000
+_BODY_SAMPLES = 200_000
 _PROBE = np.array([0.31, 0.52, 0.79]) / np.linalg.norm([0.31, 0.52, 0.79])    # off every mesh axis and edge
+_TOUCH_MM = 0.05                     # the closed end may overlap the palm by this much, and is moved by this precision
+_CLOSED_END_REACH_MM = 30.0          # least bound on how far the closed end may be moved off the palm's edge
+
+
+class _Body:
+    """A closed mesh (mm) that vertices can be tested against: how deep each lies inside it."""
+
+    def __init__(self, mesh_mm: trimesh.Trimesh) -> None:
+        self.mesh = mesh_mm
+        self.manifold = to_manifold(mesh_mm)
+        # Distance to the nearest of many surface samples is never less than the distance to the surface: an upper
+        # bound, tight to the samples' spacing, that orders the candidates, so the exact (all-triangle) distance is
+        # only worked out until no vertex can beat it.
+        samples, _ = trimesh.sample.sample_surface(mesh_mm, _BODY_SAMPLES, seed=0)
+        self.samples = cKDTree(samples)
+
+    def depth(self, solid: m3.Manifold) -> float:
+        """The deepest a vertex of ``solid`` lies inside this body (its distance to the surface), or 0.
+
+        A vertex is inside when the first surface a ray from it meets is one it leaves. The depth is the exact
+        distance to the nearest triangle (``trimesh.proximity.signed_distance`` would need ``rtree``, which is not
+        a dependency).
+        """
+        inside = []
+        for v in np.asarray(to_trimesh(solid).vertices):
+            hits = self.manifold.ray_cast(tuple(v), tuple(v + _PROBE * 1000.0))
+            if hits and float(np.dot(hits[0].normal, _PROBE)) > 0:
+                inside.append(v)
+        if not inside:
+            return 0.0
+        inside = np.array(inside)
+        bound, _ = self.samples.query(inside)
+        triangles = self.mesh.triangles
+        depth = 0.0
+        for i in np.argsort(-bound):
+            if bound[i] <= depth:
+                break
+            nearest = trimesh.triangles.closest_point(triangles, np.broadcast_to(inside[i], (len(triangles), 3)))
+            depth = max(depth, float(np.linalg.norm(nearest - inside[i], axis=1).min()))
+        return depth
+
+
+def _mm_mesh(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    return trimesh.Trimesh(np.asarray(mesh.vertices) * 1000.0, mesh.faces, process=False)
 
 
 def _overlap(solid: m3.Manifold, sim: SimModel) -> float:
-    """The deepest a vertex of ``solid`` lies inside the model hand (its distance to the hand's surface), or 0.
+    """The deepest a vertex of ``solid`` lies inside the model hand, mm, or 0."""
+    return _Body(_mm_mesh(hand_mesh(sim.hand))).depth(solid)
 
-    The hand is a manifold; a vertex is inside when the first surface a ray from it meets is one it leaves. The
-    depth is the exact distance to the nearest triangle (``trimesh.proximity.signed_distance`` would need ``rtree``,
-    which is not a dependency).
+
+def _clear_of_palm(closed_end: m3.Manifold, side: float, sim: SimModel) -> float:
+    """How far (mm, along ``side`` in z) the closed end must move off the palm's edge to overlap the palm slab by
+    no more than ``_TOUCH_MM``: 0 if it already does, else the smallest such shift, found by bisection to ``_TOUCH_MM``.
     """
-    hand_mesh_mm = hand_mesh(sim.hand)
-    hand_mesh_mm = trimesh.Trimesh(np.asarray(hand_mesh_mm.vertices) * 1000.0, hand_mesh_mm.faces, process=False)
-    hand = to_manifold(hand_mesh_mm)
-    vertices = np.asarray(to_trimesh(solid).vertices)
-    inside = []
-    for v in vertices:
-        hits = hand.ray_cast(tuple(v), tuple(v + _PROBE * 1000.0))
-        if hits and float(np.dot(hits[0].normal, _PROBE)) > 0:
-            inside.append(v)
-    if not inside:
+    palm = _Body(_mm_mesh(palm_mesh(sim.hand)))
+
+    def depth(shift: float) -> float:
+        return palm.depth(closed_end.translate((0.0, 0.0, side * shift)))
+
+    if depth(0.0) <= _TOUCH_MM:
         return 0.0
-    # Distance to the nearest of many surface samples is never less than the distance to the surface: an upper
-    # bound, tight to the samples' spacing, that orders the candidates, so the exact (all-triangle) distance is
-    # only worked out until no vertex can beat it.
-    inside = np.array(inside)
-    samples, _ = trimesh.sample.sample_surface(hand_mesh_mm, _HAND_SAMPLES, seed=0)
-    bound, _ = cKDTree(samples).query(inside)
-    triangles = hand_mesh_mm.triangles
-    depth = 0.0
-    for i in np.argsort(-bound):
-        if bound[i] <= depth:
-            break
-        nearest = trimesh.triangles.closest_point(triangles, np.broadcast_to(inside[i], (len(triangles), 3)))
-        depth = max(depth, float(np.linalg.norm(nearest - inside[i], axis=1).min()))
-    return depth
+    low, high = 0.0, max(_CLOSED_END_REACH_MM, float(np.ptp(closed_end.bounding_box()[1::3])))
+    if depth(high) > _TOUCH_MM:
+        raise ConfigError("the band's closed end cannot be moved clear of the palm: it still overlaps the palm "
+                          f"by more than {_TOUCH_MM:g} mm after moving it {high:g} mm off the palm's edge")
+    while high - low > _TOUCH_MM:
+        mid = (low + high) / 2
+        low, high = (mid, high) if depth(mid) > _TOUCH_MM else (low, mid)
+    return high
 
 
 def _thinnest(solid: m3.Manifold) -> float:
@@ -157,7 +193,16 @@ def _thinnest(solid: m3.Manifold) -> float:
 
 
 def place_band(clip: Clip, placement: BandPlacement, sim: SimModel, settings: HolderSettings) -> PlacedBand:
-    """The clip's band scaled, turned for the closed end's side and put on the palm."""
+    """The clip's band scaled, turned for the closed end's side and put on the palm.
+
+    The plate's inner face is on the palm skin (y = 0) and the band's centre is ``toward_fingers_mm`` along x. In z
+    the inside of the closed end (found by a ray along z at half the palm thickness) first touches the palm's edge,
+    at ± breadth / 2. A closed end that is round or slanted still cuts the palm's rounded corners there, so the band
+    is then moved along z away from the palm (the closed end's side) by the smallest shift, found by bisection to
+    0.05 mm, at which the closed end overlaps the palm slab (``palm_mesh``; not the fingers or thumb) by no more than
+    0.05 mm. What overlap is left is then only where the arm or plate meets the hand, which goes to zero once the gap
+    exceeds the palm's thickness.
+    """
     scale = check_scale(placement.scale, settings)
     if placement.closed_end not in ("thumb", "little_finger"):
         raise ConfigError(f"closed end: must be 'thumb' or 'little_finger', got {placement.closed_end!r}")
@@ -173,6 +218,9 @@ def place_band(clip: Clip, placement: BandPlacement, sim: SimModel, settings: Ho
     if inside is None:
         raise ConfigError("the band has no closed end in its centre plane: nothing to put against the palm's edge")
     shift = (placement.toward_fingers_mm, 0.0, side * breadth_mm / 2 - inside[2])
+    parts = {name: turned(p).translate(shift) for name, p in clip.parts.items()}
+    clear = _clear_of_palm(parts["closed_end"], side, sim)
+    shift = (shift[0], shift[1], shift[2] + side * clear)
     solid = band.translate(shift)
     parts = {name: turned(p).translate(shift) for name, p in clip.parts.items()}
 
@@ -181,6 +229,6 @@ def place_band(clip: Clip, placement: BandPlacement, sim: SimModel, settings: Ho
     gap = math.inf if arm is None else float(-arm[1])
     plate = parts["plate"].bounding_box()
     far_end = plate[2] if side > 0 else plate[5]                        # the plate's end away from the closed end
-    fit = BandFit(gap_mm=gap, palm_thickness_mm=thickness_mm, inner_length_mm=float(breadth_mm / 2 - side * far_end),
+    fit = BandFit(gap_mm=gap, palm_thickness_mm=thickness_mm, inner_length_mm=float(breadth_mm / 2 + clear - side * far_end),
                   palm_breadth_mm=breadth_mm, overlap_mm=_overlap(solid, sim), thinnest_mm=_thinnest(solid))
     return PlacedBand(solid, parts, fit, placement)
