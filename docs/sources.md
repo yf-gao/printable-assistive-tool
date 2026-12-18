@@ -476,6 +476,32 @@ The optimiser (`[solver]`). These are numerical settings of the method, not fact
 | `solver.start_raise_step_deg` | 5 | definition | Chosen for the method; nothing to look up. | definition |
 | `solver.start_raise_max_steps` | 30 | definition | Chosen for the method; nothing to look up. | definition |
 
+### holder
+
+Palm-clip holder generator (`[holder]`).
+
+| key | value | source | where in the source | status |
+|---|---|---|---|---|
+| `holder.clearance_mm` | 0.3 | estimate | Not checked. | estimate |
+| `holder.wall_mm` | 2.4 | estimate | Not checked. | estimate |
+| `holder.depth_beyond_seat_mm` | 15 | estimate | Not checked. | estimate |
+| `holder.screw_diameter_mm` | 10 | estimate | Not checked. | estimate |
+| `holder.screw_pitch_mm` | 2.5 | estimate | Not checked. | estimate |
+| `holder.thread_clearance_mm` | 0.3 | estimate | Not checked. | estimate |
+| `holder.boss_length_mm` | 8 | estimate | Not checked. | estimate |
+| `holder.knob_diameter_mm` | 28 | estimate | Not checked. | estimate |
+| `holder.knob_height_mm` | 10 | estimate | Not checked. | estimate |
+| `holder.knob_room_mm` | 10 | estimate | Not checked. | estimate |
+| `holder.skin_clearance_mm` | 2 | estimate | Not checked. | estimate |
+| `holder.bridge_min_area_mm2` | 40 | estimate | Not checked. | estimate |
+| `holder.footprint_mm` | 25 | estimate | Not checked. | estimate |
+| `holder.band_toward_fingers_mm` | 25 | estimate | Not checked. | estimate |
+| `holder.scale_min` | 0.5 | definition | Chosen for the method; nothing to look up. | definition |
+| `holder.scale_max` | 2 | definition | Chosen for the method; nothing to look up. | definition |
+| `holder.warn_overlap_mm` | 3 | definition | Chosen for the method; nothing to look up. | definition |
+| `holder.warn_bridge_mm` | 40 | definition | Chosen for the method; nothing to look up. | definition |
+| `holder.density_g_cm3` | 1.24 | estimate | Solid PLA, a typical datasheet figure; not checked against one. | estimate |
+
 ### rula
 
 Reading the model's angles as RULA inputs (`[rula]`). The RULA tables themselves are cited in the RULA section above.

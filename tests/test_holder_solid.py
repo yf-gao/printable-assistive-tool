@@ -1,0 +1,44 @@
+"""Solid helpers: crack repair, canonical order, thickness by rays, surface samples."""
+
+from __future__ import annotations
+
+import manifold3d as m3
+import numpy as np
+import pytest
+import trimesh
+
+from easybite.holder.solid import canonical, closed_solid, surface_points, thickness
+
+
+def test_closed_solid_fills_cracks():
+    box = trimesh.creation.box((10, 10, 10))
+    cracked = trimesh.Trimesh(box.vertices, box.faces[2:], process=False)
+    assert closed_solid(cracked).volume() == pytest.approx(1000.0, rel=1e-6)
+
+
+def test_closed_solid_unions_overlapping_shells_and_drops_flat_bits():
+    a = trimesh.creation.box((10, 10, 10))
+    b = a.copy()
+    b.apply_translation((5, 0, 0))
+    flat = trimesh.Trimesh([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]],
+                           [[0, 1, 2], [1, 3, 2], [2, 1, 0], [2, 3, 1]])
+    s = closed_solid(trimesh.util.concatenate([a, b, flat]))
+    assert s.volume() == pytest.approx(1500.0, rel=1e-6) and len(s.decompose()) == 1
+
+
+def test_canonical_is_order_independent():
+    m = trimesh.creation.icosphere()
+    shuffled = trimesh.Trimesh(m.vertices, m.faces[::-1], process=False)
+    assert trimesh.exchange.stl.export_stl(canonical(m)) == trimesh.exchange.stl.export_stl(canonical(shuffled))
+
+
+def test_thickness_through_a_slab():
+    slab = m3.Manifold.cube([20, 20, 3]).translate([-10, -10, 0])
+    t = thickness(slab, np.array([[0, 0, 3.0]]), np.array([[0, 0, -1.0]]))
+    assert t[0] == pytest.approx(3.0, abs=1e-6)
+
+
+def test_surface_points_are_repeatable_and_outward():
+    s = m3.Manifold.sphere(10, 64)
+    p, n = surface_points(s, 200)
+    assert np.array_equal(p, surface_points(s, 200)[0]) and np.all(np.einsum("ij,ij->i", p, n) > 0)
