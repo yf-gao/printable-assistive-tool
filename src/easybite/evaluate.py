@@ -274,6 +274,15 @@ def _combine(pose: Pose, points: list[PointResult]) -> PoseResult:
                       max(m.score for m in measures), max(m.rula for m in measures), FEASIBLE_REASON, scoops)
 
 
+def passes_through_hand(cfg: RunConfig, sim: SimModel, defaults: dict) -> bool:
+    """Whether level 1 rejects the pose set on ``sim``: with ``cfg.check_hand``, the utensil overlaps the hand or
+    forearm at the neutral posture by more than ``[search] hand_overlap_mm`` (``REJECTED_REASON``)."""
+    if not cfg.check_hand:
+        return False
+    allowed_m = number(defaults, "search", "hand_overlap_mm", least="zero") / 1000.0
+    return sim.hand_clearance() < -allowed_m
+
+
 def evaluate_pose(cfg: RunConfig, pose: Pose, sim: SimModel | None = None, *,
                   stop_at_first_failure: bool = False) -> PoseResult:
     """``pose`` scored over every ticked dish and tested dish position of ``cfg``.
@@ -294,10 +303,8 @@ def evaluate_pose(cfg: RunConfig, pose: Pose, sim: SimModel | None = None, *,
     selected = dish_points(cfg.scene, defaults)[0]
     sim.set_pose(pose)
     try:
-        if cfg.check_hand:
-            allowed_m = number(defaults, "search", "hand_overlap_mm", least="zero") / 1000.0
-            if sim.hand_clearance() < -allowed_m:
-                return PoseResult(pose, "rejected", (), None, None, None, REJECTED_REASON, ())
+        if passes_through_hand(cfg, sim, defaults):
+            return PoseResult(pose, "rejected", (), None, None, None, REJECTED_REASON, ())
         return _combine(pose, _solve_points(cfg, sim, defaults, stop_at_first_failure))
     finally:
         sim.set_dish(cfg.scene.dishes[0], *selected)

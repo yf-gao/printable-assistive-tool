@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import trimesh
 
-from easybite.evaluate import RunConfig, _utensil, build
+from easybite.evaluate import REJECTED_REASON, RunConfig, _utensil, build, passes_through_hand, run_defaults
 from easybite.hand import hand_mesh
 from easybite.holder import assemble
 from easybite.holder.assemble import (
@@ -26,6 +26,7 @@ from easybite.person import Person
 from easybite.pose import Pose, pose_matrix
 from easybite.values import ConfigError, load_defaults
 
+import holder_poses
 from holder_poses import BACK_OF_HAND, BUILDS, NARROW_BRIDGE, ON_SKIN, POSE_A, THROUGH_BAND, THROUGH_PLATE
 from test_holder_screw import _turn, crest_angle_deg
 
@@ -219,6 +220,38 @@ def thread_handedness(h) -> str:
     turn = _turn(crest_angle_deg(local, z0 + S.screw_pitch_mm / 4) - crest_angle_deg(local, z0))
     assert abs(abs(turn) - 90.0) < 8.0, turn          # a quarter pitch turns the crest a quarter turn
     return "right" if turn > 0 else "left"
+
+
+# BUILDS before Task 8b: level 1 rejects it (the spoon passes 4.5 mm through the curled fingers of the model hand).
+LEVEL_1_REJECTS = Pose(40.0, 14.0, 0.0, 70.0, 0.0, 0.0)
+SHARED_POSES = sorted(name for name, value in vars(holder_poses).items() if isinstance(value, Pose))
+
+
+def test_a_pose_level_1_rejects_is_refused():
+    h = generate_holder(RunConfig(), LEVEL_1_REJECTS)
+    assert h.outcome == "refused" and h.reason == REJECTED_REASON
+    assert h.holder is None and h.screw is None and h.test_piece is None and h.mass_g is None
+    # the band is placed first, so its warnings are still given
+    assert BAND_OVERLAPS.format(o=h.band.fit.overlap_mm) in h.warnings
+    # level 1's hand check off: not refused for passing through the hand
+    assert generate_holder(RunConfig(check_hand=False), LEVEL_1_REJECTS).reason != REJECTED_REASON
+
+
+@pytest.fixture(scope="module")
+def level_1_sim():
+    return build(RunConfig())
+
+
+def test_every_shared_pose_is_checked():
+    assert {"BUILDS", "BACK_OF_HAND", "ON_SKIN", "THROUGH_BAND", "THROUGH_PLATE", "NARROW_BRIDGE",
+            "POSE_A"} <= set(SHARED_POSES)
+
+
+@pytest.mark.parametrize("name", SHARED_POSES)
+def test_shared_pose_is_accepted_by_level_1(name, level_1_sim):
+    # Level 1's own test (evaluate.evaluate_pose): no more than [search] hand_overlap_mm of overlap with the hand.
+    level_1_sim.set_pose(getattr(holder_poses, name))
+    assert not passes_through_hand(RunConfig(), level_1_sim, run_defaults(RunConfig()))
 
 
 def test_handle_on_the_skin_is_refused():

@@ -6,7 +6,10 @@ its threaded hole cut afterwards from a right-handed thread (plan decision 4); t
 
 The order of work:
 
-1. The band is placed on the hand and the utensil frame is put at the pose (``T``, mm).
+1. The band is placed on the hand and the utensil frame is put at the pose (``T``, mm). A pose level 1 rejects
+   (``evaluate.passes_through_hand``: with ``check_hand``, the utensil overlaps the hand or forearm by more than
+   ``[search] hand_overlap_mm``) is refused with level 1's own sentence, ``REJECTED_REASON``, before any other
+   check; the band is placed first so that its warnings are still given.
 2. **Screw side.** Of the handle's two broad faces, the one whose screw points away from the hand is tried first:
    the side whose point 30 mm out from the pressed face along the screw lies further outside the keep-out. A side
    is usable when its knob room meets neither the keep-out (the hand and forearm grown by the skin clearance) nor
@@ -41,7 +44,7 @@ import manifold3d as m3
 import numpy as np
 import trimesh
 
-from easybite.evaluate import RunConfig, _utensil, build, run_defaults
+from easybite.evaluate import REJECTED_REASON, RunConfig, _utensil, build, passes_through_hand, run_defaults
 from easybite.holder.band import BandPlacement, PlacedBand, check_scale, keep_out, place_band, prefill_scale
 from easybite.holder.checks import (  # noqa: F401  (the sentences are part of this module's interface)
     BAND_CUT_IN_TWO, BAND_OVERLAPS, BAND_THIN, BAND_TOO_THIN, BRIDGE_TOO_NARROW, LONG_BRIDGE, NEAR_HAND_MM,
@@ -237,8 +240,13 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
                       right_solid=right_solid, mass_g=mass, **known)
 
     def attempt() -> Holder:
-        skin = keep_out(sim, s.skin_clearance_mm)
         known["band_to_seat_mm"] = _nearest(band.solid, seat)[1]
+
+        # Level 1 rejects the pose: the utensil passes through the hand.
+        sim.set_pose(pose)
+        if passes_through_hand(cfg, sim, defaults):
+            return result("refused", REJECTED_REASON)
+        skin = keep_out(sim, s.skin_clearance_mm)
 
         # 2. The screw side: the side whose screw points away from the hand first.
         pockets = {side: build_pocket(utensil, side, s) for side in _SIDES}
