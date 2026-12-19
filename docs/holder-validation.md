@@ -25,7 +25,7 @@ Checks 9, 10 and 11 need a person. Check 9 was **not** done by hand; checks
 
 | check | outcome | in one line |
 |---|---|---|
-| 1. the owner's clips load, lose their holder, scale and are drawn | passes as written; **but a holder built on either clip ends in an error** | both files become one closed solid each, lose their utensil holder (3805 and 3400 mm³ removed), scale exactly with the typed factor, and are drawn on the hand in the interface and redrawn when a factor is typed. A holder generated on either clip, at pose A, at every scale tried (the suggested 1.00, 0.8, 1.25, 1.5), ended in the outcome `error`: "the holder is not one closed solid (… its mesh is not watertight)". Found here, not fixed (see "Check 1") |
+| 1. the owner's clips load, lose their holder, scale and are drawn | passes; a holder built on either clip, which first ended in an error, **builds since the fix of Task 13b** | both files become one closed solid each, lose their utensil holder (3805 and 3400 mm³ removed), scale exactly with the typed factor, and are drawn on the hand in the interface and redrawn when a factor is typed. A holder generated on either clip at pose A first ended in the outcome `error` ("the holder is not one closed solid (… its mesh is not watertight)") at every scale tried; after the fix it is built at every one (see "Owner's clips") |
 | 2. a holder is built | passes | pose A builds for the example spoon and the example fork, with no fallback pose: one closed solid that reads back from STL as written (21 010 faces, 27 555 mm³, 34.2 g), the screw and the test piece too |
 | 3. the utensil is at the pose | passes | no overlap (0 mm³); the exact wall's gap is −6·10⁻⁷ mm; the gap on both sides across the handle is 0.300 mm (the clearance); the closed end is an exact stop; drawn straight out 150 mm, never blocked |
 | 4. honest refusal | passes | handle on the skin, utensil through the band, screw unreachable and (added) utensil through the fingers: each refused with its own sentence, no holder, no file and no folder |
@@ -64,7 +64,7 @@ Run on 2026-12-19: `OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -v`
   by level 1 (its hand clearance is positive) and refused by the holder
   generator only. No setting was changed to get it.
 
-## Check 1: the owner's clips (passes as written; a holder on them errors)
+## Check 1: the owner's clips (passes; a holder on them builds since Task 13b)
 
 Run on `models/hand-support-for-fork-and-spoon.stl` and
 `hand-support-for-fork-and-spoon-toast.stl` with the descriptions written for
@@ -93,21 +93,76 @@ by the test when absent). Numbers are from
   scale factor of 1.2 draws it again, changed. This is the test, not a person
   at a screen.
 
-**Finding, not fixed: a holder built on either clip ends in an error.**
+**Finding, fixed in Task 13b: a holder built on either clip ended in an error.**
 `generate_holder(RunConfig(), POSE_A, HolderRequest(clip=…))` returned the
 outcome `error`, "the holder is not one closed solid (the holder: its mesh is
 not watertight). This is a fault in easybite, not a property of the pose.", for
-both clips and every scale tried (the suggested 1.00, 0.8, 1.25 and 1.5; and
-earlier, by a script, for a second pose and the first clip at 1.00). The
-example band builds. What was seen: the band as `manifold3d` holds it is one
-closed solid, but it carries vertices that repeat another vertex (2 in the
-first clip, 66 in the toast clip); `solid.canonical` merges equal vertices
-before export, and the merge leaves one edge used by four faces (a pinch where
-two parts of the repaired clip meet along an edge), so the exported mesh is
-not watertight and the generator refuses to write it, as designed. The clips'
-own STL files are not watertight either (30 880 and 102 122 faces; repaired on
-loading). The owner's worn test (Task 14) will need either the example band or
-a fix to the export for such a clip; deciding which is not part of this task.
+both clips and every scale tried (the suggested 1.00, 0.8, 1.25 and 1.5). The
+example band built. The cause and the fix are in "Owner's clips" below; since
+the fix every one of those holders is built.
+
+## Owner's clips: holders after the fix (Task 13b, 2026-12-19)
+
+**What failed.** Every holder on either owner clip ended in the outcome
+`error` (check 1 above).
+
+**The cause.** The repaired clip touches itself. Where two bodies of a mesh
+meet only along an edge or at a point, `manifold3d` keeps one closed solid by
+giving each body its own vertices there, at exactly the same coordinates (not
+near ones). `solid.canonical` merged vertices at equal coordinates before
+export, which joined those pairs and left edges used by four faces, so the
+exported mesh was not watertight and the generator refused it, as designed.
+The contacts come from the clips' own files and the crude repair, not from
+rounding:
+
+- spoon-and-fork clip: its file has 226 open edges (cracks); filling them with
+  fans (`closed_solid`) makes two edges each used by four faces, a point where
+  the filled shell touches itself, which the union keeps as one pair of equal
+  vertices. Placing the clip in the palm frame (a rotation, in single
+  precision) then rounds two other vertices, 10⁻⁶ mm apart, to one point: a
+  second pair.
+- toast clip: its file holds 323 edges used by four faces (bodies meeting
+  along edges) and three shells; their union keeps 66 pairs of equal
+  vertices.
+
+**The fix** (`src/easybite/holder/solid.py`). `canonical` no longer merges
+any vertices; it only drops unused ones and sorts vertices (by their exact
+coordinates, ties by index) and faces as before, so a closed mesh stays
+closed and the same input still gives the same bytes. Since an STL keeps no
+vertex indices and a reader (a slicer, or `trimesh`) joins vertices at equal
+coordinates, a touching solid would still read back open; so each vertex that
+shares its coordinates with another is moved 0.001 mm (or a quarter of its
+shortest edge, if less) into its own body (`part_contacts`). `closed_solid`
+does this, and so does every mesh the generator writes out, which must now
+also read back closed (no two vertices at the same place). The shapes change
+by at most 0.001 mm at those vertices (the clips' volumes by under 0.0001%);
+the example band's holder, screw and test piece are byte-for-byte as before.
+Moving vertices that are merely *near* each other (within 10⁻⁴ mm) was tried
+and dropped: it moves both ends of short edges, and on the spoon-and-fork
+clip it left a thin sliver (a surface point 5.6 mm from the clip's surface, at
+no change of volume) that moved the band 4.5 mm at scale 1.25.
+
+**The new outcome at pose A**, with the example spoon (run on 2026-12-19 with
+`uv run pytest tests/test_holder_assemble.py -k owners -v`, which builds each
+holder twice and checks it is one closed solid that reads back closed from
+its STL, with identical bytes both times; all four scales are also in
+`results/holder-validation/check-1-*.json` from
+`OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -q`, run the same
+day):
+
+| scale | spoon-and-fork clip | toast clip |
+|---|---|---|
+| 1.00 (suggested) | built, 32.5 g, 41 922 faces | built, 34.8 g, 80 738 faces |
+| 0.8 | built, 24.2 g | built, 25.4 g |
+| 1.25 | built, 47.1 g | built, 51.5 g |
+| 1.5 | built, 74.2 g | built, 81.9 g |
+
+Every one has the screw away from the hand and the bridge joining the plate
+and the closed end. At 1.00 both carry two warnings: "The band is 2.3 mm
+thick in places after scaling; 2.4 mm is the minimum wall." and "The band
+overlaps the model hand by 5.9 mm: a real clip would spring open by about that
+much. Raising the scale factor removes it." (at 0.8: 1.8 mm and 10.2 mm; at
+1.25 and 1.5 none). No slicer was run and none has been printed or worn.
 
 ## Check 2: a holder is built (passes)
 
@@ -378,8 +433,8 @@ evidence for a person with the condition.
 - A slicer was not run on the holder; "reads without repair" is the geometry's
   closedness, measured.
 - The holder was not printed or worn.
-- A holder on the owner's clips (see check 1): not built; the generator reports
-  an error. Not fixed here.
+- A holder on the owner's clips has been built (see "Owner's clips") but not
+  printed, sliced or worn.
 - The fallback of check 2 (a short-listed pose of the post-change search) was
   not needed, so it was never run.
 - No holder setting is validated: every one is an estimate until the print

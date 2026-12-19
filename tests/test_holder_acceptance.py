@@ -150,7 +150,7 @@ def test_check_1_the_owners_clips_load_lose_their_holder_and_scale(stl_path):
     record(f"check-1-{stl_path.stem}", {
         "clip": stl_path.name,
         "band_mesh_watertight_as_manifold3d_gives_it": bool(raw_band.is_watertight),
-        "band_mesh_watertight_after_canonical_merges_equal_vertices": bool(canonical(raw_band).is_watertight),
+        "band_mesh_watertight_after_canonical": bool(canonical(raw_band).is_watertight),
         "band_vertices_that_repeat_another": int(len(raw_band.vertices) - len(np.unique(raw_band.vertices, axis=0))), "units": description["units"], "file_volume_mm3": whole.volume(),
         "band_volume_mm3": clip.band.volume(), "removed_mm3": removed,
         "parts_mm3": {n: p.volume() for n, p in clip.parts.items()},

@@ -54,7 +54,7 @@ from easybite.holder.clip import PARTS, Clip, example_clip, load_clip
 from easybite.holder.pocket import Pocket, build_pocket
 from easybite.holder.screw import ScrewParts, pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
-from easybite.holder.solid import canonical, to_trimesh
+from easybite.holder.solid import canonical, part_contacts, reads_back_closed, to_trimesh
 from easybite.person import body_dims
 from easybite.pose import Pose, pose_matrix
 from easybite.values import ConfigError
@@ -174,11 +174,11 @@ def _thread_placement(parts: ScrewParts, T: np.ndarray, left: bool) -> np.ndarra
 
 
 def _closed(solid: m3.Manifold) -> trimesh.Trimesh | None:
-    """``solid`` as a canonical mesh when it is one closed solid, else ``None``."""
+    """``solid`` as a canonical mesh, any self-contact parted, when it is one closed solid, else ``None``."""
     if solid.status() != m3.Error.NoError or len(solid.decompose()) != 1:
         return None
-    mesh = canonical(to_trimesh(solid))
-    return mesh if mesh.is_watertight else None
+    mesh = canonical(to_trimesh(part_contacts(solid)))
+    return mesh if reads_back_closed(mesh) else None
 
 
 def _why_not_closed(solid: m3.Manifold, name: str) -> str | None:

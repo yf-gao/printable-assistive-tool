@@ -8,7 +8,7 @@ import pytest
 import trimesh
 
 from easybite.values import ConfigError
-from easybite.holder.solid import canonical, closed_solid, surface_points, thickness
+from easybite.holder.solid import canonical, closed_solid, surface_points, thickness, to_trimesh
 
 
 def test_closed_solid_fills_cracks():
@@ -75,3 +75,33 @@ def test_closed_solid_refuses_a_mesh_with_no_shell_with_volume():
                            [[0, 1, 2], [1, 3, 2], [1, 4, 3], [4, 5, 3], [2, 1, 0], [2, 3, 1], [3, 4, 1], [3, 5, 4]])
     with pytest.raises(ConfigError, match="no shell with volume"):
         closed_solid(flat)
+
+
+def _cubes_sharing_an_edge(offset: float = 0.0) -> trimesh.Trimesh:
+    """Two 10 mm cubes, each with its own vertices, meeting along the edge x = y = 10 (``offset`` apart in x)."""
+    a = trimesh.creation.box((10, 10, 10))
+    a.apply_translation((5, 5, 5))                      # [0, 10]^3
+    b = a.copy()
+    b.apply_translation((10 + offset, 10, 0))           # [10, 20] x [10, 20] x [0, 10]
+    return trimesh.util.concatenate([a, b])
+
+
+@pytest.mark.parametrize("offset", [0.0, 1e-9])
+def test_canonical_keeps_a_closed_mesh_closed_where_two_vertices_coincide(offset):
+    """Vertices at the same place (or closer than any rounding) on different sheets are not merged into one."""
+    m = _cubes_sharing_an_edge(offset)
+    assert m.is_watertight
+    c = canonical(m)
+    assert c.is_watertight and len(c.faces) == len(m.faces) and len(c.vertices) == len(m.vertices)
+    shuffled = trimesh.Trimesh(m.vertices, m.faces[::-1], process=False)
+    assert trimesh.exchange.stl.export_stl(c) == trimesh.exchange.stl.export_stl(canonical(shuffled))
+
+
+def test_closed_solid_parts_bodies_that_touch_so_the_mesh_reads_back_closed():
+    """Two bodies touching along an edge come out apart: an STL reader that joins equal vertices gets a closed mesh."""
+    s = closed_solid(_cubes_sharing_an_edge())
+    mesh = to_trimesh(s)
+    assert len(np.unique(mesh.vertices, axis=0)) == len(mesh.vertices)
+    again = trimesh.load_mesh(trimesh.util.wrap_as_stream(trimesh.exchange.stl.export_stl(mesh)), file_type="stl")
+    assert again.is_watertight and len(again.faces) == len(mesh.faces)
+    assert s.status() == m3.Error.NoError and s.volume() == pytest.approx(2000.0, rel=1e-3)

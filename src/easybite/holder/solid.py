@@ -1,4 +1,4 @@
-"""Meshes as closed solids: crack repair, canonical order, thickness by rays, surface samples.
+"""Meshes as closed solids: crack repair, self-contacts parted, canonical order, thickness by rays, surface samples.
 
 Shapes are in millimetres. ``manifold3d`` does the Boolean work; ``trimesh``
 reads and writes the meshes.
@@ -17,6 +17,7 @@ from easybite.values import ConfigError
 _MIN_FACES = 5                 # a closed shell needs more than 4 faces to enclose a volume
 _ZERO_VOLUME_MM3 = 1e-9
 _INSIDE_MM = 1e-4              # thickness rays start this far inside the surface
+_PART_MM = 1e-3                # where a solid touches itself, each touching vertex is moved this far into its body
 
 
 def to_manifold(mesh: trimesh.Trimesh) -> m3.Manifold:
@@ -82,10 +83,12 @@ def _signed_volume(mesh: trimesh.Trimesh) -> float:
 
 
 def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
-    """One closed solid from ``mesh``: vertices merged, cracks filled, shells unioned.
+    """One closed solid from ``mesh``: vertices merged, cracks filled, shells unioned, self-contacts parted.
 
     Components with 4 or fewer faces or no volume are dropped; one wound inside-out is turned. A component
-    that still cannot be a solid raises ``ConfigError``.
+    that still cannot be a solid raises ``ConfigError``. Where the result touches itself (two bodies meeting
+    along an edge or at a point), it is parted by up to 0.002 mm (``part_contacts``), so that it reads back
+    closed from an STL.
     """
     merged = trimesh.Trimesh(mesh.vertices, mesh.faces, process=True)
     solids = []
@@ -109,24 +112,70 @@ def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
     # zero-volume dust beside them: union the pieces again.
     everything = union.decompose()
     pieces = [p for p in everything if p.volume() > _ZERO_VOLUME_MM3]
-    return m3.Manifold.batch_boolean(pieces, m3.OpType.Add) if len(everything) > 1 else union
+    return part_contacts(m3.Manifold.batch_boolean(pieces, m3.OpType.Add) if len(everything) > 1 else union)
+
+
+def part_contacts(solid: m3.Manifold) -> m3.Manifold:
+    """``solid`` with the places where it touches itself parted by up to ``2 * _PART_MM``.
+
+    Where two bodies of a mesh meet only along an edge or at a point (as in the owner's clips, whose files hold
+    such contacts), ``manifold3d`` keeps a closed solid by giving each body its own vertices there, at the same
+    coordinates. An STL keeps no vertex indices, so a reader that joins vertices at equal coordinates (as slicers
+    and ``trimesh`` do) would find edges shared by four faces: not one closed solid. Each vertex at the same
+    coordinates as another is moved ``_PART_MM`` (or a quarter of its shortest edge, if less) against its own
+    body's outward normal (the area-weighted normal of its faces), into its body. Only equal coordinates count:
+    moving vertices that are merely near would move both ends of short edges and can fold faces over.
+    ``closed_solid`` does this, and so is every mesh that is written out, since a later step can make a new
+    contact (placing the owner's clip in the palm frame rounds two of its vertices 1e-6 mm apart to one point).
+    """
+    mesh = solid.to_mesh()
+    vertices = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3].copy()
+    faces = np.asarray(mesh.tri_verts, dtype=np.int64)
+    _, inverse, counts = np.unique(vertices, axis=0, return_inverse=True, return_counts=True)
+    touching = np.asarray(counts)[np.asarray(inverse).reshape(-1)] > 1
+    if not touching.any():
+        return solid
+    tri = vertices[faces]
+    area_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    normals = np.zeros_like(vertices)
+    shortest = np.full(len(vertices), np.inf)               # each vertex's shortest edge
+    for k in range(3):
+        np.add.at(normals, faces[:, k], area_normals)
+        edge = np.linalg.norm(tri[:, (k + 1) % 3] - tri[:, k], axis=1)
+        np.minimum.at(shortest, faces[:, k], edge)
+        np.minimum.at(shortest, faces[:, (k + 1) % 3], edge)
+    length = np.linalg.norm(normals, axis=1)
+    touching &= length > 0                                  # a vertex with no face area has no inside to move into
+    step = np.minimum(_PART_MM, shortest[touching] / 4)     # small beside its edges, so its faces barely turn
+    vertices[touching] -= (step / length[touching])[:, None] * normals[touching]
+    return m3.Manifold(m3.Mesh(vert_properties=vertices.astype(np.float32), tri_verts=faces.astype(np.uint32)))
 
 
 def canonical(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
-    """``mesh`` with vertices sorted, duplicates merged and faces sorted, so equal shapes give equal bytes.
+    """``mesh`` with unused vertices dropped, vertices sorted and faces sorted, so equal shapes give equal bytes.
 
-    Each face keeps its orientation; it starts at its lowest vertex.
+    No vertices are merged, not even two at equal coordinates: in a closed mesh those belong to bodies that
+    touch there (see ``part_contacts``), and joining them would leave edges shared by four faces. Vertices are
+    sorted by their exact coordinates (x, then y, then z), ties by their index in ``mesh``. Each face keeps its
+    orientation; it starts at its lowest vertex.
     """
-    vertices, inverse = np.unique(np.asarray(mesh.vertices, dtype=np.float64), axis=0, return_inverse=True)
-    faces = np.asarray(inverse).reshape(-1)[np.asarray(mesh.faces)]
+    vertices = np.asarray(mesh.vertices, dtype=np.float64)
+    faces = np.asarray(mesh.faces, dtype=np.int64)
+    used = np.unique(faces)
+    order = used[np.lexsort((used, vertices[used, 2], vertices[used, 1], vertices[used, 0]))]
+    rank = np.full(len(vertices), -1, dtype=np.int64)
+    rank[order] = np.arange(len(order))
+    faces = rank[faces]
     first = np.argmin(faces, axis=1)
     rows = np.arange(len(faces))
     faces = np.stack([faces[rows, first], faces[rows, (first + 1) % 3], faces[rows, (first + 2) % 3]], axis=1)
-    order = np.lexsort((faces[:, 2], faces[:, 1], faces[:, 0]))
-    used = np.unique(faces)
-    remap = np.full(len(vertices), -1, dtype=np.int64)
-    remap[used] = np.arange(len(used))
-    return trimesh.Trimesh(vertices[used], remap[faces[order]], process=False)
+    faces = faces[np.lexsort((faces[:, 2], faces[:, 1], faces[:, 0]))]
+    return trimesh.Trimesh(vertices[order], faces, process=False)
+
+
+def reads_back_closed(mesh: trimesh.Trimesh) -> bool:
+    """Whether ``mesh`` is closed and stays closed when written as an STL and read back (no two vertices coincide)."""
+    return bool(mesh.is_watertight) and len(np.unique(np.asarray(mesh.vertices), axis=0)) == len(mesh.vertices)
 
 
 def thickness(solid: m3.Manifold, points: np.ndarray, directions: np.ndarray) -> np.ndarray:

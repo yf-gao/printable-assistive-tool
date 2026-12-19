@@ -352,8 +352,9 @@ run on 2026-12-19 against the first eight of its acceptance checks, in
 each outcome, with the failures. A printed holder has not been tried on a
 person: the print test (does the printed spoon go in and does the screw
 hold it) and the worn test are with the project's owner and are recorded
-there as pending. A holder built on a clip of the owner's own failed with an
-error in every case tried (see that file); the example band does not.
+there as pending. A holder on a clip of the owner's own, which first ended
+in an error, is built since a fix to how a repaired clip that touches itself
+is written out (see that file).
 
 ## What the measures mean
 
@@ -476,10 +477,6 @@ that do not match the studies (second and third points). In full in
   look at, not a proof of clearance.
 - The model hand is rigid: fingers and thumb do not move, so a holder that
   needs the fingers to close or open is not modelled.
-- A holder built on a clip of the project owner's own (not shipped) failed
-  with an error in every case tried, because of how that clip's mesh was
-  repaired; the example band does not. See
-  [docs/holder-validation.md](docs/holder-validation.md).
 
 **Other limits.** One bite is simulated, with one arm (right or left).
 Only a plate and a bowl are modelled. The interface runs on your own

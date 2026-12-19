@@ -24,7 +24,7 @@ from easybite.holder.pocket import build_pocket
 from easybite.holder.replay import Replay
 from easybite.holder.screw import pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
-from easybite.holder.solid import canonical, closed_solid, to_trimesh
+from easybite.holder.solid import canonical, closed_solid, part_contacts, reads_back_closed, to_trimesh
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import _clean, pose_option, pose_words
 from easybite.utensil import KINDS
@@ -43,8 +43,8 @@ def _closed_mesh(solid: m3.Manifold, what: str) -> trimesh.Trimesh:
     """``solid`` as a mesh in canonical order, or ``ConfigError`` unless it is one closed solid."""
     if solid.status() != m3.Error.NoError or len(solid.decompose()) != 1:
         raise ConfigError(f"the {what} is not one closed solid, so nothing is written")
-    mesh = canonical(to_trimesh(solid))
-    if not mesh.is_watertight:
+    mesh = canonical(to_trimesh(part_contacts(solid)))
+    if not reads_back_closed(mesh):
         raise ConfigError(f"the {what} is not one closed solid, so nothing is written")
     return mesh
 

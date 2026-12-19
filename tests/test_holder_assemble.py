@@ -397,3 +397,30 @@ def test_open_solid_is_an_error(monkeypatch):
 def test_config_error_inside_the_geometry_still_raises():
     with pytest.raises(ConfigError, match="holder.screw_diameter_mm"):
         generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("holder.screw_diameter_mm", 5.0),)))
+
+
+# --- The owner's clips (Task 13b) ----------------------------------------------------------------------------------
+
+MODELS = Path(__file__).resolve().parent.parent / "models"
+OWNER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
+                                 reason="the owner's clip files are not in this checkout")
+_REFUSALS = (REJECTED_REASON, assemble.SCREW_UNREACHABLE, BAND_CUT_IN_TWO, assemble.BAND_TOO_THIN,
+             assemble.NO_ROOM_FOR_POCKET, NOT_ONE_PIECE, assemble.BRIDGE_TOO_NARROW)
+
+
+@OWNER_CLIPS
+@pytest.mark.parametrize("name", ["hand-support-for-fork-and-spoon.stl", "hand-support-for-fork-and-spoon-toast.stl"])
+def test_a_holder_on_the_owners_clip_is_built_or_refused_never_an_error(name):
+    """Their repaired bands have bodies that touch themselves; the holder is still one closed solid that reads back."""
+    request = HolderRequest(clip=str(MODELS / name))
+    h = generate_holder(RunConfig(), POSE_A, request)
+    assert h.outcome in ("built", "refused"), h.reason
+    if h.outcome == "refused":
+        assert any(h.reason.startswith(r.split("{")[0]) for r in _REFUSALS), h.reason
+        return
+    assert h.holder.is_watertight and len(to_manifold(h.holder).decompose()) == 1
+    again = trimesh.load_mesh(trimesh.util.wrap_as_stream(stl(h.holder)), file_type="stl")
+    assert again.is_watertight and len(again.faces) == len(h.holder.faces)
+    twice = generate_holder(RunConfig(), POSE_A, request)
+    assert stl(twice.holder) == stl(h.holder)
+    assert stl(twice.screw) == stl(h.screw) and stl(twice.test_piece) == stl(h.test_piece)
