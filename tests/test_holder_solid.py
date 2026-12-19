@@ -8,7 +8,8 @@ import pytest
 import trimesh
 
 from easybite.values import ConfigError
-from easybite.holder.solid import canonical, closed_solid, surface_points, thickness, to_trimesh
+from easybite.holder.solid import (canonical, closed_solid, part_contacts, reads_back_closed, surface_points, thickness,
+                                    to_trimesh)
 
 
 def test_closed_solid_fills_cracks():
@@ -105,3 +106,67 @@ def test_closed_solid_parts_bodies_that_touch_so_the_mesh_reads_back_closed():
     again = trimesh.load_mesh(trimesh.util.wrap_as_stream(trimesh.exchange.stl.export_stl(mesh)), file_type="stl")
     assert again.is_watertight and len(again.faces) == len(mesh.faces)
     assert s.status() == m3.Error.NoError and s.volume() == pytest.approx(2000.0, rel=1e-3)
+
+
+def _outward(mesh: trimesh.Trimesh, centre) -> trimesh.Trimesh:
+    """``mesh`` (a convex body's surface) with every face turned to face away from ``centre``."""
+    faces = np.asarray(mesh.faces).copy()
+    x = np.asarray(mesh.vertices, dtype=float)
+    for k, f in enumerate(faces):
+        if np.dot(np.cross(x[f[1]] - x[f[0]], x[f[2]] - x[f[0]]), x[f].mean(axis=0) - np.asarray(centre)) < 0:
+            faces[k] = f[::-1]
+    return trimesh.Trimesh(x, faces, process=False)
+
+
+def _touching_with_a_sliver(h: float = 1e-4) -> m3.Manifold:
+    """Two 10 mm boxes meeting along the edge x = y = 10, split there at V = (10, 10, 5).
+
+    On the first box's face x = 10 a sliver (V, P, Q) has its long edge PQ only ``h`` from V, at y = 10 − h, while
+    its edges from V are about 4 mm long. V's normal is ruled by the large faces at y = 10, so moving V by its
+    shortest edge's quarter (1 mm, capped at 0.001 mm) along −y would carry it across PQ and turn the sliver over.
+    """
+    v = {"o": (0, 0, 0), "A": (10, 0, 0), "i0": (10, 10, 0), "C": (0, 10, 0), "o1": (0, 0, 10), "D": (10, 0, 10),
+         "i1": (10, 10, 10), "C1": (0, 10, 10), "V": (10, 10, 5), "P": (10, 10 - h, 1), "Q": (10, 10 - h, 9)}
+    first = [("A", "i0", "P"), ("i0", "V", "P"), ("V", "Q", "P"), ("V", "i1", "Q"), ("i1", "D", "Q"), ("D", "P", "Q"),
+             ("D", "A", "P"), ("C", "i0", "V"), ("C", "V", "C1"), ("V", "i1", "C1"), ("o", "C", "C1"),
+             ("o", "C1", "o1"), ("o", "A", "i0"), ("o", "i0", "C"), ("o1", "C1", "i1"), ("o1", "i1", "D"),
+             ("o", "o1", "D"), ("o", "D", "A")]
+    w = {"i0": (10, 10, 0), "i1": (10, 10, 10), "V": (10, 10, 5), "b1": (20, 10, 0), "b2": (20, 10, 10),
+         "b3": (10, 20, 0), "b4": (10, 20, 10), "b5": (20, 20, 0), "b6": (20, 20, 10)}
+    second = [("i0", "b1", "V"), ("V", "b1", "b2"), ("V", "b2", "i1"), ("i0", "V", "b3"), ("V", "b4", "b3"),
+              ("V", "i1", "b4"), ("b1", "b5", "b6"), ("b1", "b6", "b2"), ("b3", "b4", "b6"), ("b3", "b6", "b5"),
+              ("i0", "b3", "b5"), ("i0", "b5", "b1"), ("i1", "b2", "b6"), ("i1", "b6", "b4")]
+
+    def body(points, triangles, centre):
+        names = list(points)
+        return _outward(trimesh.Trimesh([points[n] for n in names],
+                                        [[names.index(n) for n in t] for t in triangles], process=False), centre)
+
+    both = trimesh.util.concatenate([body(v, first, (5, 5, 5)), body(w, second, (15, 15, 5))])
+    return m3.Manifold(m3.Mesh(vert_properties=np.asarray(both.vertices, dtype=np.float32),
+                               tri_verts=np.asarray(both.faces, dtype=np.uint32)))
+
+
+def test_part_contacts_never_turns_a_face_over():
+    """A sliver whose vertex V sits a hair above its long opposite edge keeps facing out of its box (+x)."""
+    solid = _touching_with_a_sliver()
+    assert solid.status() == m3.Error.NoError
+    mesh = to_trimesh(part_contacts(solid))
+    assert reads_back_closed(canonical(mesh))
+    x = np.asarray(mesh.vertices)
+    on_face = [(f, n) for f, n in zip(mesh.faces, mesh.face_normals)
+               if np.all(np.abs(x[f, 0] - 10) < 2e-3) and np.all(x[f, 1] <= 10 + 1e-6)]   # the first box's x = 10
+    assert len(on_face) == 7 and all(n[0] > 0 for _, n in on_face)
+
+
+def test_part_contacts_halves_a_step_that_would_turn_a_face_over(monkeypatch):
+    """With the height cap lifted, the sliver's vertex is first sent across its edge; the step is halved until the
+    sliver faces out again."""
+    from easybite.holder import solid as solid_module
+    monkeypatch.setattr(solid_module, "_HEIGHT_SHARE", 1e3)
+    mesh = to_trimesh(part_contacts(_touching_with_a_sliver()))
+    assert reads_back_closed(canonical(mesh))
+    x = np.asarray(mesh.vertices)
+    on_face = [n for f, n in zip(mesh.faces, mesh.face_normals)
+               if np.all(np.abs(x[f, 0] - 10) < 2e-3) and np.all(x[f, 1] <= 10 + 1e-6)]
+    assert len(on_face) == 7 and all(n[0] > 0 for n in on_face)

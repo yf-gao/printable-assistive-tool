@@ -17,7 +17,9 @@ from easybite.values import ConfigError
 _MIN_FACES = 5                 # a closed shell needs more than 4 faces to enclose a volume
 _ZERO_VOLUME_MM3 = 1e-9
 _INSIDE_MM = 1e-4              # thickness rays start this far inside the surface
-_PART_MM = 1e-3                # where a solid touches itself, each touching vertex is moved this far into its body
+_PART_MM = 1e-3                # a vertex where a solid touches itself is moved at most this far into its body
+_HEIGHT_SHARE = 0.25           # ... and at most this share of its least height above an opposite edge
+_PART_TRIES = 8                # times a step that turns a face over is halved before the vertex is left where it was
 
 
 def to_manifold(mesh: trimesh.Trimesh) -> m3.Manifold:
@@ -87,8 +89,8 @@ def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
 
     Components with 4 or fewer faces or no volume are dropped; one wound inside-out is turned. A component
     that still cannot be a solid raises ``ConfigError``. Where the result touches itself (two bodies meeting
-    along an edge or at a point), it is parted by up to 0.002 mm (``part_contacts``), so that it reads back
-    closed from an STL.
+    along an edge or at a point), each touching vertex is moved at most 0.001 mm into its own body
+    (``part_contacts``), so that it reads back closed from an STL.
     """
     merged = trimesh.Trimesh(mesh.vertices, mesh.faces, process=True)
     solids = []
@@ -116,17 +118,24 @@ def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
 
 
 def part_contacts(solid: m3.Manifold) -> m3.Manifold:
-    """``solid`` with the places where it touches itself parted by up to ``2 * _PART_MM``.
+    """``solid`` with the places where it touches itself parted: each touching vertex moved at most 0.001 mm.
 
     Where two bodies of a mesh meet only along an edge or at a point (as in the owner's clips, whose files hold
     such contacts), ``manifold3d`` keeps a closed solid by giving each body its own vertices there, at the same
-    coordinates. An STL keeps no vertex indices, so a reader that joins vertices at equal coordinates (as slicers
-    and ``trimesh`` do) would find edges shared by four faces: not one closed solid. Each vertex at the same
-    coordinates as another is moved ``_PART_MM`` (or a quarter of its shortest edge, if less) against its own
-    body's outward normal (the area-weighted normal of its faces), into its body. Only equal coordinates count:
-    moving vertices that are merely near would move both ends of short edges and can fold faces over.
-    ``closed_solid`` does this, and so is every mesh that is written out, since a later step can make a new
-    contact (placing the owner's clip in the palm frame rounds two of its vertices 1e-6 mm apart to one point).
+    coordinates. An STL keeps no vertex indices, so a reader that joins vertices at equal coordinates (as
+    ``trimesh`` does; slicers may join within a tolerance) would find edges shared by four faces: not one closed
+    solid. Each vertex at the same coordinates as another is moved against its own body's outward normal (the
+    area-weighted normal of its faces), into its body, by ``_PART_MM`` or a quarter of its least height above the
+    opposite edge of one of its faces, if less (``_HEIGHT_SHARE``). Then no face can turn over, even with all
+    three of its vertices moved (its area shrinks by at most 3/4 + 3/16 + 1/64 of itself); should one turn over
+    all the same (single-precision rounding), the steps of its moved vertices are halved, up to ``_PART_TRIES``
+    times, and then those vertices are left where they were. Where neither of two touching vertices moves (both
+    left, or both steps too small for single precision to hold, so that they round back to the same ``float32``
+    coordinates), they still touch: the mesh then fails ``reads_back_closed``, and so nothing is written rather
+    than an open mesh. Only equal coordinates count: moving vertices that are merely near would move both ends of
+    short edges. ``closed_solid`` does this, and so is every mesh that is written out, since a later step can make
+    a new contact (placing the owner's clip in the palm frame rounds two of its vertices 1e-6 mm apart to one
+    point).
     """
     mesh = solid.to_mesh()
     vertices = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3].copy()
@@ -137,18 +146,34 @@ def part_contacts(solid: m3.Manifold) -> m3.Manifold:
         return solid
     tri = vertices[faces]
     area_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    twice_area = np.linalg.norm(area_normals, axis=1)
+    real = twice_area > 0                                   # faces with an area, and so a side to turn over to
     normals = np.zeros_like(vertices)
-    shortest = np.full(len(vertices), np.inf)               # each vertex's shortest edge
+    height = np.full(len(vertices), np.inf)                 # each vertex's least height above an opposite edge
     for k in range(3):
         np.add.at(normals, faces[:, k], area_normals)
-        edge = np.linalg.norm(tri[:, (k + 1) % 3] - tri[:, k], axis=1)
-        np.minimum.at(shortest, faces[:, k], edge)
-        np.minimum.at(shortest, faces[:, (k + 1) % 3], edge)
+        opposite = np.linalg.norm(tri[:, (k + 2) % 3] - tri[:, (k + 1) % 3], axis=1)
+        np.minimum.at(height, faces[real, k], twice_area[real] / opposite[real])
     length = np.linalg.norm(normals, axis=1)
     touching &= length > 0                                  # a vertex with no face area has no inside to move into
-    step = np.minimum(_PART_MM, shortest[touching] / 4)     # small beside its edges, so its faces barely turn
-    vertices[touching] -= (step / length[touching])[:, None] * normals[touching]
-    return m3.Manifold(m3.Mesh(vert_properties=vertices.astype(np.float32), tri_verts=faces.astype(np.uint32)))
+    inward = np.zeros_like(vertices)
+    inward[touching] = -normals[touching] / length[touching, None]
+    step = np.where(touching, np.minimum(_PART_MM, _HEIGHT_SHARE * height), 0.0)
+    tries = 0
+    while True:
+        # a step under half a float32 spacing (about 4e-6 mm at 100 mm) rounds back to where the vertex was
+        moved = (vertices + step[:, None] * inward).astype(np.float32)
+        new = moved.astype(np.float64)[faces]
+        turned = real & (np.einsum("ij,ij->i", np.cross(new[:, 1] - new[:, 0], new[:, 2] - new[:, 0]),
+                                   area_normals) <= 0)
+        culprits = np.zeros(len(vertices), dtype=bool)
+        culprits[faces[turned].ravel()] = True
+        culprits &= step > 0
+        if not culprits.any():
+            break
+        tries += 1
+        step[culprits] = step[culprits] / 2 if tries <= _PART_TRIES else 0.0
+    return m3.Manifold(m3.Mesh(vert_properties=moved, tri_verts=faces.astype(np.uint32)))
 
 
 def canonical(mesh: trimesh.Trimesh) -> trimesh.Trimesh:

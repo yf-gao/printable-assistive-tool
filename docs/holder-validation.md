@@ -126,14 +126,19 @@ rounding:
 **The fix** (`src/easybite/holder/solid.py`). `canonical` no longer merges
 any vertices; it only drops unused ones and sorts vertices (by their exact
 coordinates, ties by index) and faces as before, so a closed mesh stays
-closed and the same input still gives the same bytes. Since an STL keeps no
-vertex indices and a reader (a slicer, or `trimesh`) joins vertices at equal
-coordinates, a touching solid would still read back open; so each vertex that
-shares its coordinates with another is moved 0.001 mm (or a quarter of its
-shortest edge, if less) into its own body (`part_contacts`). `closed_solid`
-does this, and so does every mesh the generator writes out, which must now
-also read back closed (no two vertices at the same place). The shapes change
-by at most 0.001 mm at those vertices (the clips' volumes by under 0.0001%);
+closed and the same input still gives the same bytes. An STL keeps no vertex
+indices, and `trimesh` reads one back by joining vertices at equal
+coordinates, so a touching solid would still read back open (no slicer was
+run; a slicer may join vertices within a tolerance, which this does not
+test). So each vertex that shares its coordinates with another is moved at
+most 0.001 mm into its own body (`part_contacts`): 0.001 mm, or a quarter of
+its least height above the opposite edge of one of its faces if that is less,
+so that no face can turn over; a face that turns over all the same (by
+rounding) has its vertices' steps halved, and at worst they are left where
+they were and nothing is written. `closed_solid` does this, and so does every
+mesh the generator writes out, which must now also read back closed (no two
+vertices at the same place). The shapes change by at most 0.001 mm at those
+vertices (the clips' volumes by under 0.0001%);
 the example band's holder, screw and test piece are byte-for-byte as before.
 Moving vertices that are merely *near* each other (within 10⁻⁴ mm) was tried
 and dropped: it moves both ends of short edges, and on the spoon-and-fork
@@ -150,7 +155,7 @@ day):
 
 | scale | spoon-and-fork clip | toast clip |
 |---|---|---|
-| 1.00 (suggested) | built, 32.5 g, 41 922 faces | built, 34.8 g, 80 738 faces |
+| 1.00 (suggested) | built, 32.5 g, 41 922 faces | built, 34.8 g, 80 736 faces |
 | 0.8 | built, 24.2 g | built, 25.4 g |
 | 1.25 | built, 47.1 g | built, 51.5 g |
 | 1.5 | built, 74.2 g | built, 81.9 g |

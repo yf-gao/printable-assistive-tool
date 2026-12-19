@@ -424,3 +424,26 @@ def test_a_holder_on_the_owners_clip_is_built_or_refused_never_an_error(name):
     twice = generate_holder(RunConfig(), POSE_A, request)
     assert stl(twice.holder) == stl(h.holder)
     assert stl(twice.screw) == stl(h.screw) and stl(twice.test_piece) == stl(h.test_piece)
+
+
+def _one_piece_touching_itself() -> m3.Manifold:
+    """Two 10 × 10 × 20 mm boxes meeting along the edge x = y = 10, joined above by a bar: one piece that touches
+    itself along that edge below the bar."""
+    first = m3.Manifold.cube((10.0, 10.0, 20.0))
+    second = m3.Manifold.cube((10.0, 10.0, 20.0)).translate((10.0, 10.0, 0.0))
+    bar = m3.Manifold.cube((10.0, 10.0, 5.0)).translate((5.0, 5.0, 15.0))
+    return m3.Manifold.batch_boolean([first, second, bar], m3.OpType.Add)
+
+
+def test_written_meshes_part_a_solid_that_touches_itself():
+    """The holder's and the output's last step parts self-contacts, so what is written reads back closed."""
+    from easybite.holder.output import _closed_mesh
+    from easybite.holder.solid import reads_back_closed
+    solid = _one_piece_touching_itself()
+    raw = to_trimesh(solid)
+    assert len(solid.decompose()) == 1 and len(np.unique(raw.vertices, axis=0)) < len(raw.vertices)
+    for mesh in (assemble._closed(solid), _closed_mesh(solid, "test solid")):
+        assert mesh is not None and reads_back_closed(mesh)
+        again = trimesh.load_mesh(trimesh.util.wrap_as_stream(stl(mesh)), file_type="stl")
+        assert again.is_watertight and len(again.faces) == len(mesh.faces)
+        assert mesh.volume == pytest.approx(solid.volume(), rel=1e-4)
