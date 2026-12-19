@@ -132,8 +132,9 @@ coordinates, so a touching solid would still read back open (no slicer was
 run; a slicer may join vertices within a tolerance, which this does not
 test). So each vertex that shares its coordinates with another is moved at
 most 0.001 mm into its own body (`part_contacts`): 0.001 mm, or a quarter of
-its least height above the opposite edge of one of its faces if that is less,
-so that no face can turn over; a face that turns over all the same (by
+its least height above the opposite edge of one of its faces if that is less
+(not at all for a vertex of a face with no area), so that no face can turn
+over; a face that turns over all the same (by
 rounding) has its vertices' steps halved, and at worst they are left where
 they were and nothing is written. `closed_solid` does this, and so does every
 mesh the generator writes out, which must now also read back closed (no two

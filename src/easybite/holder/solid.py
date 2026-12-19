@@ -126,10 +126,12 @@ def part_contacts(solid: m3.Manifold) -> m3.Manifold:
     ``trimesh`` does; slicers may join within a tolerance) would find edges shared by four faces: not one closed
     solid. Each vertex at the same coordinates as another is moved against its own body's outward normal (the
     area-weighted normal of its faces), into its body, by ``_PART_MM`` or a quarter of its least height above the
-    opposite edge of one of its faces, if less (``_HEIGHT_SHARE``). Then no face can turn over, even with all
-    three of its vertices moved (its area shrinks by at most 3/4 + 3/16 + 1/64 of itself); should one turn over
-    all the same (single-precision rounding), the steps of its moved vertices are halved, up to ``_PART_TRIES``
-    times, and then those vertices are left where they were. Where neither of two touching vertices moves (both
+    opposite edge of one of its faces, if less (``_HEIGHT_SHARE``). A vertex of a face with no area has height 0
+    there and is not moved: any step would fold that face over within its plane. Then no face can turn over,
+    even with all three of its vertices moved (its area changes by less than 3/4 + 3/16 of itself: three linear
+    terms of at most 1/4 each and three products of two of at most 1/16 each); should one turn over all the same
+    (single-precision rounding), the steps of its moved vertices are halved, up to ``_PART_TRIES`` times, and
+    then those vertices are left where they were. Where neither of two touching vertices moves (both
     left, or both steps too small for single precision to hold, so that they round back to the same ``float32``
     coordinates), they still touch: the mesh then fails ``reads_back_closed``, and so nothing is written rather
     than an open mesh. Only equal coordinates count: moving vertices that are merely near would move both ends of
@@ -147,13 +149,14 @@ def part_contacts(solid: m3.Manifold) -> m3.Manifold:
     tri = vertices[faces]
     area_normals = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     twice_area = np.linalg.norm(area_normals, axis=1)
-    real = twice_area > 0                                   # faces with an area, and so a side to turn over to
+    real = twice_area > 0                                   # faces with an area, and so a normal to compare
     normals = np.zeros_like(vertices)
     height = np.full(len(vertices), np.inf)                 # each vertex's least height above an opposite edge
     for k in range(3):
         np.add.at(normals, faces[:, k], area_normals)
         opposite = np.linalg.norm(tri[:, (k + 2) % 3] - tri[:, (k + 1) % 3], axis=1)
         np.minimum.at(height, faces[real, k], twice_area[real] / opposite[real])
+    height[faces[~real].ravel()] = 0.0                      # a face with no area folds over at any step: stay put
     length = np.linalg.norm(normals, axis=1)
     touching &= length > 0                                  # a vertex with no face area has no inside to move into
     inward = np.zeros_like(vertices)

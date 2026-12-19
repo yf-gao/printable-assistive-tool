@@ -170,3 +170,23 @@ def test_part_contacts_halves_a_step_that_would_turn_a_face_over(monkeypatch):
     on_face = [n for f, n in zip(mesh.faces, mesh.face_normals)
                if np.all(np.abs(x[f, 0] - 10) < 2e-3) and np.all(x[f, 1] <= 10 + 1e-6)]
     assert len(on_face) == 7 and all(n[0] > 0 for n in on_face)
+
+
+def test_part_contacts_leaves_a_vertex_of_a_face_with_no_area_where_it_is():
+    """P and Q moved onto the contact line: V lies inside the edge PQ and three faces on x = 10 have no area.
+
+    Moving V would fold them over within their plane; it stays where it was, and the second box's copy of V,
+    moved into that box, parts the contact alone."""
+    mesh = _touching_with_a_sliver().to_mesh()
+    vertices = np.asarray(mesh.vert_properties, dtype=np.float64)[:, :3].copy()
+    vertices[np.abs(vertices[:, 1] - (10 - 1e-4)) < 1e-6, 1] = 10.0
+    solid = m3.Manifold(m3.Mesh(vert_properties=vertices.astype(np.float32), tri_verts=np.asarray(mesh.tri_verts)))
+    before = to_trimesh(solid)
+    assert solid.status() == m3.Error.NoError and int((before.area_faces == 0).sum()) == 3
+    out = to_trimesh(part_contacts(solid))
+    assert reads_back_closed(canonical(out))
+    x = np.asarray(out.vertices)
+    assert np.sum(np.all(x == [10.0, 10.0, 5.0], axis=1)) == 1              # the first box's V has not moved
+    on_face = [n for f, n, a in zip(out.faces, out.face_normals, out.area_faces)
+               if a > 0 and np.all(np.abs(x[f, 0] - 10) < 2e-3) and np.all(x[f, 1] <= 10 + 1e-6)]
+    assert len(on_face) == 4 and all(n[0] > 0 for n in on_face)
