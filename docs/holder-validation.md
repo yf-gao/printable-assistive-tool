@@ -252,6 +252,21 @@ about 0.6 mm at the free-end corner at 6 mm). Run on 2026-12-19:
 `uv run pytest -m "not slow" -q` (926 passed) and
 `OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -q` (15 passed).
 
+Re-review (2026-12-19): the strap's path was also taken out of the pocket
+block, so on the little-finger side at pose A (scale 1.00 and 1.1, either
+arm) it cut the pocket's wall open, to 0 mm, while the holder was reported
+built. The strap's room is now taken out of the bridge only; where the
+pocket or the screw's boss meets it, no openings are cut and the warning
+"The pocket or screw is in the strap's way; no strap openings were cut." is
+given. Those four holders now build with 0 openings and that warning, their
+thinnest pocket wall 2.39 mm (2.385 at 1.00, 2.393 at 1.1; the wall rule
+passes at 2.35). The same 36 holders as above: all built; 2 openings at 1.0
+and 1.1 except pose A on the little-finger side (the warning); none at 0.9.
+The worn-test holders (thumb side) and the example band's outputs are
+byte-identical to before. Run on 2026-12-19: `uv run pytest -m "not slow" -q`
+(930 passed) and `OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -q`
+(15 passed).
+
 ## Check 2: a holder is built (passes)
 
 Pose A **built** for both utensils at the default settings, so no

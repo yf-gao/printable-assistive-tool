@@ -129,10 +129,13 @@ centre, where the toast clip has the opening in its plate) and
 `strap_room_mm` (4, the room kept clear on each side of the part at an
 opening, where the strap comes in and out). Across the band, an opening is
 centred on its part where it is cut. The strap's path on the part's outer
-side, from the opening to 4 mm past the free end and 3 mm deep, is kept
-clear too. If a part, where its opening would be, is narrower than the
-opening plus two walls (`holder.wall_mm`), no openings are cut and a warning
-says so. A request can turn the openings off (`--no-strap-openings`, or the
+side, from the opening to 4 mm past the free end and 3 mm deep, is part of
+that room. The room is kept clear of the bridge only: if the pocket or the
+screw's boss lies in it, no openings are cut (the pocket's walls are never
+cut for the strap) and the warning "The pocket or screw is in the strap's
+way; no strap openings were cut." is given. If a part, where its opening
+would be, is narrower than the opening plus two walls (`holder.wall_mm`), or
+does not reach that far, no openings are cut and a warning says so. A request can turn the openings off (`--no-strap-openings`, or the
 interface's "strap openings" tick box); a clip with `strap_openings = false`
 gets none whatever the request says.
 
@@ -807,7 +810,7 @@ Keys are sorted; numbers are rounded to six decimals.
 | `request` | what the holder was built from besides the run: `clip` (`"example"`, or the clip's STL file name), `scale` (the scale factor used), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm), `strap_openings` (`true` or `false`: whether the request asked for strap openings) and `overrides` (the holder settings you changed, `{}` if none) |
 | `settings` | every holder setting, each as `{ "value": ..., "source": ... }`; the source is `"estimate"` or `"definition"` as in [sources.md](sources.md), or `"user"` for one you changed |
 | `band_fit` | the band on the model hand: `gap_mm` (the plate to the arm at the band's centre), `palm_thickness_mm`, `inner_length_mm` (inside the closed end to the plate's far end), `palm_breadth_mm`, `overlap_mm` (the deepest the band lies inside the model hand; 0 when it does not) and `thinnest_mm` (the band's thickness: the 5th percentile over sampled points, since single rays at sharp edges read too thin) |
-| `strap_openings` | how many strap openings were cut: 2, or 0 if none were (turned off, the clip has its own, or a part was too narrow where its opening would be); both are cut or neither |
+| `strap_openings` | how many strap openings were cut: 2, or 0 if none were (turned off, the clip has its own, a part was too narrow or too short where its opening would be, or the pocket or screw was in the strap's way); both are cut or neither |
 | `mass_g` | the holder's mass, from its volume and `holder.density_g_cm3` |
 | `mass_note` | a sentence: the movement was solved without the holder's weight (and that weight, in grams) |
 | `band_to_seat_mm` | the distance from the band to the handle seat |

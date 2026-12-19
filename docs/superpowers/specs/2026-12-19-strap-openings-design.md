@@ -110,3 +110,21 @@ they were made, and these change them:
 - **Cutting.** An opening is cut with a plain box (its footprint over the
   part's thickness, 1 mm past each face), not the part's own material: that
   left slivers which turned some buildable holders into errors.
+
+## Re-review change (2026-12-19)
+
+The strap's path, as part of the room, was also taken out of the pocket
+block and the boss, so where it met the pocket it cut the pocket's wall
+open (to 0 mm) while the holder was still reported built: the plain clip at
+pose A with the closed end on the little-finger side. Now, with the owner's
+approval:
+
+- The room (each opening's room and the strap's path) is taken out of the
+  bridge only, never out of the pocket block or the boss.
+- If the pocket block or the boss (less the keep-out) meets the room, no
+  openings are cut, nothing is taken out for them, and a warning, given
+  last, says "The pocket or screw is in the strap's way; no strap openings
+  were cut." The count stays 0 or 2.
+- A part that does not reach as far as its opening gets "The band's plate
+  (or arm) is too short for the strap openings; none were cut." instead of
+  a width of 0.0 mm.

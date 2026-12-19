@@ -18,7 +18,9 @@ The order of work:
    is that part within a ball ``footprint_mm`` across around its point nearest the centroid.
 3b. **Strap openings** (``strap.py``): near the free end of the plate and of the arm, unless the clip has its own or the
    request turns them off. Their room (the opening, the strap's way in and out, and its path on the part's outer
-   side past the free end) is kept clear of the pocket, the boss and the bridge; the openings are cut in step 7.
+   side past the free end) is taken out of the bridge only. If the pocket block or the boss (less the keep-out)
+   meets the room, no openings are cut, ``STRAP_IN_THE_WAY`` is warned and nothing is taken out for them: the
+   pocket's walls are never cut for the strap. The openings are cut in step 7.
 4. **Bridge.** ``hull(block ∪ footprint ∪ boss) − (keep_out − ball) − way_in − knob_room``, where ``ball`` is
    the footprint's ball. Within the ball the keep-out is not removed, so the bridge reaches the band even where the
    band lies inside the model hand (the design takes the band as it is in the file; a real clip springs open by
@@ -62,7 +64,7 @@ from easybite.holder.pocket import Pocket, build_pocket
 from easybite.holder.screw import ScrewParts, pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
 from easybite.holder.solid import canonical, part_contacts, reads_back_closed, to_trimesh
-from easybite.holder.strap import strap_openings
+from easybite.holder.strap import STRAP_IN_THE_WAY, StrapOpenings, strap_openings
 from easybite.person import body_dims
 from easybite.pose import Pose, pose_matrix
 from easybite.values import ConfigError
@@ -241,13 +243,13 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     # What is known of the holder so far; the warnings use whatever exists.
     known: dict = dict(band_to_seat_mm=None, attaches_to=(), screw_side=None, footprint_centre=None,
                        thread_placement=None)
-    narrow: list[float] = []                # the band's width, once the strap openings found it too narrow
+    strap_notes: list[str] = []             # the strap openings' warnings, once known
 
     def result(outcome, reason, *, right_solid=None, holder=None, screw=None, test_piece=None, mass=None,
                openings=0) -> Holder:
         found = () if band is None else warnings(band.fit, s.wall_mm, s.warn_overlap_mm, s.warn_bridge_mm,
                                                  known["band_to_seat_mm"], known["attaches_to"], known["screw_side"],
-                                                 narrow[0] if narrow else None)
+                                                 tuple(strap_notes))
         return Holder(outcome=outcome, reason=reason, warnings=found, pose=pose, cfg=cfg, request=request,
                       settings=settings, band=band, holder=holder, screw=screw, test_piece=test_piece,
                       right_solid=right_solid, mass_g=mass, strap_openings=openings, **known)
@@ -255,8 +257,8 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     def attempt() -> Holder:
         known["band_to_seat_mm"] = _nearest(band.solid, seat)[1]
         straps = strap_openings(band, s, request.strap_openings and clip.strap_openings)
-        if straps.too_narrow:
-            narrow.append(straps.band_width_mm)
+        if straps.warning is not None:
+            strap_notes.append(straps.warning)
 
         # Level 1 rejects the pose: the utensil passes through the hand.
         sim.set_pose(pose)
@@ -302,10 +304,15 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         known["attaches_to"] = tuple(name for name in PARTS if _meets(band.parts[name], ball))
         known["footprint_centre"] = centre
 
+        # 3b. The strap openings give way to the pocket and the screw's boss: none are cut if those meet their room.
+        pocket_side = (chosen.block + chosen.boss) - skin
+        if not straps.room.is_empty() and _meets(pocket_side, straps.room):
+            straps = StrapOpenings(m3.Manifold(), m3.Manifold(), 0, straps.band_width_mm, False)
+            strap_notes.append(STRAP_IN_THE_WAY)
+
         # 4–5. The bridge and the holder for the right arm.
         cut = chosen.way_in + chosen.knob_room
         bridge = _bridge(chosen.block, footprint, chosen.boss, skin, ball, cut + straps.room)
-        pocket_side = ((chosen.block + chosen.boss) - skin) - straps.room
         right_solid = m3.Manifold.batch_boolean([band.solid, pocket_side, bridge], m3.OpType.Add) - cut
         if right_solid.status() != m3.Error.NoError:
             return result("error", NOT_CLOSED.format(detail=f"manifold3d status {right_solid.status().name}"))

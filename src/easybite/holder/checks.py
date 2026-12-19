@@ -35,7 +35,6 @@ from scipy.spatial import cKDTree
 
 from easybite.holder.band import BandFit
 from easybite.holder.solid import surface_points, thickness, to_trimesh
-from easybite.holder.strap import STRAP_TOO_NARROW
 
 # Refusals, in the order they are checked.
 SCREW_UNREACHABLE = ("The screw cannot be reached: on both sides of the handle the knob's room meets {what} "
@@ -79,8 +78,9 @@ DEPTH_POINTS = 2000
 
 def warnings(fit: BandFit, wall_mm: float, warn_overlap_mm: float, warn_bridge_mm: float,
              band_to_seat_mm: float | None, attaches_to: tuple[str, ...], screw_side: str | None,
-             strap_narrow_mm: float | None = None) -> tuple[str, ...]:
-    """The warnings for a holder, in order, from whichever of its numbers exist."""
+             strap: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """The warnings for a holder, in order, from whichever of its numbers exist; ``strap`` (the strap openings'
+    warnings, ``strap.py``) come last."""
     out = []
     if fit.thinnest_mm < wall_mm:
         out.append(BAND_THIN.format(t=fit.thinnest_mm, wall=wall_mm))
@@ -92,9 +92,7 @@ def warnings(fit: BandFit, wall_mm: float, warn_overlap_mm: float, warn_bridge_m
         out.append(LONG_BRIDGE.format(d=band_to_seat_mm))
     if screw_side == "toward the hand":
         out.append(SCREW_TOWARD_HAND)
-    if strap_narrow_mm is not None:
-        out.append(STRAP_TOO_NARROW.format(w=strap_narrow_mm))
-    return tuple(out)
+    return tuple(out) + tuple(strap)
 
 
 def depth_into(obstacle: m3.Manifold, solid: m3.Manifold) -> float:

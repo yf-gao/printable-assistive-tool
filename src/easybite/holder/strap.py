@@ -6,7 +6,9 @@ its part where the part is cut: the middle, in x, of the part's width over the o
 width (the narrowest over the span) must leave ``wall_mm`` of band each side of the opening, or no openings are cut.
 
 An opening is cut with a plain box: the footprint over the part's thickness there, 1 mm past each face. Only band
-material is inside it, since it lies in the room. The room is kept free of everything else of the holder:
+material is inside it, since it lies in the room. The room is taken out of the bridge; the pocket and the screw's
+boss are never cut for it, and if they meet it no openings are cut at all (``assemble.py``, ``STRAP_IN_THE_WAY``).
+The room is:
 
 - the opening's footprint over the part's thickness, plus ``strap_room_mm`` each side, where the strap enters and
   leaves;
@@ -26,6 +28,8 @@ from easybite.holder.band import PlacedBand
 from easybite.holder.settings import HolderSettings
 
 STRAP_TOO_NARROW = "The band is too narrow for the strap openings ({w:.1f} mm wide); none were cut."
+STRAP_TOO_SHORT = "The band's {part} is too short for the strap openings; none were cut."
+STRAP_IN_THE_WAY = "The pocket or screw is in the strap's way; no strap openings were cut."
 STRAP_PATH_MM = 3.0                     # the strap's path is kept clear this far beyond the part's outer surface
 STRAP_PLAY_MM = 2.0                     # an opening takes a strap this much narrower than its length (18 mm: 16 mm)
 _OUTWARD = {"plate": 1.0, "arm": -1.0}  # each part's outer side, along palm y
@@ -40,20 +44,31 @@ class StrapOpenings:
     room: m3.Manifold                   # what nothing else of the holder may fill (module docstring); empty if none
     count: int                          # 0 or 2: both openings are cut, or neither
     band_width_mm: float                # the narrower part's width where its opening is (the band's, if none was found)
-    too_narrow: bool
+    too_narrow: bool                    # no openings: a part is too narrow, or too short, where its opening would be
+    short_part: str | None = None       # the part that does not reach as far as its opening, if one does not
+
+    @property
+    def warning(self) -> str | None:
+        """The warning for openings that did not fit, or None."""
+        if not self.too_narrow:
+            return None
+        if self.short_part is not None:
+            return STRAP_TOO_SHORT.format(part=self.short_part)
+        return STRAP_TOO_NARROW.format(w=self.band_width_mm)
 
 
 def _box(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> m3.Manifold:
     return m3.Manifold.cube((x1 - x0, y1 - y0, z1 - z0)).translate((x0, y0, z0))
 
 
-def _width_over(part: m3.Manifold, z0: float, z1: float) -> tuple[float, float]:
-    """The x-range in which the part's cross-section spans every z from ``z0`` to ``z1``; empty if it misses one."""
+def _width_over(part: m3.Manifold, z0: float, z1: float) -> tuple[float, float] | None:
+    """The x-range in which the part's cross-section spans every z from ``z0`` to ``z1``; None if the part does not
+    reach one of them."""
     lo, hi = -np.inf, np.inf
     for z in np.linspace(z0, z1, _WIDTH_SAMPLES):
         section = part.slice(float(z))
         if section.is_empty():
-            return 0.0, 0.0
+            return None
         b = section.bounds()
         lo, hi = max(lo, b[0]), min(hi, b[2])
     return (lo, hi) if hi > lo else (0.0, 0.0)
@@ -76,7 +91,10 @@ def strap_openings(band: PlacedBand, settings: HolderSettings, enabled: bool) ->
         pb = part.bounding_box()
         free = pb[2] if thumb else pb[5]
         z = free + toward_closed * settings.strap_opening_inset_mm
-        x_lo, x_hi = _width_over(part, z - half_z, z + half_z)
+        span = _width_over(part, z - half_z, z + half_z)
+        if span is None:
+            return StrapOpenings(m3.Manifold(), m3.Manifold(), 0, 0.0, True, short_part=name)
+        x_lo, x_hi = span
         widths.append(x_hi - x_lo)
         places.append((name, part, free, z, (x_lo + x_hi) / 2))
     narrowest = min(widths)

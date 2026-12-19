@@ -16,7 +16,7 @@ from easybite.holder.band import BandPlacement, place_band
 from easybite.holder.clip import example_clip, load_clip
 from easybite.holder.settings import holder_settings
 from easybite.holder.solid import to_manifold, to_trimesh
-from easybite.holder.strap import STRAP_TOO_NARROW, strap_openings
+from easybite.holder.strap import STRAP_TOO_NARROW, STRAP_TOO_SHORT, strap_openings
 from easybite.values import ConfigError, load_defaults
 
 S = holder_settings(load_defaults())
@@ -209,3 +209,13 @@ def test_the_strap_path_runs_past_the_free_end_on_the_outer_side(tmp_path, sim):
             assert o.room.winding_number(point)[0] != 0, (part, z)
         # but not 3.5 mm above it, beside the opening
         assert o.room.winding_number(np.array([[35.0, outer + outward * 3.5, free + 2.0]]))[0] == 0
+
+
+def test_a_part_too_short_for_its_opening(sim):
+    """An opening past a part's far end: no openings, and the warning names the part, not a width of 0.0 mm."""
+    s = holder_settings(load_defaults(), {"holder.strap_opening_inset_mm": 200.0})
+    o = strap_openings(place_band(example_clip(), BandPlacement(1.0), sim, S), s, enabled=True)
+    assert o.too_narrow and o.count == 0 and o.room.is_empty()
+    assert o.warning == STRAP_TOO_SHORT.format(part="plate") == "The band's plate is too short for the strap openings; none were cut."
+    o = strap_openings(place_band(example_clip(), BandPlacement(0.6), sim, S), S, enabled=True)
+    assert o.warning == "The band is too narrow for the strap openings (15.0 mm wide); none were cut."

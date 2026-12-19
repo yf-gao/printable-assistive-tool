@@ -21,7 +21,8 @@ from easybite.holder.assemble import (
 from easybite.holder.band import _Body, keep_out
 from easybite.holder.pocket import handle_axes
 from easybite.holder.settings import holder_settings
-from easybite.holder.strap import strap_openings
+from easybite.holder.checks import WALL_TOLERANCE_MM
+from easybite.holder.strap import STRAP_IN_THE_WAY, strap_openings
 from easybite.holder.solid import closed_solid, to_manifold, to_trimesh
 from easybite.person import Person
 from easybite.pose import Pose, pose_matrix
@@ -518,7 +519,7 @@ def strap_space_filled(h) -> float:
 def test_plain_clip_holder_has_two_strap_openings():
     request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"))
     h = generate_holder(RunConfig(), POSE_A, request)
-    assert h.outcome == "built" and h.strap_openings == 2
+    assert h.outcome == "built" and h.strap_openings == 2 and STRAP_IN_THE_WAY not in h.warnings
     straps = strap_openings(h.band, h.settings, True)
     # Review Focus 2: nothing but the band in the strap space (the strap's path lies over the part's own material)
     assert strap_space_filled(h) < 1e-3
@@ -561,12 +562,20 @@ def test_the_request_can_turn_openings_off(tmp_path):
     assert h.strap_openings == 0 and not any("strap openings" in w for w in h.warnings)
 
 
+# Pose B of the worn test (results/forward-holds/wrist-fixed-spoon, label B), as its holder.json gives it.
+WORN_B = Pose(-20.20123, 49.7312, 46.530498, 22.057501, -30.519362, 5.410551)
+
+
 @OWNER_CLIPS
 @pytest.mark.parametrize("arm", ["right", "left"])
 def test_plain_clip_little_finger_side_builds_with_openings(arm):
-    """The openings are cut with a plain box: no slivers left where an opening's faces met the band's (final review)."""
-    request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"), closed_end="little_finger")
-    h = generate_holder(RunConfig(person=Person(arm=arm)), POSE_A, request)
+    """The little-finger side end to end, with openings, for either arm. Pose B at scale 1.1 there was an error when
+    the openings were 6 mm in and cut from the part's own material (final review); at 10.5 mm that cut no longer
+    fails here, so this guards the path rather than the sliver itself. Pose A there, the other such case, now gets no
+    openings: its pocket is in the strap's way (tested below)."""
+    request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"), closed_end="little_finger",
+                            scale=1.1)
+    h = generate_holder(RunConfig(person=Person(arm=arm)), WORN_B, request)
     assert (h.outcome, h.reason, h.strap_openings) == ("built", BUILT, 2)
     assert len(to_manifold(h.holder).decompose()) == 1
 
@@ -595,3 +604,41 @@ def test_the_strap_path_past_the_free_end_is_kept_clear():
         path = m3.Manifold.cube((opening[3] - opening[0], y1 - y0, opening[5] - pb[2] + 2.0)).translate(
             (opening[0], y0, pb[2] - 2.0))
         assert (solid ^ path).volume() < 1e-3, part
+
+
+def thinnest_pocket_wall(monkeypatch, cfg: RunConfig, pose: Pose, request: HolderRequest):
+    """The holder, and the thinnest wall of its pocket anywhere over the pocket's surface (mm; None if every wall is at
+    least 50 mm): ``pocket_wall`` run on the same solid with a 50 mm wall and the whole of space as the hand."""
+    everywhere, found = m3.Manifold.cube((5000.0, 5000.0, 5000.0), center=True), {}
+    check = assemble.pocket_wall
+
+    def spy(solid, way_in, T, mouth_x, point, axis, diameter, wall, near_hand):
+        found["t"] = check(solid, way_in, T, mouth_x, point, axis, diameter, 50.0, lambda: everywhere)
+        return check(solid, way_in, T, mouth_x, point, axis, diameter, wall, near_hand)
+
+    monkeypatch.setattr(assemble, "pocket_wall", spy)
+    return generate_holder(cfg, pose, request), found.get("t")
+
+
+@OWNER_CLIPS
+@pytest.mark.parametrize("arm", ["right", "left"])
+def test_a_pocket_in_the_strap_way_gets_no_openings_and_keeps_its_walls(monkeypatch, arm):
+    """Plain clip, pose A, little-finger side: the pocket lies in the strap's path. Its walls are never cut for the
+    strap; no openings are cut and a warning says so (re-review, 2026-12-19)."""
+    request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"), closed_end="little_finger")
+    h, wall = thinnest_pocket_wall(monkeypatch, RunConfig(person=Person(arm=arm)), POSE_A, request)
+    assert (h.outcome, h.strap_openings) == ("built", 0)
+    assert h.warnings[-1] == STRAP_IN_THE_WAY
+    assert wall is None or wall >= h.settings.wall_mm - WALL_TOLERANCE_MM
+
+
+def test_the_pocket_meeting_the_strap_room_cuts_no_openings(tmp_path):
+    """The example band with forced openings put under the pocket (inset 39 mm) and a 12 mm room: none are cut."""
+    clip = strap_clip(tmp_path, plain=True, strap_openings=True)
+    overrides = (("holder.strap_opening_inset_mm", 39.0), ("holder.strap_room_mm", 12.0))
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip), overrides=overrides))
+    assert (h.outcome, h.strap_openings) == ("built", 0)
+    assert h.warnings[-1] == STRAP_IN_THE_WAY and h.warnings.count(STRAP_IN_THE_WAY) == 1
+    # the bridge is not narrowed for openings that are not cut: the same holder as with the openings turned off
+    off = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip), overrides=overrides, strap_openings=False))
+    assert stl(h.holder) == stl(off.holder)

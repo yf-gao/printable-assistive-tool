@@ -247,10 +247,13 @@ part there. The strap runs through one opening, across the C's open side,
 round the hand's edge, and through the other. The room the strap needs (4 mm
 on each side of the part at each opening, and its path on the part's outer
 side from the opening past the free end, 3 mm deep) is kept clear of the
-pocket, the screw's boss and the bridge; if that leaves no solid path from
-the pocket to the band, or the bridge too thin, the holder is refused and
-says so. If a part is narrower, where its opening would be, than 18 mm
-plus two walls, no openings are cut and a warning says so. A clip whose description says
+bridge; if that leaves no solid path from the pocket to the band, or the
+bridge too thin, the holder is refused and says so. The pocket's walls and
+the screw's boss are never cut for the strap: if they lie in that room, no
+openings are cut and a warning says so ("The pocket or screw is in the
+strap's way; no strap openings were cut."). If a part is narrower, where its
+opening would be, than 18 mm plus two walls (or does not reach that far), no
+openings are cut and a warning says so. A clip whose description says
 `strap_openings = false` (it has openings of its own, as the example band
 has) gets none from easybite. Untick **strap openings** in the interface, or
 give `--no-strap-openings` on the command line, to cut none; `holder.json`
@@ -395,6 +398,9 @@ interface, in `README.txt` and in `holder.json`:
   `holder.warn_bridge_mm`.
 - *The screw is on the handle's side toward the hand*, when there was no
   room on the other side.
+- *The band is too narrow for the strap openings*, *The band's plate (or
+  arm) is too short for the strap openings* or *The pocket or screw is in the
+  strap's way*: no strap openings were cut (see "Strap openings" above).
 
 **Notices.** Every holder's report repeats the model notice, says "Nothing
 here is checked for strength.", that tightening the screw may need a helper,
