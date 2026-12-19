@@ -219,8 +219,9 @@ the hand except within the footprint. The other scales are unchanged. See
 ## Strap openings (2026-12-19)
 
 The generator now cuts a hook-and-loop strap opening (18 × 3 mm, centred 6 mm
-from the free end) through the plate and through the arm, unless the clip's
-description says `strap_openings = false` or the request turns them off.
+from the free end; 10.5 mm since the final review, below) through the
+plate and through the arm, unless the clip's description says
+`strap_openings = false` or the request turns them off.
 On the owner's spoon-and-fork clip (plain, scale 1.00, closed end on the
 thumb side) at pose A: 2 openings cut, outcome built, mass 32.2 g (32.6 g
 without them), the same warnings, replay clear. Poses D and B on the same
@@ -232,6 +233,24 @@ without), replay clear. The example band and the owner's toast clip say
 openings are not printed or worn yet: whether a 16 mm strap passes and holds
 is for the worn test. The worn-test holders (A, D, B) were regenerated with
 the openings; the ones before are kept in `results/worn-test-before-strap-openings`.
+
+After the strap openings' final review (2026-12-19), the openings are cut with a plain box
+(the earlier cut left slivers that turned some holders into errors: on the
+plain clip with the closed end on the little-finger side, pose A at scale 1.00
+and pose B at scale 1.1, for either arm), centred 10.5 mm from the free end and on the part
+itself, and the strap's path on each part's outer side past its free end is
+kept clear of the bridge. On the plain clip, poses A, D and B, right and left
+arm, closed end on either side, scale 0.9, 1.0 and 1.1 (36 holders): all
+built, as without openings; 2 openings at 1.0 and 1.1, none at 0.9 (the
+clip is at most 22.5 mm wide at that scale, under 18 mm plus two 2.4 mm
+walls; a warning says so). The worn-test holders were regenerated (the ones before are in
+`results/worn-test-before-strap-fixes`): A, D and B built, 2 openings each,
+32.2 g, 52.2 g and 65.5 g (32.6 g, 52.6 g and 65.9 g without them), the same
+warnings, replay clear. The band beside each opening, measured across the
+holder at the opening's two ends and its centre, is 3.0 to 3.5 mm (it was
+about 0.6 mm at the free-end corner at 6 mm). Run on 2026-12-19:
+`uv run pytest -m "not slow" -q` (926 passed) and
+`OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -q` (15 passed).
 
 ## Check 2: a holder is built (passes)
 

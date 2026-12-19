@@ -18,7 +18,9 @@ openings into any clip, so every holder can take a strap.
   end of the arm, through the band, so a strap can run across the C's open
   side.
 - The openings are the toast clip's size: 18 mm across the band and 3 mm
-  along it, for a 16 mm strap. *(Owner's decision.)*
+  along it, for a 16 mm strap. *(Owner's decision.)* *(Note, 2026-12-19,
+  final review: the toast clip's own openings measure about 20.4 × 3 mm, not
+  18 × 3; told so, the owner kept 18 × 3 mm. See "Final review changes".)*
 - Nothing else in the holder fills or blocks an opening.
 - On by default, with a way to turn it off.
 
@@ -43,7 +45,8 @@ openings into any clip, so every holder can take a strap.
   only through that part, so the plate's opening never cuts the arm or the
   other way round. On the plain clip the plate ends at 40 mm and the arm at
   43.5 mm from the band's centre, so the openings sit near 34 and 37.5 mm;
-  the toast clip's own opening in the plate is near 36 mm.
+  the toast clip's own opening in the plate is near 36 mm. *(Changed in the
+  final review: see "Final review changes".)*
 - **Kept clear.** The opening, and a space 4 mm deep on each side of its part
   (where the strap enters and leaves), are kept free of the pocket, the boss
   and the bridge, the same way the screw's knob room is. The openings are cut
@@ -65,7 +68,9 @@ openings into any clip, so every holder can take a strap.
 - **Settings** (`[holder]`, with rows in `docs/sources.md`):
   `strap_opening_length_mm = 18`, `strap_opening_width_mm = 3` (both the
   owner's toast clip, "estimate"), `strap_opening_inset_mm = 6` and
-  `strap_room_mm = 4` (estimates).
+  `strap_room_mm = 4` (estimates). *(Note, 2026-12-19: 18 × 3 is the owner's
+  choice, not the toast clip's measured size; the inset became 10.5 mm. See
+  "Final review changes".)*
 - **Tests.** On the example band with `strap_openings = true` forced and on
   the plain clip: two openings of the right size in the right parts, nothing
   of the holder inside an opening or its strap space, the holder still one
@@ -80,3 +85,28 @@ openings into any clip, so every holder can take a strap.
 
 How a part's free end and its local thickness direction are found (the arm
 curls at its end), and where the strap-space check lives.
+
+## Final review changes (2026-12-19)
+
+The whole-branch review found four things; the decisions above are kept as
+they were made, and these change them:
+
+- **Size.** The toast clip's own openings measure about 20.4 × 3 mm, not
+  18 × 3. The owner kept 18 × 3 mm, for a 16 mm strap (20.4 would leave
+  2.3 mm of wall on a 25 mm band, under the 2.4 mm rule). *(Owner's
+  decision.)* The docs now say 18 × 3 is the owner's choice.
+- **Where.** The plain clip's free ends are rounded, so at 6 mm the band
+  beside an opening was 0.6 mm at its corner. The width is now measured on
+  the part itself over the opening's span along the band, the opening is
+  centred on the part there, and no openings are cut (with the warning) when
+  that width is under the opening plus two walls. The inset is 10.5 mm,
+  where the toast clip has the opening in its plate; on the plain clip that
+  leaves 3.0 mm each side.
+- **The strap's path.** An opening could be blocked just past its 4 mm room
+  by the bridge. The strap's path on the part's outer side (the plate's,
+  away from the palm; the arm's, away from the back of the hand) is kept
+  clear too: the opening's width across, from the opening to 4 mm past the
+  free end, 3 mm beyond the outer surface.
+- **Cutting.** An opening is cut with a plain box (its footprint over the
+  part's thickness, 1 mm past each face), not the part's own material: that
+  left slivers which turned some buildable holders into errors.

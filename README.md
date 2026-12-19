@@ -240,18 +240,21 @@ design has been checked.
 
 **Strap openings.** So that a hook-and-loop strap can hold the clip on the
 hand, the generator cuts an opening through the plate and one through the
-arm, near each one's free end: 18 mm across the band and 3 mm along it (the
-size of the openings in the owner's toast clip, for a 16 mm strap), centred
-6 mm from the free end and across the middle of the band's width. The strap
-runs through one opening, round the back of the hand and through the other.
-The room the strap needs to come in and out (4 mm on each side of the part
-at each opening) is kept clear of the pocket, the screw's boss and the bridge; if that leaves no solid
-path from the pocket to the band, the holder is refused and says so. A band
-narrower than 18 mm plus two walls gets no openings and a warning. A clip
-whose description says `strap_openings = false` (it has openings of its own,
-as the example band has) gets none from easybite. Untick **strap openings**
-in the interface, or give `--no-strap-openings` on the command line, to cut
-none; `holder.json` says how many were cut (0 or 2).
+arm, near each one's free end: 18 mm across the band and 3 mm along it, for
+a 16 mm strap (the owner's choice; the toast clip's own openings are about
+20.4 × 3 mm), centred 10.5 mm from the free end and across the middle of the
+part there. The strap runs through one opening, across the C's open side,
+round the hand's edge, and through the other. The room the strap needs (4 mm
+on each side of the part at each opening, and its path on the part's outer
+side from the opening past the free end, 3 mm deep) is kept clear of the
+pocket, the screw's boss and the bridge; if that leaves no solid path from
+the pocket to the band, or the bridge too thin, the holder is refused and
+says so. If a part is narrower, where its opening would be, than 18 mm
+plus two walls, no openings are cut and a warning says so. A clip whose description says
+`strap_openings = false` (it has openings of its own, as the example band
+has) gets none from easybite. Untick **strap openings** in the interface, or
+give `--no-strap-openings` on the command line, to cut none; `holder.json`
+says how many were cut (2, or 0 if none were).
 
 **The scale factor.** A clip is scaled by a typed factor, 0.5 to 2.0. The
 interface and the command line suggest the one that makes the clip suit the
