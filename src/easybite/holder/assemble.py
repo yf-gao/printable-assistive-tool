@@ -16,6 +16,9 @@ The order of work:
    the band. If neither is, the holder is refused.
 3. **Footprint.** Of the band parts a bridge may join, the one nearest the pocket block's centroid; the footprint
    is that part within a ball ``footprint_mm`` across around its point nearest the centroid.
+3b. **Strap openings** (``strap.py``): near the free end of the plate and of the arm, unless the clip has its own or the
+   request turns them off. Their room (the opening and the strap's way in and out) is kept clear of the pocket,
+   the boss and the bridge; the openings are cut from the solid once the checks pass, before the thread.
 4. **Bridge.** ``hull(block ∪ footprint ∪ boss) − (keep_out − ball) − way_in − knob_room``, where ``ball`` is
    the footprint's ball. Within the ball the keep-out is not removed, so the bridge reaches the band even where the
    band lies inside the model hand (the design takes the band as it is in the file; a real clip springs open by
@@ -58,6 +61,7 @@ from easybite.holder.clip import PARTS, Clip, example_clip, load_clip
 from easybite.holder.pocket import Pocket, build_pocket
 from easybite.holder.screw import ScrewParts, pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
+from easybite.holder.strap import strap_openings
 from easybite.holder.solid import canonical, part_contacts, reads_back_closed, to_trimesh
 from easybite.person import body_dims
 from easybite.pose import Pose, pose_matrix
@@ -82,6 +86,7 @@ class HolderRequest:
     closed_end: Literal["thumb", "little_finger"] = "thumb"
     toward_fingers_mm: float | None = None    # None: settings.band_toward_fingers_mm
     overrides: tuple[tuple[str, float], ...] = ()     # holder.* keys only
+    strap_openings: bool = True               # cut strap openings, unless the clip has its own (its description)
 
 
 @dataclass(frozen=True, eq=False)
@@ -109,6 +114,7 @@ class Holder:
     # the threaded hole's frame in the holder's frame (4x4, a rotation and a shift; on the mirrored axis for a left
     # arm): z = 0 at the boss's outer face, +z along the screw toward the handle
     thread_placement: np.ndarray | None = None
+    strap_openings: int = 0                   # how many strap openings were cut (0 or 2; 1 if a part's came out empty)
 
 
 def load_request_clip(request: HolderRequest) -> Clip:
@@ -235,16 +241,22 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     # What is known of the holder so far; the warnings use whatever exists.
     known: dict = dict(band_to_seat_mm=None, attaches_to=(), screw_side=None, footprint_centre=None,
                        thread_placement=None)
+    narrow: list[float] = []                # the band's width, once the strap openings found it too narrow
 
-    def result(outcome, reason, *, right_solid=None, holder=None, screw=None, test_piece=None, mass=None) -> Holder:
+    def result(outcome, reason, *, right_solid=None, holder=None, screw=None, test_piece=None, mass=None,
+               openings=0) -> Holder:
         found = () if band is None else warnings(band.fit, s.wall_mm, s.warn_overlap_mm, s.warn_bridge_mm,
-                                                 known["band_to_seat_mm"], known["attaches_to"], known["screw_side"])
+                                                 known["band_to_seat_mm"], known["attaches_to"], known["screw_side"],
+                                                 narrow[0] if narrow else None)
         return Holder(outcome=outcome, reason=reason, warnings=found, pose=pose, cfg=cfg, request=request,
                       settings=settings, band=band, holder=holder, screw=screw, test_piece=test_piece,
-                      right_solid=right_solid, mass_g=mass, **known)
+                      right_solid=right_solid, mass_g=mass, strap_openings=openings, **known)
 
     def attempt() -> Holder:
         known["band_to_seat_mm"] = _nearest(band.solid, seat)[1]
+        straps = strap_openings(band, s, request.strap_openings and clip.strap_openings)
+        if straps.too_narrow:
+            narrow.append(straps.band_width_mm)
 
         # Level 1 rejects the pose: the utensil passes through the hand.
         sim.set_pose(pose)
@@ -292,8 +304,8 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
 
         # 4–5. The bridge and the holder for the right arm.
         cut = chosen.way_in + chosen.knob_room
-        bridge = _bridge(chosen.block, footprint, chosen.boss, skin, ball, cut)
-        pocket_side = (chosen.block + chosen.boss) - skin
+        bridge = _bridge(chosen.block, footprint, chosen.boss, skin, ball, cut + straps.room)
+        pocket_side = ((chosen.block + chosen.boss) - skin) - straps.room
         right_solid = m3.Manifold.batch_boolean([band.solid, pocket_side, bridge], m3.OpType.Add) - cut
         if right_solid.status() != m3.Error.NoError:
             return result("error", NOT_CLOSED.format(detail=f"manifold3d status {right_solid.status().name}"))
@@ -321,7 +333,8 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         if into_hand > band.fit.overlap_mm + WALL_TOLERANCE_MM:
             return refused(BRIDGE_IN_HAND.format(d=into_hand, o=band.fit.overlap_mm))
 
-        # 6. The thread, cut last: after the mirror for a left arm, from a right-handed thread.
+        # 6. The strap openings, then the thread, cut last: after the mirror for a left arm, from a right-handed thread.
+        right_solid = right_solid - straps.openings
         solid = right_solid.mirror((0.0, 0.0, 1.0)) if left else right_solid
         solid = solid - chosen.parts.hole_at(known["thread_placement"])
         test_piece = pocket_test_piece(chosen.pocket, chosen.parts)
@@ -336,7 +349,7 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         holder = closed["holder"]
         mass = float(holder.volume) * s.density_g_cm3 / 1000.0
         return result("built", BUILT, right_solid=right_solid, holder=holder, screw=closed["screw"],
-                      test_piece=closed["test piece"], mass=mass)
+                      test_piece=closed["test piece"], mass=mass, openings=straps.count)
 
     try:
         utensil = _utensil(cfg.utensil)

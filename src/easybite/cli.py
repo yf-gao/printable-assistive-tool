@@ -338,7 +338,7 @@ def _holder_request(args: argparse.Namespace, holder_sets: Sequence[str]):
         clip=args.clip, scale=None if args.scale is None else _number(args.scale, "--scale"),
         closed_end=args.closed_end.replace("-", "_"),
         toward_fingers_mm=None if args.band_position is None else _number(args.band_position, "--band-position"),
-        overrides=tuple(_override(s) for s in holder_sets))
+        overrides=tuple(_override(s) for s in holder_sets), strap_openings=not args.no_strap_openings)
 
 
 def _holder(args: argparse.Namespace) -> int:
@@ -485,6 +485,8 @@ def _parser() -> argparse.ArgumentParser:
     holder.add_argument("--band-position", metavar="MM",
                         help="the band's position toward the fingers from the palm's centre, in millimetres "
                              "(default: from holder.band_toward_fingers_mm)")
+    holder.add_argument("--no-strap-openings", action="store_true",
+                        help="do not cut the hook-and-loop strap openings near the band's free ends")
     holder.add_argument("--out", required=True, metavar="DIR",
                         help="write holder.stl, screw.stl, pocket-test.stl, holder.json and README.txt into DIR")
     holder.set_defaults(run=_holder)

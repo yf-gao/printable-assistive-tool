@@ -21,6 +21,7 @@ from easybite.holder.assemble import (
 from easybite.holder.band import _Body, keep_out
 from easybite.holder.pocket import handle_axes
 from easybite.holder.settings import holder_settings
+from easybite.holder.strap import strap_openings
 from easybite.holder.solid import closed_solid, to_manifold, to_trimesh
 from easybite.person import Person
 from easybite.pose import Pose, pose_matrix
@@ -29,6 +30,7 @@ from easybite.values import ConfigError, load_defaults
 import holder_poses
 from holder_poses import BACK_OF_HAND, BUILDS, NARROW_BRIDGE, ON_SKIN, POSE_A, THROUGH_BAND, THROUGH_PLATE
 from test_holder_screw import _turn, crest_angle_deg
+from test_holder_strap import strap_clip
 
 S = holder_settings(load_defaults())
 
@@ -502,3 +504,51 @@ def test_written_meshes_part_a_solid_that_touches_itself():
         again = trimesh.load_mesh(trimesh.util.wrap_as_stream(stl(mesh)), file_type="stl")
         assert again.is_watertight and len(again.faces) == len(mesh.faces)
         assert mesh.volume == pytest.approx(solid.volume(), rel=1e-4)
+
+
+# --- Strap openings (Task 2) ---------------------------------------------------------------------------------------
+
+@OWNER_CLIPS
+def test_plain_clip_holder_has_two_strap_openings():
+    request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"))
+    h = generate_holder(RunConfig(), POSE_A, request)
+    assert h.outcome == "built" and h.strap_openings == 2
+    straps = strap_openings(h.band, h.settings, True)
+    assert (to_manifold(h.holder) ^ straps.room).volume() < 1e-3                # Review Focus 2: nothing in the strap space
+    assert stl(h.holder) == stl(generate_holder(RunConfig(), POSE_A, h.request).holder)
+
+
+def test_a_clip_with_its_own_openings_gets_none_and_ignores_the_request():     # Review Focus 4
+    on = generate_holder(RunConfig(), BUILDS)
+    off = generate_holder(RunConfig(), BUILDS, HolderRequest(strap_openings=False))
+    assert on.strap_openings == off.strap_openings == 0 and stl(on.holder) == stl(off.holder)
+
+
+def test_forced_openings_on_the_example_band(tmp_path):
+    clip = strap_clip(tmp_path, plain=True, strap_openings=True)
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip)))
+    assert h.outcome == "built" and h.strap_openings == 2 and len(to_manifold(h.holder).decompose()) == 1
+    assert (to_manifold(h.holder) ^ strap_openings(h.band, h.settings, True).room).volume() < 1e-3
+
+
+def test_left_arm_mirrors_the_openings(tmp_path):                              # Review Focus 3
+    req = HolderRequest(clip=str(strap_clip(tmp_path, plain=True, strap_openings=True)))
+    r = generate_holder(RunConfig(), BUILDS, req)
+    l = generate_holder(RunConfig(person=Person(arm="left")), BUILDS, req)
+    assert r.strap_openings == l.strap_openings == 2
+    a, b = filled(l), mirror_z(filled(r))
+    assert ((a - b) + (b - a)).volume() < 1e-3 * a.volume() and thread_handedness(l) == "right"
+
+
+def test_too_narrow_band_warns(tmp_path):
+    clip = strap_clip(tmp_path, plain=True, strap_openings=True)
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip), scale=0.6))
+    assert any(w.startswith("The band is too narrow for the strap openings (") for w in h.warnings)
+    assert h.strap_openings == 0
+    assert h.warnings[-1].startswith("The band is too narrow")
+
+
+def test_the_request_can_turn_openings_off(tmp_path):
+    clip = strap_clip(tmp_path, plain=True, strap_openings=True)
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip), strap_openings=False))
+    assert h.strap_openings == 0 and not any("strap openings" in w for w in h.warnings)

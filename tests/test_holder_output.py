@@ -73,7 +73,8 @@ def test_report_content(built):
     r = holder_report(built, None)
     assert r["pose"]["toward_fingers_mm"] == 45.0 and r["config"]["person"]["arm"] == "right"
     assert r["request"] == {"clip": "example", "scale": built.band.placement.scale, "closed_end": "thumb",
-                            "toward_fingers_mm": built.band.placement.toward_fingers_mm, "overrides": {}}
+                            "toward_fingers_mm": built.band.placement.toward_fingers_mm, "overrides": {},
+                            "strap_openings": True}
     assert r["band_fit"]["gap_mm"] == pytest.approx(built.band.fit.gap_mm, abs=1e-6)
     assert r["mass_g"] == pytest.approx(built.mass_g, abs=1e-6) and r["attaches_to"] == list(built.attaches_to)
     assert r["screw_side"] == built.screw_side and r["reason"] == built.reason and r["mirrored"] is False
@@ -256,3 +257,22 @@ def test_a_malformed_movement_names_the_file(saved_result, tmp_path, key):
     saved_result.write_text(json.dumps(data))
     with pytest.raises(ConfigError, match=f"result.json.*{key}"):
         pose_from_result_file(saved_result, "your pose", tmp_path)
+
+
+def test_report_records_strap_openings(built):
+    assert holder_report(built, None)["strap_openings"] == built.strap_openings
+
+
+def test_report_and_readme_say_how_many_openings(tmp_path):
+    from test_holder_strap import strap_clip
+    clip = strap_clip(tmp_path, plain=True, strap_openings=True)
+    h = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip)))
+    assert holder_report(h, None)["strap_openings"] == 2 == h.strap_openings
+    assert holder_report(h, None)["request"]["strap_openings"] is True
+    write_holder(tmp_path / "out", h, None)
+    assert "Strap openings: 2 (18 × 3 mm, for a 16 mm strap)." in (tmp_path / "out" / README_FILE).read_text()
+
+
+def test_readme_says_none_without_openings(tmp_path, built):
+    write_holder(tmp_path, built, None)
+    assert "Strap openings: none." in (tmp_path / README_FILE).read_text()

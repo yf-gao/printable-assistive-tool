@@ -641,3 +641,8 @@ def test_holder_out_folder_that_cannot_be_made_is_a_mistake(tmp_path, capsys):
     (tmp_path / "file").write_text("x")
     assert main(["holder", "--pose", pose_text(BUILDS), "--out", str(tmp_path / "file" / "sub")]) == 2
     assert "--out" in capsys.readouterr().err
+
+
+def test_no_strap_openings_flag(tmp_path, capsys):
+    assert main(["holder", "--pose", pose_text(BUILDS), "--no-strap-openings", "--out", str(tmp_path)]) == 0
+    assert json.loads((tmp_path / "holder.json").read_text())["request"]["strap_openings"] is False

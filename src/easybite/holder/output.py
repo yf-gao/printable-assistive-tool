@@ -110,10 +110,11 @@ def holder_report(holder: Holder, replay: Replay | None) -> dict:
         "pose": holder.pose, "config": saved_config(holder.cfg),
         "request": {"clip": _clip_name(holder.request.clip), "scale": placement.scale,
                     "closed_end": placement.closed_end, "toward_fingers_mm": placement.toward_fingers_mm,
-                    "overrides": overridden},
+                    "overrides": overridden, "strap_openings": holder.request.strap_openings},
         "settings": settings, "band_fit": asdict(holder.band.fit),
         "mass_g": holder.mass_g, "mass_note": mass_note, "band_to_seat_mm": holder.band_to_seat_mm,
         "attaches_to": list(holder.attaches_to), "screw_side": holder.screw_side,
+        "strap_openings": holder.strap_openings,
         "replay": _replay_dict(replay), "notices": notices, "mirrored": holder.cfg.person.arm == "left"})
 
 
@@ -150,6 +151,13 @@ def _readme(report: dict) -> str:
         lines.append(f"The utensil's seat is {report['band_to_seat_mm']:.1f} mm from the band.")
     if report["screw_side"]:
         lines.append(f"The screw points {report['screw_side']}.")
+    if report["strap_openings"]:
+        s = report["settings"]
+        lines.append(f"Strap openings: {report['strap_openings']} "
+                     f"({s['strap_opening_length_mm']['value']:g} × {s['strap_opening_width_mm']['value']:g} mm, "
+                     f"for a 16 mm strap).")
+    else:
+        lines.append("Strap openings: none.")
     if report["mirrored"]:
         lines.append("The holder is for the left arm: the right arm's holder mirrored, with a right-handed thread.")
     lines += ["", "Settings (millimetres unless named otherwise; the source of each is in holder.json):"]
