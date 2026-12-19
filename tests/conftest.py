@@ -409,3 +409,19 @@ def edit(user, key: str, value) -> None:
     assert len(fields) == 1, f"expected one field for {key!r} under edit values, found {len(fields)}"
     with user:
         fields[0].value = value
+
+
+# --- the holder group -----------------------------------------------------------------------------------
+
+def example_clip_files() -> tuple[bytes, bytes]:
+    """The example band's STL and description, as an upload brings them."""
+    from importlib import resources
+    folder = resources.files("easybite").joinpath("data/clips")
+    return folder.joinpath("example-band.stl").read_bytes(), folder.joinpath("example-band.toml").read_bytes()
+
+
+def holder_object_count(user) -> int:
+    """How many objects in the 3D view are the holder's band."""
+    from nicegui import ui
+    (scene,) = user.find(kind=ui.scene).elements
+    return sum(o.name == "holder" for o in scene.objects.values())

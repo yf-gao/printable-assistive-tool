@@ -22,6 +22,10 @@ the thumb (``docs/palm-frame.md``), placed from the model's own palm frame
 (``SimModel.palm_pose``) in every frame shown. A tick box under the view
 hides them.
 
+The holder's band is drawn too (``set_holder_shape``): one STL object in the
+palm frame, in metres, placed at ``SimModel.palm_pose`` in every frame shown
+and kept across rebuilds, so it follows the hand through a bite.
+
 The model is always of a right arm; for a left arm everything is drawn
 mirrored in y (``state.view_transform``), the palm arrows included.
 Positions are in metres in the world frame: x forward, y to the person's
@@ -60,6 +64,8 @@ _MIRROR_Y = np.diag([1.0, -1.0, 1.0, 1.0])
 # The palm arrows: (label, the palm frame axis it points along, colour), and their size in metres.
 PALM_AXES = (("toward fingers", 0, "#c62828"), ("out of palm", 1, "#2e7d32"), ("toward thumb", 2, "#1565c0"))
 PALM_AXES_BOX = "palm axes"
+HOLDER_NAME = "holder"
+HOLDER_COLOUR, HOLDER_OPACITY = "#ef6c00", 0.85
 _ARROW_LENGTH_M, _ARROW_RADIUS_M, _HEAD_LENGTH_M, _HEAD_RADIUS_M = 0.06, 0.0015, 0.01, 0.004
 
 _mesh_folder: Path | None = None
@@ -125,6 +131,9 @@ class SceneView:
         self._dishes: dict[str, object] = {}         # kind -> group
         self._dots: list = []
         self._camera_arm: str | None = None
+        self._holder_mesh: trimesh.Trimesh | None = None      # the band, palm frame, metres
+        self._holder = None                                   # its scene object
+        self._palm: tuple | None = None                       # the palm frame as last shown: (position, rotation)
 
     # --- building -----------------------------------------------------------------------------------
 
@@ -150,6 +159,7 @@ class SceneView:
         self._signature = signature
         self.scene.delete_objects()
         self._objects, self._ghosts, self._dishes, self._dots = {}, {}, {}, []
+        self._holder = None                       # deleted with the rest
         self._kinds = {g.name: g for g in geoms}
         with self.scene:
             for g in geoms:
@@ -157,6 +167,7 @@ class SceneView:
                 if _group(g.name) not in _STILL:
                     self._ghosts[g.name] = self._create(g, urls.get(g.name), ghost=True).visible(False)
             self._axes = self._palm_arrows(mirrored) if "hand/palm" in self._kinds else []
+            self._draw_holder()
             for kind, parts in dishes.items():
                 with self.scene.group() as group:
                     for g, p, R in parts:
@@ -194,6 +205,35 @@ class SceneView:
                 head.rotate_R(turn)
                 parts += [shaft, head, text]
         return [group, *parts]
+
+    def set_holder_shape(self, mesh: trimesh.Trimesh | None) -> None:
+        """Draw ``mesh`` (the band: palm frame, metres) with the hand, replacing the one drawn; ``None`` draws none.
+
+        It is placed at the palm in the frame shown last and in every later
+        one, mirrored for a left arm like everything else.
+        """
+        if mesh is self._holder_mesh:
+            return
+        self._holder_mesh = mesh
+        if self._holder is not None:
+            self._holder.delete()
+            self._holder = None
+        if self._sim is not None:
+            with self.scene:
+                self._draw_holder()
+
+    def _draw_holder(self) -> None:
+        if self._holder_mesh is None or self._holder is not None:
+            return
+        url = mesh_url(self._holder_mesh, self._arm == "left")
+        self._holder = self.scene.stl(url).with_name(HOLDER_NAME).material(HOLDER_COLOUR, HOLDER_OPACITY)
+        self._place_holder()
+
+    def _place_holder(self) -> None:
+        if self._holder is not None and self._palm is not None:
+            p, rot = view_transform(self._arm, *self._palm)
+            self._holder.move(*p)
+            self._holder.rotate_R(rot)
 
     def _show_axes(self) -> None:
         for obj in self._axes:
@@ -242,11 +282,14 @@ class SceneView:
         for name, (pos, R) in frame.items():
             if name in self._objects:
                 self._place(self._objects[name], self._kinds[name], pos, R)
-        if self._axes and self._sim is not None and "hand/palm" in frame:
-            p, rot = view_transform(self._arm, *self._sim.palm_pose(frame))
-            self._axes[0].move(*p)
-            self._axes[0].rotate_R(rot)
-            self._show_axes()
+        if self._sim is not None and "hand/palm" in frame:
+            self._palm = self._sim.palm_pose(frame)
+            self._place_holder()
+            if self._axes:
+                p, rot = view_transform(self._arm, *self._palm)
+                self._axes[0].move(*p)
+                self._axes[0].rotate_R(rot)
+                self._show_axes()
         for name, obj in self._ghosts.items():
             if ghost is not None and name in ghost:
                 self._place(obj, self._kinds[name], *ghost[name])

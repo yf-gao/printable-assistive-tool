@@ -11,6 +11,14 @@ the table, ``view_transform`` mirrors the drawing for a left arm (the model
 is always of a right arm), ``condition_to_save`` and
 ``save_uploaded_utensil`` prepare what the user keeps in their own folder.
 
+The "Holder" group of the setup is the ``holder_*`` fields of ``GuiState``:
+``to_holder_request`` turns them into the library's ``HolderRequest``
+(checked as the command line checks it, errors naming the field),
+``holder_values`` lists the ``[holder]`` numbers for "edit holder settings",
+``save_uploaded_clip`` keeps an uploaded band, and ``band_preview`` /
+``band_view`` place the band on the model hand for the 3D view, in the palm
+frame in metres, with ``fit_words`` for the fit line.
+
 ``RunState`` is the run in progress or last finished, kept by the server
 (not by a page), so a page opened during a run shows it. ``table_rows``
 turns results into the rows of the results table, every number through
@@ -26,6 +34,7 @@ names say; drawing positions are in metres.
 
 from __future__ import annotations
 
+import functools
 import io
 import math
 import re
@@ -38,9 +47,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+import trimesh
 
 from easybite.condition import CONDITION_FIELDS, JOINTS, Condition, load_condition
 from easybite.evaluate import PointResult, PoseResult, RunConfig, run_defaults, run_settings
+from easybite.holder.assemble import HolderRequest, load_request_clip
+from easybite.holder.band import BandFit, BandPlacement, check_scale, place_band, prefill_scale
+from easybite.holder.checks import warnings as band_warnings
+from easybite.holder.clip import Clip, load_clip
+from easybite.holder.settings import HolderSettings, holder_settings
+from easybite.holder.solid import to_trimesh
 from easybite.model import SimModel
 from easybite.person import Person, body_dims
 from easybite.pose import POSE_FIELDS, Pose
@@ -51,7 +67,7 @@ from easybite.scene import SceneSetup, dish, validate_scene
 from easybite.search import search_settings
 from easybite.solver import idle_posture
 from easybite.utensil import KINDS, load_utensil
-from easybite.values import ConfigError, Sourced, load_defaults, number, utensils_folder
+from easybite.values import ConfigError, Sourced, config_folder, load_defaults, number, utensils_folder
 
 SCOOP_STYLES = ("pitch", "roll")
 MAX_UPLOAD_BYTES = 20_000_000           # per uploaded file
@@ -95,6 +111,12 @@ class GuiState:
     seat_height_cm: float = 45.0; table_height_cm: float = 74.0; edge_distance_cm: float = 10.0
     scoop_pitch: bool = True; scoop_roll: bool = True
     pose: Pose = Pose(0, 15, 20, 20, 0, 0)
+    # The holder group: the clip ("example" or the path of an uploaded clip's STL), the scale factor (None: the
+    # prefilled one), the closed end's side, how far toward the fingers the band sits (mm), and the typed
+    # [holder] numbers (override key -> value). They are never part of the run.
+    holder_clip: str = "example"; holder_scale: float | None = None; holder_closed_end: str = "thumb"
+    holder_toward_fingers_mm: float = 35.0
+    holder_edits: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -331,6 +353,31 @@ def uploaded_utensils() -> list[Path]:
     return sorted(p for p in folder.glob("*.stl") if p.with_suffix(".toml").is_file())
 
 
+def _save_upload(filename: str, stl: bytes, description: bytes, folder: Path, check, default_name: str,
+                 what: str) -> Path:
+    for part, data in (("STL", stl), ("description", description)):
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise ConfigError(f"the {part} file is larger than {MAX_UPLOAD_BYTES // 1_000_000} MB")
+    stem = filename[:-4] if filename.lower().endswith(".stl") else filename
+    name = _UNSAFE.sub("_", stem)[:MAX_NAME_CHARS] or default_name
+    with tempfile.TemporaryDirectory() as tmp:
+        checked = Path(tmp) / f"{name}.stl"
+        try:
+            checked.write_bytes(stl)
+            checked.with_suffix(".toml").write_bytes(description)
+        except OSError as e:
+            raise ConfigError(f"cannot check the uploaded {what}: {e.strerror or e}") from None
+        check(checked)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            kept = folder / checked.name
+            shutil.copyfile(checked, kept)
+            shutil.copyfile(checked.with_suffix(".toml"), kept.with_suffix(".toml"))
+        except OSError as e:
+            raise ConfigError(f"{folder}: cannot keep the {what}: {e.strerror or e}") from None
+    return kept
+
+
 def save_uploaded_utensil(filename: str, stl: bytes, description: bytes, folder: Path) -> Path:
     """Keep an uploaded STL and its description in ``folder``, if ``load_utensil`` accepts them; return the STL's path.
 
@@ -340,27 +387,180 @@ def save_uploaded_utensil(filename: str, stl: bytes, description: bytes, folder:
     files are checked by ``load_utensil`` in a temporary folder; one it
     refuses raises its ``ConfigError`` and nothing is kept.
     """
-    for what, data in (("STL", stl), ("description", description)):
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise ConfigError(f"the {what} file is larger than {MAX_UPLOAD_BYTES // 1_000_000} MB")
-    stem = filename[:-4] if filename.lower().endswith(".stl") else filename
-    name = _UNSAFE.sub("_", stem)[:MAX_NAME_CHARS] or "utensil"
-    with tempfile.TemporaryDirectory() as tmp:
-        checked = Path(tmp) / f"{name}.stl"
+    return _save_upload(filename, stl, description, folder, load_utensil, "utensil", "utensil")
+
+
+# --- the holder group -----------------------------------------------------------------------------------
+
+_HOLDER_UNITS = {"mm": "mm", "mm2": "mm²"}
+_HOLDER_OWN_FIELD = ("band_toward_fingers_mm",)        # typed in its own field, not under "edit holder settings"
+_CLOSED_ENDS = ("thumb", "little_finger")
+
+
+def clips_folder() -> Path:
+    """Where uploaded clips are kept: ``clips`` in ``config_folder()``."""
+    return config_folder() / "clips"
+
+
+def uploaded_clips() -> list[Path]:
+    """The STL files in ``clips_folder()`` that have a description beside them, by name."""
+    folder = clips_folder()
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.glob("*.stl") if p.with_suffix(".toml").is_file())
+
+
+def save_uploaded_clip(filename: str, stl: bytes, description: bytes, folder: Path) -> Path:
+    """Keep an uploaded clip STL and its description in ``folder``, if ``load_clip`` accepts them; return the STL's path.
+
+    Named, size-limited and checked as ``save_uploaded_utensil`` does, with
+    ``load_clip``'s ``ConfigError`` for one it refuses; nothing is kept then.
+    """
+    return _save_upload(filename, stl, description, folder, load_clip, "clip", "clip")
+
+
+def _holder_field(message: str, state: GuiState) -> str:
+    """The field a holder setting's message is about: the typed key it starts with, else the list as a whole."""
+    for key in state.holder_edits:
+        if re.match(re.escape(key) + r"(?![\w.])", message) or message == f"unknown setting {key}":
+            return key
+    return "holder_edits"
+
+
+def to_holder_request(state: GuiState) -> HolderRequest:
+    """The holder the setup describes, checked as the library checks it before building anything.
+
+    Raises ``FieldError`` (a ``ConfigError``) with the library's message,
+    ``field`` being ``"holder_scale"``, ``"holder_toward_fingers_mm"``,
+    ``"holder_closed_end"``, ``"holder_clip"``, or the key of the typed
+    holder number that is wrong.
+    """
+    overrides = tuple(state.holder_edits.items())
+    try:
+        settings = holder_settings(load_defaults(), dict(overrides))
+    except ConfigError as e:
+        raise FieldError(str(e), _holder_field(str(e), state)) from None
+    if state.holder_clip != "example" and not Path(state.holder_clip).is_file():
+        raise FieldError(f"clip file {state.holder_clip} not found; choose the example band or an uploaded clip",
+                         "holder_clip")
+    if state.holder_scale is not None:
+        _holder_checked(lambda: check_scale(state.holder_scale, settings), "holder_scale")
+    if state.holder_closed_end not in _CLOSED_ENDS:
+        raise FieldError(f"closed end: must be 'thumb' or 'little_finger', got {state.holder_closed_end!r}",
+                         "holder_closed_end")
+    toward = state.holder_toward_fingers_mm
+    if isinstance(toward, bool) or not isinstance(toward, (int, float)) or not math.isfinite(toward):
+        raise FieldError(f"band position toward the fingers: must be a finite number of millimetres, got {toward!r}",
+                         "holder_toward_fingers_mm")
+    return HolderRequest(clip=state.holder_clip, scale=state.holder_scale, closed_end=state.holder_closed_end,
+                         toward_fingers_mm=float(toward), overrides=overrides)
+
+
+def _holder_checked(step, where: str):
+    try:
+        return step()
+    except FieldError:
+        raise
+    except ConfigError as e:
+        raise FieldError(str(e), where) from None
+
+
+def holder_values(state: GuiState) -> list[EditRow]:
+    """The ``[holder]`` numbers listed under "edit holder settings", each with its source, the user's own marked ``"user"``.
+
+    Every number of the ``[holder]`` table except the band's position, which
+    has its own field. Keys are ``holder.<name>``, as ``--set`` takes them.
+    """
+    rows = []
+    for name, entry in load_defaults()["holder"].items():
+        if name in _HOLDER_OWN_FIELD:
+            continue
+        stem, _, suffix = name.rpartition("_")
+        unit = _HOLDER_UNITS.get(suffix, "")
+        label = _words(stem if unit else name)
+        if name == "density_g_cm3":
+            label, unit = "density", "g/cm³"
+        rows.append(_row(f"holder.{name}", label, entry, unit, "holder", state.holder_edits))
+    return rows
+
+
+@functools.lru_cache(maxsize=4)
+def _cached_clip(name: str, stamp: tuple) -> Clip:
+    return load_request_clip(HolderRequest(clip=name))
+
+
+def _clip(name: str) -> Clip:
+    """The clip ``name`` ("example" or an STL's path), loaded once for as long as its files stay as they are."""
+    stamp: tuple = ()
+    if name != "example":
         try:
-            checked.write_bytes(stl)
-            checked.with_suffix(".toml").write_bytes(description)
+            path = Path(name)
+            stamp = tuple(p.stat().st_mtime_ns for p in (path, path.with_suffix(".toml")))
         except OSError as e:
-            raise ConfigError(f"cannot check the uploaded utensil: {e.strerror or e}") from None
-        load_utensil(checked)
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            kept = folder / checked.name
-            shutil.copyfile(checked, kept)
-            shutil.copyfile(checked.with_suffix(".toml"), kept.with_suffix(".toml"))
-        except OSError as e:
-            raise ConfigError(f"{folder}: cannot keep the utensil: {e.strerror or e}") from None
-    return kept
+            raise FieldError(f"clip file {name}: {e.strerror or e}", "holder_clip") from None
+    return _holder_checked(lambda: _cached_clip(name, stamp), "holder_clip")
+
+
+def prefilled_scale(state: GuiState, sim: SimModel) -> float:
+    """The scale factor an empty box means for this clip and this person (rounded, not limited to the allowed range)."""
+    return prefill_scale(_clip(state.holder_clip), sim.dims.hand_length)
+
+
+def band_preview(state: GuiState, sim: SimModel) -> tuple[trimesh.Trimesh, BandFit, list[str]]:
+    """The band as the holder would place it on ``sim``'s hand: its mesh, its fit, and its own warnings.
+
+    The mesh is in the palm frame in metres (right arm; the view mirrors it
+    for a left arm). The warnings are the holder report's sentences for a thin
+    band and one overlapping the hand. Raises ``FieldError`` (a
+    ``ConfigError``) for a mistake in the holder fields, a scale factor
+    outside its limits (typed, or prefilled) included.
+    """
+    request = to_holder_request(state)
+    settings = holder_settings(load_defaults(), dict(request.overrides))
+    clip = _clip(request.clip)
+    scale = request.scale if request.scale is not None else prefill_scale(clip, sim.dims.hand_length)
+    scale = _holder_checked(lambda: check_scale(scale, settings), "holder_scale")
+    placement = BandPlacement(scale, request.closed_end, request.toward_fingers_mm)
+    placed = _holder_checked(lambda: place_band(clip, placement, sim, settings), "holder_clip")
+    mesh = to_trimesh(placed.solid)
+    mesh.vertices = mesh.vertices * 0.001
+    notes = band_warnings(placed.fit, settings.wall_mm, settings.warn_overlap_mm, settings.warn_bridge_mm,
+                          None, (), None)
+    return mesh, placed.fit, list(notes)
+
+
+def fit_words(fit: BandFit) -> str:
+    """The fit line: the band's gap and inner length against the model palm's thickness and breadth."""
+    return (f"gap {fit.gap_mm:.1f} mm for a palm {fit.palm_thickness_mm:.1f} mm thick; "
+            f"inner length {fit.inner_length_mm:.0f} mm for a palm {fit.palm_breadth_mm:.0f} mm broad")
+
+
+@dataclass(frozen=True)
+class BandView:
+    """What the page shows of the band: the prefilled scale factor, and either the band or why there is none."""
+
+    prefill: float | None
+    mesh: trimesh.Trimesh | None = None
+    fit: BandFit | None = None
+    warnings: tuple[str, ...] = ()
+    error: ConfigError | None = None
+
+
+def band_view(state: GuiState, sim: SimModel) -> BandView:
+    """``band_preview`` and ``prefilled_scale`` together, a ``ConfigError`` kept in ``error`` rather than raised.
+
+    It touches nothing but ``state``'s holder fields and ``sim``'s hand and
+    dimensions, so it may run in a thread.
+    """
+    try:
+        prefill = prefilled_scale(state, sim)
+    except ConfigError as e:
+        return BandView(None, error=e)
+    try:
+        mesh, fit, notes = band_preview(state, sim)
+    except ConfigError as e:
+        return BandView(prefill, error=e)
+    return BandView(prefill, mesh, fit, tuple(notes))
 
 
 # --- runs and results -----------------------------------------------------------------------------------

@@ -31,6 +31,15 @@ Playback draws the run's own model, built from the setup the run was
 started with, and names the watched pose's six numbers under the caption.
 "Use this pose" in an opened row copies its six numbers into the POSE
 fields.
+
+**The band.** The model hand wears the holder's clip band, drawn from the
+HOLDER group of the setup as it is typed. Placing it takes a few tenths of a
+second, so ``band_view`` runs in a thread (``run.io_bound``; it reads only the
+hand's shape, never the model's moving state) and only the newest request is
+drawn: a change that arrives while one is placing is worked after it, and the
+older answer is dropped. A change to a holder field draws the band and nothing
+else (the model, the dishes and the playing bite are left alone); a change to
+the person or conditions draws it again only if the hand it sits on changed.
 """
 
 from __future__ import annotations
@@ -41,6 +50,8 @@ import queue
 import sys
 import threading
 import time
+from dataclasses import replace
+from pathlib import Path
 
 from nicegui import app as nicegui_app
 from nicegui import background_tasks, ui
@@ -50,8 +61,8 @@ from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_d
 from easybite.gui.panels import SetupPanel
 from easybite.gui.results import ResultsPanel
 from easybite.gui.scene3d import MESH_URL, Playback, SceneView, mesh_folder
-from easybite.gui.state import (REFERENCE_ZIP, FieldError, GuiState, RunState, can_play, can_start, clamp_dish,
-                                first_to_watch, frames_for, idle_posture, is_playable, playback_times, point_label,
+from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, RunState, band_view, can_play,
+                                can_start, clamp_dish, first_to_watch, frames_for, idle_posture, is_playable, playback_times, point_label,
                                 reference_zip, report_files, run_pose, to_config)
 from easybite.model import SimModel
 from easybite.pose import Pose
@@ -258,9 +269,13 @@ class _Page:
         self._seen = -1                         # the run's version last drawn
         self._was_running = runs.state.running
         self._run_model: tuple[RunConfig, SimModel] | None = None
+        self._band_key: tuple | None = None     # what the band last placed (or refused) was placed for
+        self._band_result: BandView | None = None
+        self._band_busy = False                 # a thread is placing a band
+        self._band_dirty = False                # the setup changed since the band being placed was asked for
         with ui.row().classes("w-full no-wrap items-start gap-4"):
             with ui.card().classes("w-96 shrink-0"):
-                self.panel = SetupPanel(state, on_change=self.refresh)
+                self.panel = SetupPanel(state, on_change=self.refresh, on_holder_change=self.update_band)
                 self.panel.search_hint.set_text(SEARCH_HINT)
             with ui.column().classes("grow min-w-0 gap-4"):
                 with ui.card().classes("w-full p-1"):
@@ -310,7 +325,58 @@ class _Page:
         position = (cfg.scene.from_edge_cm / 100.0, cfg.scene.sideways_cm / 100.0)
         self.view.show_dish({kind: position for kind in cfg.scene.dishes})
         self.view.show_points(dish_points(cfg.scene, run_defaults(cfg)))
+        self.update_band()
         return True
+
+    # --- the band ------------------------------------------------------------------------------------
+
+    def _band_key_of(self) -> tuple:
+        """Everything the band depends on: the holder fields, the clip's files, and the hand it sits on."""
+        s, cfg = self.state, self.cfg
+        stamp: tuple = ()
+        if s.holder_clip != "example":
+            path = Path(s.holder_clip)
+            stamp = tuple(p.stat().st_mtime_ns if p.exists() else None for p in (path, path.with_suffix(".toml")))
+        return (s.holder_clip, stamp, s.holder_scale, s.holder_closed_end, s.holder_toward_fingers_mm,
+                tuple(s.holder_edits.items()), cfg.person.height_cm, cfg.person.weight_kg, cfg.conditions,
+                cfg.overrides)
+
+    def update_band(self) -> None:
+        """Draw the band for the holder fields and the model shown, placing it in a thread if it is not drawn yet."""
+        if self.sim is None or self.cfg is None:
+            return
+        if self._band_result is not None and self._band_key == self._band_key_of():
+            self._show_band(self._band_result)          # the same band: only the message may have been cleared
+            return
+        self._band_dirty = True
+        if not self._band_busy:
+            background_tasks.create(self._place_band(), name="easybite band", context=ui.context.client)
+
+    async def _place_band(self) -> None:
+        self._band_busy = True
+        try:
+            while self._band_dirty:
+                self._band_dirty = False
+                sim, key = self.sim, self._band_key_of()
+                snapshot = replace(self.state, holder_edits=dict(self.state.holder_edits))
+                try:
+                    result = await threads.io_bound(band_view, snapshot, sim)
+                except Exception as e:  # noqa: BLE001 - shown beside the clip rather than lost in a background task
+                    result = BandView(None, error=FieldError(f"the band could not be placed: {type(e).__name__}: {e}",
+                                                             "holder_clip"))
+                if self._band_dirty:
+                    continue                            # something changed meanwhile: place that instead
+                self._band_key, self._band_result = key, result
+                self._show_band(result)
+        finally:
+            self._band_busy = False
+
+    def _show_band(self, result: BandView) -> None:
+        self.panel.clear_holder_errors()
+        self.panel.show_band(result.fit, result.warnings, result.prefill)
+        if result.error is not None:
+            self.panel.show_error(result.error)
+        self.view.set_holder_shape(result.mesh)
 
     def dish_moved(self, from_edge_m: float, sideways_m: float) -> None:
         """A dish was dropped at ``(from_edge_m, sideways_m)``: keep it on the table, show the numbers, redraw."""

@@ -5,6 +5,7 @@ The page is started by ``tests/gui_main.py`` (``easybite.gui.app.run``) for each
 
 from __future__ import annotations
 
+import asyncio
 import subprocess
 import sys
 from importlib import resources
@@ -14,7 +15,7 @@ import pytest
 from nicegui import ui
 from nicegui.elements.upload_files import SmallFileUpload
 
-from conftest import _element, choose, open_expansion, set_number, tick
+from conftest import _element, choose, edit, example_clip_files, holder_object_count, open_expansion, set_number, tick
 from easybite.condition import list_presets
 from easybite.gui import app as gui_app
 from easybite.gui.panels import MOVEMENT_NOTE
@@ -163,7 +164,7 @@ async def test_an_uploaded_fork_is_kept_chosen_and_drawn(user, tmp_path, monkeyp
     await user.open("/")
     spoon_hull = _object(user, "utensil/hull3").args
     stl, toml = _example("fork")
-    (upload,) = user.find(kind=ui.upload).elements
+    (upload,) = user.find(kind=ui.upload, marker="utensil-upload").elements
     with user:
         await upload.handle_uploads([SmallFileUpload("my fork.stl", "model/stl", stl),
                                      SmallFileUpload("whatever.toml", "text/plain", toml)])
@@ -180,7 +181,7 @@ async def test_a_bad_upload_shows_load_utensils_message_and_is_not_kept(user, tm
     monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
     await user.open("/")
     stl, toml = _example("spoon")
-    (upload,) = user.find(kind=ui.upload).elements
+    (upload,) = user.find(kind=ui.upload, marker="utensil-upload").elements
     with user:
         await upload.handle_uploads([SmallFileUpload("spoon.stl", "model/stl", stl),
                                      SmallFileUpload("spoon.toml", "text/plain", toml.replace(b'"mm"', b'"m"'))])
@@ -271,6 +272,137 @@ async def test_the_left_arm_mirrors_the_view(user):
     assert _object(user, "plate").y == pytest.approx(-plate_y)
     assert right_url.startswith("/easybite-meshes/") and palm.args[0].startswith("/easybite-meshes/")
     assert palm.args[0] != right_url                  # the mesh is mirrored too, as a file of its own
+
+
+# --- the holder group -----------------------------------------------------------------------------------
+
+async def _band_shows(user, text: str) -> None:
+    """Wait for ``text``: the band is placed in a thread, which takes a few tenths of a second."""
+    await user.should_see(text, retries=50)
+
+
+async def _until(check, seconds: float = 10.0) -> None:
+    """Wait until ``check()`` is true (a band placed in a thread changes the page a little later)."""
+    for _ in range(int(seconds / 0.1)):
+        if check():
+            return
+        await asyncio.sleep(0.1)
+    assert check()
+
+
+async def test_band_drawn_on_the_hand(user):
+    await user.open("/")
+    user.find("Scale factor").type("1.2").trigger("change")
+    await _band_shows(user, "gap 28.8 mm")
+    assert holder_object_count(user) == 1
+
+
+async def test_the_holder_group_has_every_part(user):
+    await user.open("/")
+    for text in ("HOLDER", "Clip", "example band", "Scale factor", "thumb side", "little-finger side",
+                 "Band position toward fingers", "edit holder settings"):
+        await user.should_see(text)
+    await _band_shows(user, "gap 24.0 mm for a palm 27.5 mm thick; inner length")
+    await user.should_see("for a palm 81 mm broad")
+    await user.should_see("The band overlaps the model hand by")       # the band's own warning, the report's sentence
+    assert holder_object_count(user) == 1
+    assert _number(user, "Scale factor").value is None and "1.0" in _number(user, "Scale factor").props["placeholder"]
+
+
+async def test_the_band_sits_at_the_palm_frame_with_the_palm_axes(user):
+    await user.open("/")
+    await _band_shows(user, "gap 24.0 mm")
+    band, axes = _object(user, "holder"), _object(user, "palm_axes")
+    assert (band.x, band.y, band.z) == pytest.approx((axes.x, axes.y, axes.z))
+    assert np.array(band.R) == pytest.approx(np.array(axes.R))
+
+
+async def test_the_band_is_mirrored_for_a_left_arm_and_kept_across_redraws(user):
+    await user.open("/")
+    await _band_shows(user, "gap 24.0 mm")
+    right = _object(user, "holder")
+    right_pos, right_url = (right.x, right.y, right.z), right.args[0]
+    choose(user, "left")
+    await _band_shows(user, "gap 24.0 mm")
+    left = _object(user, "holder")                       # still one, though the scene was made again
+    assert (left.x, left.y, left.z) == pytest.approx((right_pos[0], -right_pos[1], right_pos[2]))
+    assert left.args[0].startswith("/easybite-meshes/") and left.args[0] != right_url
+    assert holder_object_count(user) == 1
+
+
+async def test_the_other_closed_end_and_position_redraw_the_band(user):
+    await user.open("/")
+    await _band_shows(user, "gap 24.0 mm")
+    before = _object(user, "holder").args[0]
+    choose(user, "little-finger side")
+    set_number(user, "Band position toward fingers", 30)
+    await _until(lambda: _object(user, "holder").args[0] != before)
+    assert holder_object_count(user) == 1
+
+
+async def test_a_scale_outside_the_limits_is_a_message_and_no_band(user):
+    await user.open("/")
+    await _band_shows(user, "gap 24.0 mm")
+    set_number(user, "Scale factor", 3)
+    await _until(lambda: _number(user, "Scale factor").error)
+    assert _number(user, "Scale factor").error == "scale factor: must be a number from 0.5 to 2, got 3"
+    await user.should_not_see("gap 24.0 mm")
+    assert holder_object_count(user) == 0
+    set_number(user, "Scale factor", 1.0)
+    await _until(lambda: _number(user, "Scale factor").error is None and holder_object_count(user) == 1)
+    await user.should_see("gap 24.0 mm")
+
+
+async def test_a_prefilled_scale_out_of_the_limits_shows_a_message_not_a_crash(user, monkeypatch):
+    monkeypatch.setattr("easybite.gui.state.prefill_scale", lambda clip, hand_length_m: 3.0)
+    await user.open("/")
+    await _until(lambda: _number(user, "Scale factor").error)
+    assert "from 0.5 to 2" in _number(user, "Scale factor").error and "got 3.0" in _number(user, "Scale factor").error
+    assert holder_object_count(user) == 0 and "3.00" in _number(user, "Scale factor").props["placeholder"]
+
+
+async def test_a_thin_band_warning_is_shown_under_the_fit_line(user):
+    await user.open("/")
+    open_expansion(user, "edit holder settings")
+    await user.should_see("estimate")
+    edit(user, "holder.wall_mm", 50)
+    await _band_shows(user, "is the minimum wall")
+    assert _element(user, "label", "user") is not None
+
+
+async def test_a_bad_holder_setting_is_shown_beside_it(user):
+    await user.open("/")
+    open_expansion(user, "edit holder settings")
+    edit(user, "holder.wall_mm", -1)
+    (field,) = user.find(kind=ui.number, marker="holder.wall_mm").elements
+    await _until(lambda: field.error)
+    assert field.error == "holder.wall_mm must be greater than 0, got -1"
+
+
+async def test_an_uploaded_clip_is_kept_chosen_and_drawn(user, tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    await user.open("/")
+    stl, toml = example_clip_files()
+    (upload,) = user.find(kind=ui.upload, marker="clip-upload").elements
+    with user:
+        await upload.handle_uploads([SmallFileUpload("my clip.stl", "model/stl", stl),
+                                     SmallFileUpload("whatever.toml", "text/plain", toml)])
+    await _band_shows(user, "my_clip")
+    assert (tmp_path / "clips" / "my_clip.stl").is_file()
+    assert _element(user, "select", "Clip").value == str(tmp_path / "clips" / "my_clip.stl")
+    await _band_shows(user, "gap 24.0 mm")
+
+
+async def test_a_bad_clip_upload_shows_the_libraries_message_and_is_not_kept(user, tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    await user.open("/")
+    stl, toml = example_clip_files()
+    (upload,) = user.find(kind=ui.upload, marker="clip-upload").elements
+    with user:
+        await upload.handle_uploads([SmallFileUpload("c.stl", "model/stl", stl),
+                                     SmallFileUpload("c.toml", "text/plain", toml.replace(b'"mm"', b'"m"'))])
+    await _band_shows(user, "check units")
+    assert not (tmp_path / "clips").exists()
 
 
 # --- starting -------------------------------------------------------------------------------------------

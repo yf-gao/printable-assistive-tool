@@ -1,9 +1,14 @@
-"""The setup column: person, conditions with "edit values", utensil, dish, pose, and the two run buttons.
+"""The setup column: person, conditions with "edit values", utensil, holder, dish, pose, and the two run buttons.
 
 ``SetupPanel`` writes every change into its ``GuiState`` and then calls
 ``on_change``; the page rebuilds the model from the state and shows any
 mistake back through ``show_error``, beside the field that caused it. The
 run buttons are made here and wired by the page.
+
+The HOLDER group (clip, scale factor, closed end, band position, "edit
+holder settings", the fit line) writes the ``holder_*`` fields and calls
+``on_holder_change`` instead, since a holder field changes the band and
+nothing else (the page then calls ``show_band`` with what it worked out).
 """
 
 from __future__ import annotations
@@ -14,8 +19,10 @@ from dataclasses import replace
 from nicegui import events, ui
 
 from easybite.condition import list_presets, load_condition, save_user_condition
-from easybite.gui.state import (MAX_UPLOAD_BYTES, GuiState, condition_to_save, editable_values, edits_still_listed,
-                                pose_label, save_uploaded_utensil, uploaded_utensils, utensil_kind, utensils_folder)
+from easybite.gui.state import (MAX_UPLOAD_BYTES, GuiState, clips_folder, condition_to_save, editable_values,
+                                edits_still_listed, fit_words, holder_values, pose_label, save_uploaded_clip,
+                                save_uploaded_utensil, uploaded_clips, uploaded_utensils, utensil_kind,
+                                utensils_folder)
 from easybite.pose import POSE_FIELDS
 from easybite.scene import DISHES
 from easybite.utensil import KINDS
@@ -32,7 +39,12 @@ _TABLE = (("seat_height_cm", "Seat height", "cm"), ("table_height_cm", "Table he
 _VALUE_GROUPS = (("condition", "Condition values"), ("movement", "Movement preference"), ("bite", "Bite"),
                  ("phases", "Phase durations"), ("cost", "Cost balance"), ("search", "Search"))
 # Messages shown under a group of controls rather than on one number field.
-_MESSAGE_PLACES = ("conditions", "utensil", "scoop", "upload", "dishes", "dish_position", "save")
+_MESSAGE_PLACES = ("conditions", "utensil", "scoop", "upload", "dishes", "dish_position", "save",
+                   "holder_clip", "holder_closed_end", "holder_edits", "holder_upload")
+_KEPT_MESSAGES = ("upload", "save", "holder_upload")      # not those of the last mistake in the setup
+EXAMPLE_BAND = "example band"
+CLOSED_ENDS = {"thumb": "thumb side", "little_finger": "little-finger side"}
+CLIP_UPLOAD, UTENSIL_UPLOAD = "clip-upload", "utensil-upload"      # markers, for tests
 
 
 def _heading(text: str) -> None:
@@ -42,13 +54,16 @@ def _heading(text: str) -> None:
 class SetupPanel:
     """The setup column of one page, for ``state``."""
 
-    def __init__(self, state: GuiState, on_change: Callable[[], None]) -> None:
+    def __init__(self, state: GuiState, on_change: Callable[[], None],
+                 on_holder_change: Callable[[], None] | None = None) -> None:
         self.state = state
         self._on_change = on_change
+        self._on_holder_change = on_holder_change or on_change
         self._quiet = False
         self._numbers: dict[str, ui.number] = {}
         self._pose_numbers: dict[str, ui.number] = {}
         self._edit_numbers: dict[str, ui.number] = {}
+        self._holder_numbers: dict[str, ui.number] = {}
         self._sources: dict[str, ui.label] = {}
         self._messages: dict[str, ui.label] = {}
         self._build()
@@ -98,9 +113,11 @@ class SetupPanel:
                       on_multi_upload=self._uploaded,
                       on_rejected=lambda: self._show_message(
                           "upload", f"Each file must be at most {MAX_UPLOAD_BYTES // 1_000_000} MB, two at most.")) \
-                .props("flat bordered accept=.stl,.toml").classes("w-full")
+                .props("flat bordered accept=.stl,.toml").classes("w-full").mark(UTENSIL_UPLOAD)
             self._message("upload")
             ui.button("Close", on_click=self._upload_dialog.close).props("flat")
+
+        self._build_holder()
 
         _heading("DISH")
         with ui.row().classes("gap-2"):
@@ -133,6 +150,76 @@ class SetupPanel:
             for button in (self.score_button, self.search_button):
                 button.disable()
             self.search_hint = ui.label().classes("text-xs text-grey-7")
+
+    def _build_holder(self) -> None:
+        _heading("HOLDER")
+        with ui.row().classes("w-full items-center no-wrap gap-2"):
+            self._clips = ui.select(self._clip_options(), value=self.state.holder_clip, label="Clip",
+                                    on_change=lambda e: self._set("holder_clip", e.value)) \
+                .props("dense").classes("grow")
+            ui.button("+ add", on_click=lambda: self._clip_dialog.open()).props("flat dense no-caps")
+        self._message("holder_clip")
+        with ui.dialog() as self._clip_dialog, ui.card().classes("w-96"):
+            ui.label("Add a clip").classes("text-base font-medium")
+            ui.label("Choose its STL file and its .toml description together "
+                     f"(at most {MAX_UPLOAD_BYTES // 1_000_000} MB each).").classes("text-sm text-grey-8")
+            ui.upload(multiple=True, auto_upload=True, max_file_size=MAX_UPLOAD_BYTES, max_files=2,
+                      on_multi_upload=self._clip_uploaded,
+                      on_rejected=lambda: self._show_message(
+                          "holder_upload", f"Each file must be at most {MAX_UPLOAD_BYTES // 1_000_000} MB, two at most.")) \
+                .props("flat bordered accept=.stl,.toml").classes("w-full").mark(CLIP_UPLOAD)
+            self._message("holder_upload")
+            ui.button("Close", on_click=self._clip_dialog.close).props("flat")
+        self._number("holder_scale", "Scale factor", "")
+        self._numbers["holder_scale"].props("stack-label")
+        ui.label("closed end").classes("text-xs text-grey-7")
+        ui.radio(CLOSED_ENDS, value=self.state.holder_closed_end,
+                 on_change=lambda e: self._set("holder_closed_end", e.value)).props("inline dense")
+        self._message("holder_closed_end")
+        self._number("holder_toward_fingers_mm", "Band position toward fingers", "mm")
+        self._holder_fit = ui.label().classes("text-xs text-grey-8")
+        self._holder_notes = ui.column().classes("w-full gap-0")
+        with ui.expansion("edit holder settings").classes("w-full").props("dense") as self._holder_expansion:
+            self._render_holder_values()
+        self._message("holder_edits")
+
+    def _clip_options(self) -> dict[str, str]:
+        return {"example": EXAMPLE_BAND, **{str(p): p.stem for p in uploaded_clips()}}
+
+    def _render_holder_values(self) -> None:
+        self._holder_numbers = {}
+        try:
+            rows = holder_values(self.state)
+        except ConfigError as e:
+            ui.label(str(e)).classes("text-negative text-sm")
+            return
+        for row in rows:
+            with ui.row().classes("w-full items-center no-wrap gap-2"):
+                self._holder_numbers[row.key] = ui.number(
+                    row.label, value=row.value, suffix=row.unit,
+                    on_change=lambda e, key=row.key: self._holder_edited(key, e.value)) \
+                    .props("dense debounce=300").without_auto_validation().classes("grow").mark(row.key)
+                self._sources[row.key] = ui.label(row.source).classes("text-xs text-grey-7 w-28 text-right")
+
+    def _holder_edited(self, key: str, value) -> None:
+        if self._quiet:
+            return
+        self.state.holder_edits[key] = value
+        self._sources[key].set_text("user")
+        self._holder_changed()
+
+    def show_band(self, fit, notes, prefill: float | None) -> None:
+        """Show the fit line (``fit`` is a ``BandFit`` or ``None``) with the band's warnings, and the prefilled scale factor."""
+        scale = self._numbers["holder_scale"]
+        if prefill is None:
+            scale.props(remove="placeholder")
+        else:
+            scale.props(f"placeholder={prefill:.2f}")
+        self._holder_fit.set_text(fit_words(fit) if fit is not None else "")
+        self._holder_notes.clear()
+        with self._holder_notes:
+            for note in notes:
+                ui.label(note).classes("text-xs text-warning")
 
     def _number(self, name: str, label: str, unit: str) -> None:
         self._numbers[name] = ui.number(label, value=getattr(self.state, name), suffix=unit,
@@ -223,26 +310,36 @@ class SetupPanel:
         self._set("utensil", e.value)
 
     async def _uploaded(self, e: events.MultiUploadEventArguments) -> None:
-        self._hide_message("upload")
+        path = await self._keep_upload(e, "upload", save_uploaded_utensil, utensils_folder(), self._upload_dialog)
+        if path is not None:
+            self._utensils.set_options(self._utensil_options(), value=str(path))
+
+    async def _clip_uploaded(self, e: events.MultiUploadEventArguments) -> None:
+        path = await self._keep_upload(e, "holder_upload", save_uploaded_clip, clips_folder(), self._clip_dialog)
+        if path is not None:
+            self._clips.set_options(self._clip_options(), value=str(path))
+
+    async def _keep_upload(self, e: events.MultiUploadEventArguments, place: str, save, folder, dialog):
+        """Keep the STL and its description just uploaded with ``save``; its path, or ``None`` after showing why not."""
+        self._hide_message(place)
         try:
             stls = [f for f in e.files if f.name.lower().endswith(".stl")]
             descriptions = [f for f in e.files if f.name.lower().endswith(".toml")]
             if len(e.files) != 2 or len(stls) != 1 or len(descriptions) != 1:
-                self._show_message("upload", "Choose the STL file and its .toml description together.")
-                return
+                self._show_message(place, "Choose the STL file and its .toml description together.")
+                return None
             if any(f.size() > MAX_UPLOAD_BYTES for f in e.files):
-                self._show_message("upload", f"Each file must be at most {MAX_UPLOAD_BYTES // 1_000_000} MB.")
-                return
+                self._show_message(place, f"Each file must be at most {MAX_UPLOAD_BYTES // 1_000_000} MB.")
+                return None
             try:
-                path = save_uploaded_utensil(stls[0].name, await stls[0].read(), await descriptions[0].read(),
-                                             utensils_folder())
+                path = save(stls[0].name, await stls[0].read(), await descriptions[0].read(), folder)
             except ConfigError as error:
-                self._show_message("upload", str(error))
-                return
+                self._show_message(place, str(error))
+                return None
         finally:
             e.sender.reset()
-        self._upload_dialog.close()
-        self._utensils.set_options(self._utensil_options(), value=str(path))
+        dialog.close()
+        return path
 
     # --- dish ---------------------------------------------------------------------------------------
 
@@ -275,7 +372,10 @@ class SetupPanel:
 
     def _set(self, name: str, value) -> None:
         setattr(self.state, name, value)
-        self._changed()
+        if name.startswith("holder_"):
+            self._holder_changed()
+        else:
+            self._changed()
 
     def _set_pose(self, name: str, value) -> None:
         field = self._pose_numbers[name]
@@ -291,6 +391,10 @@ class SetupPanel:
         if not self._quiet:
             self._on_change()
 
+    def _holder_changed(self) -> None:
+        if not self._quiet:
+            self._on_holder_change()
+
     def _show_message(self, place: str, text: str) -> None:
         self._messages[place].set_text(text)
         self._messages[place].set_visibility(True)
@@ -300,11 +404,19 @@ class SetupPanel:
 
     def clear_errors(self) -> None:
         """Take away the messages of the last mistake in the setup (not those of uploads and saving)."""
-        for field in (*self._numbers.values(), *self._edit_numbers.values()):
+        for field in (*self._numbers.values(), *self._edit_numbers.values(), *self._holder_numbers.values()):
             field.error = None
         for place in _MESSAGE_PLACES:
-            if place not in ("upload", "save"):
+            if place not in _KEPT_MESSAGES:
                 self._hide_message(place)
+
+    def clear_holder_errors(self) -> None:
+        """Take away the messages of the last mistake in the HOLDER group."""
+        for field in (*self._holder_numbers.values(), self._numbers["holder_scale"],
+                      self._numbers["holder_toward_fingers_mm"]):
+            field.error = None
+        for place in ("holder_clip", "holder_closed_end", "holder_edits"):
+            self._hide_message(place)
 
     def show_error(self, error: ConfigError) -> None:
         """Show ``error`` beside the field that caused it (``FieldError.field``), opening its group if closed."""
@@ -317,5 +429,8 @@ class SetupPanel:
         elif place in self._edit_numbers:
             self._edit_numbers[place].error = message
             self._values_expansion.value = True
+        elif place in self._holder_numbers:
+            self._holder_numbers[place].error = message
+            self._holder_expansion.value = True
         else:
             self._show_message(place if place in self._messages else "conditions", message)

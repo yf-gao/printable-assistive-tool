@@ -9,8 +9,14 @@ import pytest
 
 from easybite.condition import list_presets, load_condition
 from easybite.evaluate import RunConfig, run_settings
-from easybite.gui.state import (MAX_UPLOAD_BYTES, GuiState, clamp_dish, condition_to_save, editable_values,
-                                save_uploaded_utensil, to_config, view_transform)
+from conftest import build, example_clip_files
+from easybite.gui.state import (MAX_UPLOAD_BYTES, FieldError, GuiState, band_preview, band_view, clamp_dish,
+                                clips_folder, condition_to_save, editable_values, fit_words, holder_values,
+                                prefilled_scale, save_uploaded_clip, save_uploaded_utensil, to_config,
+                                to_holder_request, uploaded_clips, view_transform)
+from easybite.holder.assemble import HolderRequest
+from easybite.holder.band import BandFit
+from easybite.holder.clip import load_clip
 from easybite.scene import SceneSetup, validate_scene
 from easybite.utensil import load_utensil
 from easybite.values import ConfigError, load_defaults
@@ -218,3 +224,126 @@ def test_an_upload_over_the_size_limit_is_refused(tmp_path):
     with pytest.raises(ConfigError, match="20 MB"):
         save_uploaded_utensil("big.stl", b"x" * (MAX_UPLOAD_BYTES + 1), toml, tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+# --- the holder group ---------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def sim():
+    return build()
+
+
+def test_default_request():
+    r = to_holder_request(GuiState())
+    assert r == HolderRequest(clip="example", scale=None, closed_end="thumb", toward_fingers_mm=35.0, overrides=())
+
+
+def test_the_request_carries_what_was_typed():
+    s = GuiState(holder_clip=str(__file__), holder_scale=1.2, holder_closed_end="little_finger",
+                 holder_toward_fingers_mm=30.0, holder_edits={"holder.wall_mm": 3.0})
+    r = to_holder_request(s)
+    assert (r.scale, r.closed_end, r.toward_fingers_mm, r.overrides) == (1.2, "little_finger", 30.0,
+                                                                         (("holder.wall_mm", 3.0),))
+
+
+@pytest.mark.parametrize("scale", [0.0, -1.0, 2.5, float("nan"), 0.49])
+def test_bad_scale_is_a_field_error(scale):                  # Review Focus 2
+    with pytest.raises(FieldError) as e:
+        to_holder_request(GuiState(holder_scale=scale))
+    assert e.value.field == "holder_scale" and "from 0.5 to 2" in str(e.value)
+
+
+def test_a_bad_band_position_is_a_field_error():
+    with pytest.raises(FieldError) as e:
+        to_holder_request(GuiState(holder_toward_fingers_mm=None))
+    assert e.value.field == "holder_toward_fingers_mm" and "millimetres" in str(e.value)
+
+
+def test_a_missing_clip_is_a_field_error():
+    with pytest.raises(FieldError) as e:
+        to_holder_request(GuiState(holder_clip="/no/such/clip.stl"))
+    assert e.value.field == "holder_clip" and "/no/such/clip.stl" in str(e.value)
+
+
+def test_a_bad_holder_setting_is_a_field_error_naming_its_key():
+    with pytest.raises(FieldError) as e:
+        to_holder_request(GuiState(holder_edits={"holder.wall_mm": -1.0}))
+    assert e.value.field == "holder.wall_mm"
+
+
+def test_fit_words():
+    fit = BandFit(24.0, 27.5, 76.0, 80.8, 3.5, 2.5)
+    assert fit_words(fit) == "gap 24.0 mm for a palm 27.5 mm thick; inner length 76 mm for a palm 81 mm broad"
+
+
+def test_band_preview_follows_the_scale(sim):
+    small = band_preview(GuiState(holder_scale=1.0), sim)[0]
+    big = band_preview(GuiState(holder_scale=1.2), sim)[0]
+    assert big.volume == pytest.approx(small.volume * 1.2 ** 3, rel=1e-3)
+
+
+def test_band_preview_is_in_the_palm_frame_in_metres(sim):
+    mesh, fit, notes = band_preview(GuiState(holder_scale=1.0), sim)
+    assert mesh.is_watertight and 0.05 < mesh.extents.max() < 0.3
+    assert fit.gap_mm == pytest.approx(24.0, abs=1.0)
+    assert fit.palm_thickness_mm == pytest.approx(27.5, abs=0.5)
+
+
+def test_band_preview_gives_the_bands_own_warnings(sim):
+    _, fit, notes = band_preview(GuiState(holder_scale=1.0), sim)
+    assert ("overlaps the model hand" in " ".join(notes)) == (fit.overlap_mm > 3.0)
+    assert all(isinstance(n, str) for n in notes)
+
+
+def test_the_prefilled_scale_is_the_hand_over_the_clips(sim):
+    assert prefilled_scale(GuiState(), sim) == pytest.approx(1.0, abs=0.01)
+
+
+def test_an_empty_scale_box_draws_the_prefilled_band(sim):
+    assert band_preview(GuiState(), sim)[0].volume == pytest.approx(
+        band_preview(GuiState(holder_scale=prefilled_scale(GuiState(), sim)), sim)[0].volume)
+
+
+def test_band_view_with_an_out_of_bounds_prefill_is_a_field_error_and_no_band(sim, monkeypatch):
+    monkeypatch.setattr("easybite.gui.state.prefill_scale", lambda clip, hand_length_m: 3.0)
+    view = band_view(GuiState(), sim)
+    assert view.mesh is None and view.prefill == 3.0
+    assert isinstance(view.error, FieldError) and view.error.field == "holder_scale"
+    assert "from 0.5 to 2" in str(view.error)
+
+
+def test_band_view_of_a_good_setup_has_no_error(sim):
+    view = band_view(GuiState(holder_scale=1.0), sim)
+    assert view.error is None and view.mesh is not None and view.fit is not None and view.prefill == pytest.approx(1.0, abs=0.01)
+
+
+def test_the_holder_values_list_every_holder_number_with_its_source():
+    rows = holder_values(GuiState(holder_edits={"holder.wall_mm": 3.0}))
+    by_key = {r.key: r for r in rows}
+    assert (by_key["holder.wall_mm"].value, by_key["holder.wall_mm"].source) == (3.0, "user")
+    assert by_key["holder.clearance_mm"].source == "estimate" and by_key["holder.clearance_mm"].unit == "mm"
+    assert "holder.band_toward_fingers_mm" not in by_key          # it has its own field
+    assert by_key["holder.bridge_min_area_mm2"].unit == "mm²"
+    assert all(r.group == "holder" for r in rows)
+
+
+def test_uploaded_clip_kept(tmp_path):
+    stl, toml = example_clip_files()
+    p = save_uploaded_clip("my clip.stl", stl, toml, tmp_path)
+    assert p.name == "my_clip.stl" and load_clip(p).hand_length_mm == 183.6
+    assert p.with_suffix(".toml").read_bytes() == toml
+
+
+def test_bad_uploaded_clip_not_kept(tmp_path):
+    with pytest.raises(ConfigError):
+        save_uploaded_clip("x.stl", b"not an stl", b"units = 'mm'", tmp_path)
+    assert not any(tmp_path.iterdir())
+
+
+def test_the_clips_folder_lists_only_clips_with_a_description(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    assert clips_folder() == tmp_path / "clips" and uploaded_clips() == []
+    stl, toml = example_clip_files()
+    kept = save_uploaded_clip("mine.stl", stl, toml, clips_folder())
+    (clips_folder() / "loose.stl").write_bytes(stl)
+    assert uploaded_clips() == [kept]
