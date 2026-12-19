@@ -751,8 +751,9 @@ left arm (the screw is the same part for both hands). The threaded hole in `hold
 plane of the handle's pressed face (the face the screw presses on) and stops
 there: it never cuts the wall on the other side, the one the handle is pressed
 against. A holder that was
-refused, or ended in an error, **writes no file at all**: the reason is
-printed (command line) or shown (interface) instead.
+refused, or ended in an error, **writes no file at all**, and `easybite
+holder` does not make its `--out` folder: the reason is printed (command
+line) or shown (interface) instead.
 
 `easybite pocket-test --out DIR` writes the test piece, the screw and the
 utensil (`pocket-test.stl`, `screw.stl`, `utensil.stl`, in millimetres, the
@@ -791,13 +792,22 @@ Keys are sorted; numbers are rounded to six decimals.
 | `band_to_seat_mm` | the distance from the band to the handle seat |
 | `attaches_to` | the band parts (`"plate"`, `"closed_end"`, `"arm"`) the bridge joins |
 | `screw_side` | `"away from the hand"` or `"toward the hand"` |
-| `replay` | the replay of the solved bite with the holder attached, or `null` when no movement was given (a pose typed by hand): `outcome` (`"clear"`, `"hits"` or `"not_done"`), `reason` and `hits`, a list of `{ against, dish, from_edge_cm, sideways_cm, phase, time_s, depth_mm }`, deepest first, one for each food position and thing hit; `against` is one of `rim`, `dish_floor`, `table`, `trunk`, `head`, `upper_arm`, `forearm` |
+| `replay` | the replay of the solved bite with the holder attached, or `null` when no movement was given (a pose typed by hand): `outcome` (`"clear"`, `"hits"` or `"not_done"`), `reason` and `hits`, a list of `{ against, dish, from_edge_cm, sideways_cm, phase, time_s, depth_mm }`, deepest first, one for each food position and thing hit; `against` is one of `rim`, `dish_floor`, `table`, `trunk`, `head`, `upper_arm`, `forearm`. `depth_mm` is how far inside the collision margin (`bite.collision_margin_mm`, 2 mm) the holder's convex stand-in came, not how far the holder goes into the thing hit: 1.5 is a stand-in 0.5 mm from it |
 | `notices` | the model notice, then `"Nothing here is checked for strength."`, `"Tightening the screw may need a helper."` and, for the example spoon and fork, that printed plastic is not food-safe by default |
 | `mirrored` | `true` for a left arm: the holder is the right arm's mirrored in z, with a right-handed thread (the screw is the same part) |
 
 A saved `result.json` and a pose's label are enough to build the holder
 afterwards, with the solved movements replayed:
 `easybite holder --result my-result/result.json --label "your pose" --out DIR`.
+The run is the one the result saved, from what it keeps: each condition that
+is not a packaged preset from its text in `user_conditions` (not from your
+file of that name now), and a utensil of your own from your uploaded utensils
+folder, refused with a message naming it unless its STL's SHA-256 and its
+description are the ones in `utensil_files`. The movements are the stored
+samples (one every 0.1 s), interpolated onto a 0.01 s grid; the interface's
+"Generate holder" replays the same samples, so both give the same
+`holder.json` for the same run and pose. A found point with no `times_s`,
+`phases` or `joint_angles_deg` is a mistake in the file (exit 2).
 For a pose typed with `--pose`, `replay` is `null`: nothing was solved, so
 nothing is replayed.
 

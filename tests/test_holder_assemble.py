@@ -410,10 +410,22 @@ def test_a_mistake_found_while_placing_the_band_still_raises(monkeypatch):
         generate_holder(RunConfig(), BUILDS)
 
 
+def test_pose_a_at_scale_1_25_is_refused_for_its_bridge_in_the_hand():
+    # A real case, found when the check was added (final review, 2026-12-19): at scale 1.25 the example band barely
+    # overlaps the model hand (0.05 mm), but at pose A the bridge's hull within the footprint goes about 1.1 mm into
+    # it. At scale 1.00 (overlap 3.5 mm) and 1.5 (2.5 mm) the same pose builds.
+    h = generate_holder(RunConfig(), POSE_A, HolderRequest(scale=1.25))
+    assert h.outcome == "refused" and h.holder is None
+    o = h.band.fit.overlap_mm
+    head = "The bridge goes "
+    assert h.reason.startswith(head)
+    d = float(h.reason[len(head):].split(" mm")[0])
+    assert h.reason == assemble.BRIDGE_IN_HAND.format(d=d, o=o) and d > o + assemble.WALL_TOLERANCE_MM
+
+
 def test_a_bridge_deeper_in_the_hand_than_the_band_is_refused(monkeypatch):
-    # Constructed: no pose has been found whose bridge goes deeper into the model hand than the band's own overlap
-    # (BUILDS, BACK_OF_HAND and pose A stay within it), so the whole footprint ball is added to the bridge: it
-    # reaches into the palm well past the band.
+    # Constructed, beside the real case above: at BUILDS (scale 1.00), which builds, the whole footprint ball is
+    # added to the bridge; it reaches into the palm well past the band's 3.5 mm overlap.
     real = assemble._bridge
     monkeypatch.setattr(assemble, "_bridge", lambda block, footprint, boss, skin, ball, cut:
                         real(block, footprint, boss, skin, ball, cut) + (ball - cut))

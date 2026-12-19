@@ -25,7 +25,7 @@ Checks 9, 10 and 11 need a person. Check 9 was **not** done by hand; checks
 
 | check | outcome | in one line |
 |---|---|---|
-| 1. the owner's clips load, lose their holder, scale and are drawn | passes | both files become one closed solid each, lose their utensil holder (3805 and 3400 mm³ removed), scale exactly with the typed factor (every extent equals the factor within 10⁻⁶, asserted), and are drawn on the hand in the interface and redrawn when a factor is typed. A holder generated on either clip at pose A builds at every scale tried (1.00, 0.8, 1.25, 1.5; pinned in the test not to end in an error). It first ended in an error; see "Owner's clips" |
+| 1. the owner's clips load, lose their holder, scale and are drawn | passes | both files become one closed solid each, lose their utensil holder (3805 and 3400 mm³ removed), scale exactly with the typed factor (every extent equals the factor within 10⁻⁶, asserted), and are drawn on the hand in the interface and redrawn when a factor is typed. A holder generated on either clip at pose A builds at 1.00, 0.8 and 1.25 and, since the final review's fixes (2026-12-19), is refused at 1.5 for its bridge going 0.8 mm into the model hand (it built before that check existed); pinned in the test not to end in an error. It first ended in an error; see "Owner's clips" |
 | 2. a holder is built | passes | pose A builds for the example spoon and the example fork, with no fallback pose: one closed solid that reads back from STL as written (21 010 faces, 27 555 mm³, 34.2 g), the screw and the test piece too |
 | 3. the utensil is at the pose | passes | no overlap (0 mm³); the exact wall's gap is −6·10⁻⁷ mm; the gap on both sides across the handle is 0.300 mm (the clearance); the closed end is an exact stop; drawn straight out 150 mm, never blocked |
 | 4. honest refusal | passes | handle on the skin, utensil through the band, screw unreachable and (added) utensil through the fingers: each refused with its own sentence, no holder, no file and no folder |
@@ -159,7 +159,7 @@ day):
 | 1.00 (suggested) | built, 32.5 g, 41 922 faces | built, 34.8 g, 80 736 faces |
 | 0.8 | built, 24.2 g | built, 25.4 g |
 | 1.25 | built, 47.1 g | built, 51.5 g |
-| 1.5 | built, 74.2 g | built, 81.9 g |
+| 1.5 | refused (built, 74.2 g, before 2026-12-19's final review fixes) | refused (built, 81.9 g, before) |
 
 Every one has the screw away from the hand and the bridge joining the plate
 and the closed end. At 1.00 both carry two warnings: "The band is 2.3 mm
@@ -167,6 +167,14 @@ thick in places after scaling; 2.4 mm is the minimum wall." and "The band
 overlaps the model hand by 5.9 mm: a real clip would spring open by about that
 much. Raising the scale factor removes it." (at 0.8: 1.8 mm and 10.2 mm; at
 1.25 and 1.5 none). No slicer was run and none has been printed or worn.
+
+**Changed on 2026-12-19 (final review's fixes).** At 1.5 both clips are now
+refused: "The bridge goes 0.8 mm into the model hand, deeper than the band's
+own overlap (0.0 mm)." At that scale the band no longer overlaps the model
+hand, but the bridge's hull within its footprint still reaches 0.8 mm into
+it; before the check was added that holder was built and reported as clear of
+the hand except within the footprint. The other scales are unchanged. See
+"Final review fixes" below.
 
 ## Check 2: a holder is built (passes)
 
@@ -249,6 +257,9 @@ All the refusal and error sentences, for reference (`{…}` are numbers):
   meet.
 - No solid path from the clip to the pocket: the bridge is {a} mm² at its
   narrowest, where {min} mm² is needed.
+- The bridge goes {d} mm into the model hand, deeper than the band's own
+  overlap ({o} mm). (Added 2026-12-19 in the final review's fixes; no pose
+  found so far is refused for it: see "Final review fixes" below.)
 - Error: the holder is not one closed solid ({detail}). This is a fault in
   easybite, not a property of the pose.
 
@@ -304,8 +315,13 @@ not create WebGL renderer."), so the 3D view stayed empty; the page's text,
 read by the script, did show the same sentence ("The holder was built." and
 "The holder clears the dish, table and body through every replayed bite.")
 after scoring pose A and pressing "Generate holder for your pose". That
-confirms the page and the command line agree; it is not looking at the
-playback. It is left to the owner.
+showed the same sentence on the page and on the command line; it is not
+looking at the playback. It is left to the owner. (Correction, 2026-12-19:
+at that time the page replayed the exact joint curves on the 0.01 s grid and
+the command line the stored samples, one every 0.1 s, so the two could
+differ: the final review measured, at pose A, joint angles up to 2.2° apart,
+27 of 571 instants with another phase name and distances up to 0.9 mm apart.
+Both now replay the stored samples; see "Final review fixes" below.)
 
 ## Check 7: left arm (passes)
 
@@ -367,7 +383,7 @@ What covers the flow without a person, in NiceGUI's simulated user
   buttons are disabled while it works
   (`test_the_buttons_are_disabled_while_generating`), a refusal says why and
   offers no download (`test_a_refused_holder_says_why_and_offers_no_download`),
-  the replay's hits come first (`test_replay_hits_come_first_in_the_warning_colour`),
+  the replay's hits come first, in bold dark orange (`test_replay_hits_come_first_in_a_legible_colour`),
   and a failure leaves the page usable
   (`test_a_failing_generation_is_shown_and_the_page_stays_usable`);
 - see it in playback: `test_a_built_holder_is_drawn_in_place_of_the_band_and_in_playback`,
@@ -429,6 +445,59 @@ apart, wears each with a wrist brace, eats, and reports whether what they felt
 matches the ranking. It completes level 1's owner checkpoint
 ([validation.md](validation.md), "Owner checkpoint"). It is a stand-in and not
 evidence for a person with the condition.
+
+## Final review fixes (2026-12-19)
+
+The final review of the branch found the gaps below; they were fixed the same
+day, and the holder's acceptance checks were run again afterwards
+(`OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -q`: 15 passed in
+105 s). Every outcome recorded above is unchanged except where this section
+says otherwise.
+
+- **The interface and the command line replay the same movements.** The
+  page's "Generate holder" now replays the samples `result.json` keeps for the
+  pose (one every 0.1 s, interpolated onto the 0.01 s grid), as `easybite
+  holder --result` does. A test builds the page's holder and the command
+  line's for the same hand-built run and finds the same movements, the same
+  replay and the same `holder.json` bytes
+  (`test_the_page_replays_the_stored_samples_as_the_command_line_does`). At
+  pose A the replay from the stored samples is **clear**, as the replay of the
+  exact curves is (recorded in `check-6-pose-A.json` as
+  `replay_from_the_saved_samples`); `easybite holder --result
+  results/holder-validation/check-6-pose-A/result.json --label A` wrote a
+  `holder.stl` with the same bytes as the check's own and the same replay.
+- **`easybite holder --result` uses what the result keeps.** A utensil of the
+  user's own must have the SHA-256 and description the result saved, or the
+  command stops (exit 2) naming the utensil; a condition that is not packaged
+  is read from the text saved in the result, so editing the user's condition
+  since changes nothing (tested by editing it to a gripping hand, which level 1
+  would reject at the pose: the holder's files are unchanged).
+- **The bridge in the hand is checked.** Within the footprint the bridge is not
+  kept off the hand; the README promised it would lie inside the model hand by
+  no more than the band's own overlap, but nothing enforced it. Now the holder
+  less the band is measured into the model hand, and a holder deeper than the
+  band's overlap (with 0.05 mm for the facets) is refused with "The bridge goes
+  {d} mm into the model hand, deeper than the band's own overlap ({o} mm).",
+  after the narrow-bridge check. Measured with the example spoon: `BUILDS`
+  0.00 mm, `BACK_OF_HAND` 3.54 mm against the band's 3.54 mm (within the
+  tolerance: built), pose A 0.00 mm with the example band and with both owner
+  clips at 1.00. Poses that are now **refused** for it: pose A with the
+  example band at scale 1.25 (1.1 mm, the band's overlap 0.05 mm; pinned in
+  `test_pose_a_at_scale_1_25_is_refused_for_its_bridge_in_the_hand`; at 1.00
+  and 1.5 it builds) and pose A on both owner clips at 1.5 (0.8 mm against
+  0.0 mm; above). These holders were built before; the new outcome is the
+  honest one, and no setting was changed to avoid it.
+- **Smaller fixes.** A fault while building the model or placing the band is
+  the outcome `error` rather than an exception; `easybite holder` makes its
+  `--out` folder only for a built holder; a `result.json` point with no
+  `times_s`, `phases` or `joint_angles_deg` is a mistake in the file (exit 2);
+  `easybite score` and `search` refuse `holder.*` settings; the download is
+  given only while the holder's pose is still watched; a replay hit is shown in
+  bold dark orange (it was a pale yellow), and the band's notes in dark orange;
+  the seat-too-far message names both causes; the band position's default
+  comes from `holder.band_toward_fingers_mm` alone; `README.txt` and the docs
+  say that a hit's depth is how far inside the 2 mm collision margin the
+  holder's convex stand-in came.
 
 ## What was not done
 

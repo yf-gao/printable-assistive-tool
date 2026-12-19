@@ -269,13 +269,20 @@ band's own warnings appear under the line (below).
 side and the band's position; "edit holder settings" changes the pocket and
 screw numbers (clearance, wall, screw size and the rest, each with its
 source). Score a pose and watch it (a row of the results table), then press
-**Generate holder for <the watched pose's label>** ("Generate holder for your pose" for a pose you scored by itself). The holder is built for the run that
-produced the pose you are watching, whatever the setup column says now, and
-the solved bites are replayed with it attached. It is then drawn in place of
-the band, on the hand, in the playback, and the replay's result is written
-under the buttons: either "The holder clears the dish, table and body
-through every replayed bite." or a hit, with the thing hit, the food
-position, the phase of the bite and the depth in millimetres.
+**Generate holder for** followed by the watched pose's label ("Generate
+holder for your pose" for a pose you scored by itself). The holder is built
+for the run that produced the pose you are watching, whatever the setup
+column says now, and the solved bites are replayed with it attached, from
+the same samples a saved `result.json` keeps (one every 0.1 s), so the
+interface and `easybite holder --result` give the same replay and the same
+files. It is then drawn in place of the band, on the hand, in the playback,
+and the replay's result is written under the buttons: either "The holder
+clears the dish, table and body through every replayed bite." or a hit, in
+bold dark orange, with the thing hit, the food position, the phase of the bite
+and its depth in millimetres. The depth is how far inside the collision
+margin (`bite.collision_margin_mm`, 2 mm) the holder's convex stand-in came,
+not how far the holder goes into the thing hit: a hit 1.5 mm deep is a
+stand-in 0.5 mm from the rim.
 **Download holder files** saves a zip of the files described in
 [docs/files.md](docs/files.md) ("Holder files"): `holder.stl`, `screw.stl`,
 `pocket-test.stl`, `holder.json` and `README.txt`.
@@ -292,15 +299,23 @@ The first builds the holder for a typed pose (with the common options of
 `easybite score` for the run, and `--clip`, `--scale`, `--closed-end`,
 `--band-position`, and `--set holder.KEY=VALUE` for the pocket and screw
 numbers). The second takes the run and the pose from a saved `result.json`
-(from `easybite score --out`), and also replays its solved bites. The
+(from `easybite score --out`), and also replays its solved bites. It uses the
+files the result keeps: a condition of your own is read from the text saved
+in the result (so editing it since changes nothing), and a utensil of your
+own is taken from your uploaded utensils folder only if it is the same file
+(its SHA-256 and description are checked; otherwise it stops with a message
+naming the utensil). The
 third writes the pocket test piece, the screw and the utensil, with no
 pose, to **print first**: if the utensil goes into the test piece and the
 screw holds it against a pull by hand, the pocket's clearance is right; if
-not, change `holder.clearance_mm` (or the thread's) and print again. A
-refused holder writes no file; it prints the reason, and the exit code is 0 (an outcome of `error`, a fault in
-easybite and not a property of the pose, exits 1; a mistake in what you gave
-it, such as a scale factor out of range, exits 2)
-(as for "no movement found").
+not, change `holder.clearance_mm` (or the thread's) and print again. Only a
+built holder writes files: a refused holder writes nothing, not even the
+`--out` folder, and prints the reason. The exit code is 0 for a holder built
+or refused (a refusal is an answer, as "no movement found" is), 1 for an
+error (a fault in easybite, not a property of the pose), and 2 for a mistake
+in what you gave it, such as a scale factor out of range. Holder settings
+belong to `easybite holder` and the interface's Holder group only:
+`easybite score` and `search` refuse a `--set holder.KEY=VALUE`.
 
 **What is checked.** For the pose, the holder is checked for: the utensil
 not intersecting the holder, lying against one exact wall and the pocket's
@@ -317,8 +332,9 @@ the utensil passing through the fingers (level 1 rejects it too), for the
 utensil passing through the band (cutting it in two, or leaving it too
 thin), for a pocket wall thinner than `holder.wall_mm` between the utensil
 and the hand (a handle on the skin), for the screw's room meeting the hand or
-the band on both sides, for no solid path from the band to the pocket, or
-for the bridge being too narrow. Each has its own sentence, listed in
+the band on both sides, for no solid path from the band to the pocket, for
+the bridge being too narrow, or for the bridge going deeper into the model
+hand than the band itself does. Each has its own sentence, listed in
 [docs/holder-validation.md](docs/holder-validation.md).
 
 **Settings that cannot work are refused too**, before anything is built, with
@@ -336,7 +352,11 @@ where the bridge joins it) the bridge may reach the band even where the band
 itself overlaps the model hand. At scale 1.00 the example band lies inside the
 model hand by 3.5 mm, so within the footprint the bridge's material may lie
 inside the hand by up to the band's overlap; everywhere else the skin
-clearance holds.
+clearance holds. This is checked: a holder whose material besides the band
+goes deeper into the model hand than the band's own overlap (with 0.05 mm
+for the meshes' facets) is refused. Pose A with the example band at scale
+1.25 is one: the band barely touches the model hand there, but the bridge
+reaches 1.1 mm into it.
 
 **Warnings.** A holder that is built can still carry warnings, in the
 interface, in `README.txt` and in `holder.json`:
@@ -532,10 +552,10 @@ uv run pytest -m "not slow"
 uv run pytest
 ```
 
-The first runs the quick tests (871 tests, about three minutes); the
-second runs all the usual tests, including ones that solve real bites (897
-tests, 21 minutes here). The holder generator's own test files
-(`tests/test_holder_*.py`, 164 tests) take about a minute and a half. The
+The first runs the quick tests (898 tests, about three and a half
+minutes); the second runs all the usual tests, including ones that solve real
+bites (929 tests, 21 minutes here). The holder generator's own test files
+(`tests/test_holder_*.py`, 186 tests) take about two minutes. The
 comparison with published data runs only on request
 (`uv run pytest -m validation`) and takes about 5.5 hours; the holder's
 acceptance checks (`uv run pytest -m validation -k holder`, 15 tests) take
