@@ -27,6 +27,7 @@ from easybite.holder.replay import Replay, movements_from_file
 from easybite.holder.screw import pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
 from easybite.holder.solid import canonical, closed_solid, part_contacts, reads_back_closed, to_trimesh
+from easybite.holder.strap import STRAP_PLAY_MM
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import _clean, pose_option, pose_words
 from easybite.utensil import KINDS
@@ -151,13 +152,13 @@ def _readme(report: dict) -> str:
         lines.append(f"The utensil's seat is {report['band_to_seat_mm']:.1f} mm from the band.")
     if report["screw_side"]:
         lines.append(f"The screw points {report['screw_side']}.")
-    if report["strap_openings"]:
-        s = report["settings"]
-        lines.append(f"Strap openings: {report['strap_openings']} "
-                     f"({s['strap_opening_length_mm']['value']:g} × {s['strap_opening_width_mm']['value']:g} mm, "
-                     f"for a 16 mm strap).")
-    else:
-        lines.append("Strap openings: none.")
+    if report["outcome"] == "built":            # a holder that was not built has no openings to report
+        if report["strap_openings"]:
+            length, width = (report["settings"][f"strap_opening_{k}_mm"]["value"] for k in ("length", "width"))
+            lines.append(f"Strap openings: {report['strap_openings']} ({length:g} × {width:g} mm, for a strap "
+                         f"{length - STRAP_PLAY_MM:g} mm wide).")
+        else:
+            lines.append("Strap openings: none.")
     if report["mirrored"]:
         lines.append("The holder is for the left arm: the right arm's holder mirrored, with a right-handed thread.")
     lines += ["", "Settings (millimetres unless named otherwise; the source of each is in holder.json):"]

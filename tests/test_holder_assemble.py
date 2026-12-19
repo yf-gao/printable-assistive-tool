@@ -508,13 +508,20 @@ def test_written_meshes_part_a_solid_that_touches_itself():
 
 # --- Strap openings (Task 2) ---------------------------------------------------------------------------------------
 
+def strap_space_filled(h) -> float:
+    """The volume (mm³) of a right arm's holder in its strap room outside the band, and in the openings themselves."""
+    straps, holder = strap_openings(h.band, h.settings, True), to_manifold(h.holder)
+    return (holder ^ (straps.room - h.band.solid)).volume() + (holder ^ straps.openings).volume()
+
+
 @OWNER_CLIPS
 def test_plain_clip_holder_has_two_strap_openings():
     request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"))
     h = generate_holder(RunConfig(), POSE_A, request)
     assert h.outcome == "built" and h.strap_openings == 2
     straps = strap_openings(h.band, h.settings, True)
-    assert (to_manifold(h.holder) ^ straps.room).volume() < 1e-3                # Review Focus 2: nothing in the strap space
+    # Review Focus 2: nothing but the band in the strap space (the strap's path lies over the part's own material)
+    assert strap_space_filled(h) < 1e-3
     assert stl(h.holder) == stl(generate_holder(RunConfig(), POSE_A, h.request).holder)
 
 
@@ -528,7 +535,7 @@ def test_forced_openings_on_the_example_band(tmp_path):
     clip = strap_clip(tmp_path, plain=True, strap_openings=True)
     h = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip)))
     assert h.outcome == "built" and h.strap_openings == 2 and len(to_manifold(h.holder).decompose()) == 1
-    assert (to_manifold(h.holder) ^ strap_openings(h.band, h.settings, True).room).volume() < 1e-3
+    assert strap_space_filled(h) < 1e-3
 
 
 def test_left_arm_mirrors_the_openings(tmp_path):                              # Review Focus 3
@@ -552,3 +559,39 @@ def test_the_request_can_turn_openings_off(tmp_path):
     clip = strap_clip(tmp_path, plain=True, strap_openings=True)
     h = generate_holder(RunConfig(), BUILDS, HolderRequest(clip=str(clip), strap_openings=False))
     assert h.strap_openings == 0 and not any("strap openings" in w for w in h.warnings)
+
+
+@OWNER_CLIPS
+@pytest.mark.parametrize("arm", ["right", "left"])
+def test_plain_clip_little_finger_side_builds_with_openings(arm):
+    """The openings are cut with a plain box: no slivers left where an opening's faces met the band's (final review)."""
+    request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"), closed_end="little_finger")
+    h = generate_holder(RunConfig(person=Person(arm=arm)), POSE_A, request)
+    assert (h.outcome, h.reason, h.strap_openings) == ("built", BUILT, 2)
+    assert len(to_manifold(h.holder).decompose()) == 1
+
+
+# A pose on the plain clip (thumb side) whose bridge, before the strap's path was kept clear, filled 80-87% of the
+# plate opening's footprint 4-10 mm beyond the plate's outer face, just outside the opening's 4 mm room (final review).
+STRAP_PATH_BLOCKED = Pose(45.0, 14.0, -15.0, 30.0, 0.0, 0.0)
+
+
+@OWNER_CLIPS
+def test_the_strap_path_past_the_free_end_is_kept_clear():
+    h = generate_holder(RunConfig(), STRAP_PATH_BLOCKED, HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl")))
+    if h.outcome == "refused":           # keeping the path clear may cut the bridge off or thin it: an existing refusal
+        assert h.reason != BUILT and h.right_solid is not None
+        return
+    assert h.outcome == "built" and h.strap_openings == 2
+    solid = to_manifold(h.holder)
+    for part, outward in (("plate", 1.0), ("arm", -1.0)):
+        pb = h.band.parts[part].bounding_box()
+        opening = [p for p in strap_openings(h.band, h.settings, True).openings.decompose()
+                   if (p ^ h.band.parts[part]).volume() > 1.0][0].bounding_box()
+        # the strap's path: the opening's width, from the opening past the free end (thumb side: toward -z), 0.1 to
+        # 2.9 mm above the part's outer face
+        outer = pb[4] if outward > 0 else pb[1]
+        y0, y1 = sorted((outer + outward * 0.1, outer + outward * 2.9))
+        path = m3.Manifold.cube((opening[3] - opening[0], y1 - y0, opening[5] - pb[2] + 2.0)).translate(
+            (opening[0], y0, pb[2] - 2.0))
+        assert (solid ^ path).volume() < 1e-3, part

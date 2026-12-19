@@ -17,8 +17,8 @@ The order of work:
 3. **Footprint.** Of the band parts a bridge may join, the one nearest the pocket block's centroid; the footprint
    is that part within a ball ``footprint_mm`` across around its point nearest the centroid.
 3b. **Strap openings** (``strap.py``): near the free end of the plate and of the arm, unless the clip has its own or the
-   request turns them off. Their room (the opening and the strap's way in and out) is kept clear of the pocket,
-   the boss and the bridge; the openings are cut from the solid once the checks pass, before the thread.
+   request turns them off. Their room (the opening, the strap's way in and out, and its path on the part's outer
+   side past the free end) is kept clear of the pocket, the boss and the bridge; the openings are cut in step 7.
 4. **Bridge.** ``hull(block ∪ footprint ∪ boss) − (keep_out − ball) − way_in − knob_room``, where ``ball`` is
    the footprint's ball. Within the ball the keep-out is not removed, so the bridge reaches the band even where the
    band lies inside the model hand (the design takes the band as it is in the file; a real clip springs open by
@@ -31,9 +31,9 @@ The order of work:
    the hand; the solid is more than one piece; the bridge is too narrow; the holder less the band goes deeper into
    the model hand than the band's own overlap (``fit.overlap_mm``, with ``WALL_TOLERANCE_MM``), which within the
    footprint the bridge could otherwise do.
-7. **Thread.** The threaded hole is cut last. Anything that is not one closed solid is an error, as is any
-   exception the libraries raise, from building the model and placing the band onward; a ``ConfigError`` (the
-   user's input) is raised as it is.
+7. **Openings and thread.** The strap openings are cut once the checks pass, then the threaded hole last.
+   Anything that is not one closed solid is an error, as is any exception the libraries raise, from building the
+   model and placing the band onward; a ``ConfigError`` (the user's input) is raised as it is.
 
 Warnings are given for refused holders too, wherever their numbers exist (none when the band could not be placed).
 """
@@ -61,8 +61,8 @@ from easybite.holder.clip import PARTS, Clip, example_clip, load_clip
 from easybite.holder.pocket import Pocket, build_pocket
 from easybite.holder.screw import ScrewParts, pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
-from easybite.holder.strap import strap_openings
 from easybite.holder.solid import canonical, part_contacts, reads_back_closed, to_trimesh
+from easybite.holder.strap import strap_openings
 from easybite.person import body_dims
 from easybite.pose import Pose, pose_matrix
 from easybite.values import ConfigError
@@ -114,7 +114,7 @@ class Holder:
     # the threaded hole's frame in the holder's frame (4x4, a rotation and a shift; on the mirrored axis for a left
     # arm): z = 0 at the boss's outer face, +z along the screw toward the handle
     thread_placement: np.ndarray | None = None
-    strap_openings: int = 0                   # how many strap openings were cut (0 or 2; 1 if a part's came out empty)
+    strap_openings: int = 0                   # how many strap openings were cut: 0 or 2 (strap.StrapOpenings)
 
 
 def load_request_clip(request: HolderRequest) -> Clip:
@@ -310,7 +310,7 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         if right_solid.status() != m3.Error.NoError:
             return result("error", NOT_CLOSED.format(detail=f"manifold3d status {right_solid.status().name}"))
 
-        # The checks at the pose, in order.
+        # 6. The checks at the pose, in order.
         def refused(reason: str) -> Holder:
             return result("refused", reason, right_solid=right_solid)
 
@@ -333,7 +333,7 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         if into_hand > band.fit.overlap_mm + WALL_TOLERANCE_MM:
             return refused(BRIDGE_IN_HAND.format(d=into_hand, o=band.fit.overlap_mm))
 
-        # 6. The strap openings, then the thread, cut last: after the mirror for a left arm, from a right-handed thread.
+        # 7. The strap openings, then the thread, cut last: after the mirror for a left arm, from a right-handed thread.
         right_solid = right_solid - straps.openings
         solid = right_solid.mirror((0.0, 0.0, 1.0)) if left else right_solid
         solid = solid - chosen.parts.hole_at(known["thread_placement"])
@@ -345,7 +345,7 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
                 detail = _why_not_closed(shapes[name], f"the {name}") or f"the {name}: not closed"
                 return result("error", NOT_CLOSED.format(detail=detail))
 
-        # 7–8. Mass, and the parts.
+        # Mass, and the parts.
         holder = closed["holder"]
         mass = float(holder.volume) * s.density_g_cm3 / 1000.0
         return result("built", BUILT, right_solid=right_solid, holder=holder, screw=closed["screw"],

@@ -14,8 +14,8 @@ from easybite.condition import load_condition, save_condition, save_user_conditi
 from easybite.evaluate import RunConfig, run_settings, saved_config
 from easybite.gui.state import GuiState, condition_to_save
 from easybite.holder.assemble import HolderRequest, generate_holder
-from easybite.holder.output import (DEPTH_NOTE, HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, holder_report, holder_zip,
-                                    pose_from_result_file, write_holder)
+from easybite.holder.output import (DEPTH_NOTE, HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, _readme, holder_report,
+                                    holder_zip, pose_from_result_file, write_holder)
 from easybite.holder.replay import Hit, Replay
 from easybite.person import Person
 from easybite.report import write_result_json
@@ -270,9 +270,18 @@ def test_report_and_readme_say_how_many_openings(tmp_path):
     assert holder_report(h, None)["strap_openings"] == 2 == h.strap_openings
     assert holder_report(h, None)["request"]["strap_openings"] is True
     write_holder(tmp_path / "out", h, None)
-    assert "Strap openings: 2 (18 × 3 mm, for a 16 mm strap)." in (tmp_path / "out" / README_FILE).read_text()
+    assert "Strap openings: 2 (18 × 3 mm, for a strap 16 mm wide)." in (tmp_path / "out" / README_FILE).read_text()
+    # the strap's width follows the opening's length (2 mm narrower)
+    report = holder_report(h, None)
+    report["settings"]["strap_opening_length_mm"]["value"] = 20.0
+    assert "Strap openings: 2 (20 × 3 mm, for a strap 18 mm wide)." in _readme(report)
 
 
 def test_readme_says_none_without_openings(tmp_path, built):
     write_holder(tmp_path, built, None)
     assert "Strap openings: none." in (tmp_path / README_FILE).read_text()
+
+
+def test_readme_of_a_holder_not_built_says_nothing_of_openings(refused):
+    # no README.txt is written for it (write_holder writes nothing), but its sentences must not say "none" as if decided
+    assert refused.outcome == "refused" and "Strap openings" not in _readme(holder_report(refused, None))

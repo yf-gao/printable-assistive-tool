@@ -355,5 +355,5 @@ warn_bridge_mm         = { value = 40, source = "definition" }
 density_g_cm3          = { value = 1.24, source = "estimate" }
 strap_opening_length_mm = { value = 18, source = "estimate" }
 strap_opening_width_mm  = { value = 3, source = "estimate" }
-strap_opening_inset_mm  = { value = 6, source = "estimate" }
+strap_opening_inset_mm  = { value = 10.5, source = "estimate" }
 strap_room_mm           = { value = 4, source = "estimate" }
