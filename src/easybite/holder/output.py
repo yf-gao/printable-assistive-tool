@@ -1,21 +1,41 @@
-"""The holder's output files. This task writes the pocket test: the test piece, the screw and the utensil."""
+"""The holder's output files: the pocket test (test piece, screw, utensil) and a built holder's STL parts,
+``holder.json``, ``README.txt`` and zip.
+
+A holder that was refused or ended in an error writes nothing: its reason is printed, or shown, instead.
+``holder.json`` has sorted keys and no time stamp; every file, and the zip (a fixed date, as the reference file's),
+is the same for the same input.
+"""
 
 from __future__ import annotations
 
+import io
+import json
+import zipfile
 from collections.abc import Mapping
+from dataclasses import asdict, fields, replace
 from pathlib import Path
 
 import manifold3d as m3
 import trimesh
 
-from easybite.evaluate import _utensil
+from easybite.evaluate import RunConfig, _utensil, config_from_dict, run_defaults, saved_config, saved_name
+from easybite.holder.assemble import Holder
 from easybite.holder.pocket import build_pocket
+from easybite.holder.replay import Replay
 from easybite.holder.screw import pocket_test_piece, screw_parts
-from easybite.holder.settings import holder_settings
+from easybite.holder.settings import HolderSettings, holder_settings
 from easybite.holder.solid import canonical, closed_solid, to_trimesh
-from easybite.values import ConfigError, load_defaults
+from easybite.pose import POSE_FIELDS, Pose
+from easybite.report import _clean, pose_option, pose_words
+from easybite.utensil import KINDS
+from easybite.values import NOTICE, ConfigError, load_defaults, utensils_folder
 
 TEST_FILE, SCREW_FILE, UTENSIL_FILE = "pocket-test.stl", "screw.stl", "utensil.stl"
+HOLDER_FILE, REPORT_FILE, README_FILE, HOLDER_ZIP = "holder.stl", "holder.json", "README.txt", "easybite-holder.zip"
+STRENGTH = "Nothing here is checked for strength."
+HELPER = "Tightening the screw may need a helper."
+FOOD_SAFE = ("Printed plastic is not food-safe by default: the printed spoon is for testing, not everyday use.")
+NO_MOVEMENT_GIVEN = "The replay was not done: no solved movement was given."
 _SIDE = 1                      # the screw presses from the utensil's up side
 
 
@@ -49,3 +69,173 @@ def write_pocket_test(folder: Path, utensil: str, overrides: Mapping[str, float]
     for path, mesh in meshes:
         mesh.export(path, file_type="stl")
     return [path for path, _ in meshes]
+
+
+# --- a built holder's files --------------------------------------------------------------------------
+
+def _replay_dict(replay: Replay | None) -> dict | None:
+    if replay is None:
+        return None
+    return {"outcome": replay.outcome, "reason": replay.reason,
+            "hits": [{"against": h.against, "dish": h.dish, "from_edge_cm": h.from_edge_cm,
+                      "sideways_cm": h.sideways_cm, "phase": h.phase, "time_s": h.time_s, "depth_mm": h.depth_mm}
+                     for h in replay.hits]}
+
+
+def _clip_name(clip: str) -> str:
+    """``"example"``, or a clip file by its file name alone: no folder of the user's reaches a report."""
+    return clip if clip == "example" else saved_name(clip, "utensil")
+
+
+def holder_report(holder: Holder, replay: Replay | None) -> dict:
+    """Everything ``holder.json`` holds, as plain data (numbers rounded to 6 decimals).
+
+    ``replay`` is ``None`` when no replay was run (a pose typed by hand).
+    """
+    defaults = run_defaults(holder.cfg)
+    overridden = dict(holder.request.overrides)
+    settings = {f.name: {"value": getattr(holder.settings, f.name),
+                         "source": "user" if f"holder.{f.name}" in overridden else defaults["holder"][f.name].source}
+                for f in fields(HolderSettings)}
+    notices = [NOTICE, STRENGTH, HELPER] + ([FOOD_SAFE] if holder.cfg.utensil in KINDS else [])
+    placement = holder.band.placement
+    mass_note = (None if holder.mass_g is None
+                 else f"The movement was solved without the holder's weight ({holder.mass_g:.0f} g).")
+    return _clean({
+        "outcome": holder.outcome, "reason": holder.reason, "warnings": list(holder.warnings),
+        "pose": holder.pose, "config": saved_config(holder.cfg),
+        "request": {"clip": _clip_name(holder.request.clip), "scale": placement.scale,
+                    "closed_end": placement.closed_end, "toward_fingers_mm": placement.toward_fingers_mm,
+                    "overrides": overridden},
+        "settings": settings, "band_fit": asdict(holder.band.fit),
+        "mass_g": holder.mass_g, "mass_note": mass_note, "band_to_seat_mm": holder.band_to_seat_mm,
+        "attaches_to": list(holder.attaches_to), "screw_side": holder.screw_side,
+        "replay": _replay_dict(replay), "notices": notices, "mirrored": holder.cfg.person.arm == "left"})
+
+
+def _readme(report: dict) -> str:
+    """``report`` in plain sentences; the replay's hits, when there are any, come first."""
+    replay, fit = report["replay"], report["band_fit"]
+    lines = ["EASYBITE HOLDER", "", report["reason"], ""]
+    if replay is not None and replay["hits"]:
+        lines += ["Look at these first: " + replay["reason"], ""]
+        for h in replay["hits"]:
+            lines.append(f"- It hits {h['against']}, {h['depth_mm']:.1f} mm deep, in the {h['phase']} phase at "
+                         f"{h['time_s']:.2f} s, with the {h['dish']} {h['from_edge_cm']:.1f} cm from the edge and "
+                         f"{h['sideways_cm']:.1f} cm sideways.")
+        lines.append("")
+    if report["warnings"]:
+        lines += ["Warnings:"] + [f"- {w}" for w in report["warnings"]] + [""]
+    lines.append(NO_MOVEMENT_GIVEN if replay is None else replay["reason"] if not replay["hits"] else
+                 "The replay used the movements saved with the result; its hits are listed above.")
+    pose = Pose(**report["pose"])
+    request = report["request"]
+    lines += ["", f"The pose: {pose_words(pose)}.", f"To score it again: easybite score {pose_option(pose)}",
+              f"The utensil: {report['config']['utensil']}. The band: {request['clip']} clip at scale "
+              f"{request['scale']:g}, closed end on the {request['closed_end'].replace('_', ' ')} side, "
+              f"{request['toward_fingers_mm']:g} mm toward the fingers from the palm's centre.",
+              f"The band's fit: {fit['gap_mm']:.1f} mm between the plate and the arm, palm thickness "
+              f"{fit['palm_thickness_mm']:.1f} mm, {fit['inner_length_mm']:.1f} mm inside the closed end, palm "
+              f"breadth {fit['palm_breadth_mm']:.1f} mm, overlap with the model hand {fit['overlap_mm']:.1f} mm, "
+              f"thinnest part {fit['thinnest_mm']:.1f} mm."]
+    if report["mass_g"] is not None:
+        lines += [f"The holder weighs about {report['mass_g']:.0f} g. {report['mass_note']}"]
+    if report["attaches_to"]:
+        lines.append(f"The bridge joins the band at its {', '.join(report['attaches_to'])}.")
+    if report["band_to_seat_mm"] is not None:
+        lines.append(f"The utensil's seat is {report['band_to_seat_mm']:.1f} mm from the band.")
+    if report["screw_side"]:
+        lines.append(f"The screw points {report['screw_side']}.")
+    if report["mirrored"]:
+        lines.append("The holder is for the left arm: the right arm's holder mirrored, with a right-handed thread.")
+    lines += ["", "Settings (millimetres unless named otherwise; the source of each is in holder.json):"]
+    lines += [f"- {name}: {v['value']:g} ({v['source']})" for name, v in report["settings"].items()]
+    lines += ["", "Files: holder.stl is the holder, screw.stl the screw, pocket-test.stl the pocket and its boss "
+                  "alone: print that first to check that the utensil and the screw fit. holder.json has all the "
+                  "numbers above.", ""]
+    lines += report["notices"]
+    return "\n".join(lines) + "\n"
+
+
+def _stl(mesh: trimesh.Trimesh) -> bytes:
+    return bytes(mesh.export(file_type="stl"))
+
+
+def _files(holder: Holder, replay: Replay | None) -> list[tuple[str, bytes]]:
+    """The files of a built holder, by name and content; none for a holder that was not built."""
+    if holder.outcome != "built" or holder.holder is None or holder.screw is None or holder.test_piece is None:
+        return []
+    report = holder_report(holder, replay)
+    text = json.dumps(report, sort_keys=True, indent=1, ensure_ascii=False, allow_nan=False) + "\n"
+    return [(HOLDER_FILE, _stl(holder.holder)), (SCREW_FILE, _stl(holder.screw)),
+            (TEST_FILE, _stl(holder.test_piece)), (REPORT_FILE, text.encode("utf-8")),
+            (README_FILE, _readme(report).encode("utf-8"))]
+
+
+def write_holder(folder: Path, holder: Holder, replay: Replay | None) -> list[Path]:
+    """Write a built holder's files into ``folder`` (made if need be) and return their paths, in order.
+
+    A holder that was refused or ended in an error writes nothing, not even the folder, and gives ``[]``.
+    """
+    files = _files(holder, replay)
+    if not files:
+        return []
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for name, content in files:
+        (folder / name).write_bytes(content)
+        paths.append(folder / name)
+    return paths
+
+
+def holder_zip(holder: Holder, replay: Replay | None) -> bytes:
+    """The files of ``write_holder`` as one zip archive (``HOLDER_ZIP``), or ``b""`` for a holder that was not built.
+
+    Every entry has the fixed date 1980-01-01, so the same holder gives the same bytes.
+    """
+    files = _files(holder, replay)
+    if not files:
+        return b""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in files:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, content)
+    return buffer.getvalue()
+
+
+def pose_from_result_file(path: Path, label: str) -> tuple[RunConfig, Pose, Mapping]:
+    """The run, the pose and the pose's entry of the saved result ``path``, for the pose labelled ``label``.
+
+    A saved utensil that is not an example is looked up by its file name in the user's uploaded utensils folder.
+    Raises ``ConfigError`` when the file cannot be read, is not a result file, has no such label or names a utensil
+    that is not in the folder.
+    """
+    path = Path(path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as e:
+        raise ConfigError(f"cannot read {path}: {e.strerror or e}") from None
+    except ValueError:
+        raise ConfigError(f"{path} is not a result file: it is not JSON") from None
+    if not isinstance(data, dict) or not isinstance(data.get("config"), dict) or not isinstance(data.get("poses"), list):
+        raise ConfigError(f"{path} is not a result file: it has no config and poses")
+    entries = [e for e in data["poses"] if isinstance(e, dict)]
+    labels = [str(e.get("label")) for e in entries]
+    if label not in labels:
+        raise ConfigError(f"no pose labelled {label!r}; the file has: {', '.join(labels)}")
+    entry = entries[labels.index(label)]
+    cfg = config_from_dict(data["config"])
+    if cfg.utensil not in KINDS:
+        found = utensils_folder() / saved_name(cfg.utensil, "utensil")
+        if not found.is_file():
+            raise ConfigError(f"the result's utensil {saved_name(cfg.utensil, 'utensil')} is not in your utensils "
+                              f"folder ({utensils_folder()}); upload it in the interface first")
+        cfg = replace(cfg, utensil=str(found))
+    try:
+        pose = Pose(**{field: float(entry["pose"][field]) for field in POSE_FIELDS})
+    except (KeyError, TypeError, ValueError):
+        raise ConfigError(f"{path}: the pose labelled {label!r} has no readable six pose numbers") from None
+    return cfg, pose, entry

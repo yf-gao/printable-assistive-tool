@@ -13,13 +13,14 @@ from easybite.cli import main
 from easybite.condition import list_presets, load_condition, save_condition
 from easybite.evaluate import PoseResult, RunConfig, evaluate_pose, run_defaults
 from easybite.person import Person
-from easybite.pose import Pose
-from easybite.report import short_list_label
+from easybite.pose import POSE_FIELDS, Pose
+from easybite.report import short_list_label, write_result_json
 from easybite.scene import SceneSetup
 from easybite.search import search
 from easybite.solver import idle_posture
 from easybite.values import NOTICE, TABLE_REST_NOTE
-from standins import error_evaluate, stand_in_evaluate
+from holder_poses import BUILDS, ON_SKIN
+from standins import error_evaluate, played_pose, stand_in_evaluate
 
 slow = pytest.mark.slow
 REPO = Path(__file__).resolve().parents[1]
@@ -489,3 +490,86 @@ def test_pocket_test_refuses_a_screw_that_cannot_work(tmp_path, capsys, setting)
     code, out, err = cli(capsys, "pocket-test", "--out", str(tmp_path / "pt"), "--set", setting)
     assert code == 2 and setting.split("=")[0] in err
     assert not (tmp_path / "pt").exists()
+
+
+# --- holder ----------------------------------------------------------------------------------------
+
+def pose_text(pose):
+    return ",".join(repr(float(getattr(pose, f))) for f in POSE_FIELDS)
+
+
+@pytest.fixture
+def saved_result(tmp_path):
+    scene = SceneSetup(radius_cm=0)
+    path = tmp_path / "saved" / "result.json"
+    path.parent.mkdir()
+    write_result_json(path, RunConfig(scene=scene), [("your pose", played_pose(pose=BUILDS, setup=scene))])
+    return path
+
+
+def test_holder_command_with_a_pose(tmp_path, capsys):
+    assert main(["holder", "--pose", pose_text(BUILDS), "--out", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "The holder was built." in out and "The replay was not done" in out and (tmp_path / "holder.stl").exists()
+
+
+def test_holder_command_refused(tmp_path, capsys):
+    assert main(["holder", "--pose", pose_text(ON_SKIN), "--out", str(tmp_path)]) == 0
+    assert "No room for the pocket" in capsys.readouterr().out and not (tmp_path / "holder.stl").exists()
+
+
+def test_result_and_pose_together_refused(tmp_path):
+    assert main(["holder", "--pose", pose_text(BUILDS), "--result", "r.json", "--label", "A", "--out", str(tmp_path)]) == 2
+
+
+@pytest.mark.parametrize("extra", [["--height", "170"], ["--utensil", "fork"], ["--set", "bite.food_mass_g=20"]])
+def test_result_with_a_common_option_refused(tmp_path, capsys, saved_result, extra):
+    assert main(["holder", "--result", str(saved_result), "--label", "your pose", "--out", str(tmp_path / "o"),
+                 *extra]) == 2
+    assert "--result" in capsys.readouterr().err and not (tmp_path / "o").exists()
+
+
+def test_result_needs_a_label_and_a_label_a_result(tmp_path, capsys, saved_result):
+    assert main(["holder", "--result", str(saved_result), "--out", str(tmp_path)]) == 2
+    assert "--label" in capsys.readouterr().err
+    assert main(["holder", "--pose", pose_text(BUILDS), "--label", "A", "--out", str(tmp_path)]) == 2
+    assert main(["holder", "--out", str(tmp_path)]) == 2
+
+
+def test_unknown_label_names_the_labels(tmp_path, saved_result, capsys):
+    assert main(["holder", "--result", str(saved_result), "--label", "Z", "--out", str(tmp_path)]) == 2
+    assert "no pose labelled 'Z'; the file has: your pose" in capsys.readouterr().err
+
+
+def test_bad_scale_refused(tmp_path, capsys):
+    assert main(["holder", "--pose", pose_text(BUILDS), "--scale", "3", "--out", str(tmp_path)]) == 2
+    assert "scale factor: must be a number from 0.5 to 2" in capsys.readouterr().err
+
+
+def test_holder_setting_and_the_run_setting_are_split(tmp_path, capsys):
+    assert main(["holder", "--pose", pose_text(BUILDS), "--set", "holder.wall_mm=2.6",
+                 "--set", "bite.food_mass_g=20", "--out", str(tmp_path)]) == 0
+    data = json.loads((tmp_path / "holder.json").read_text())
+    assert data["settings"]["wall_mm"] == {"value": 2.6, "source": "user"}
+    assert data["config"]["overrides"] == {"bite.food_mass_g": 20.0}
+
+
+def test_holder_command_with_a_saved_result_replays(tmp_path, saved_result, capsys):
+    assert main(["holder", "--result", str(saved_result), "--label", "your pose", "--out", str(tmp_path / "o")]) == 0
+    out = capsys.readouterr().out
+    assert "The holder was built." in out and "was not done" not in out
+    data = json.loads((tmp_path / "o" / "holder.json").read_text())
+    assert data["replay"]["outcome"] in ("clear", "hits")
+
+
+def test_holder_closed_end_and_position(tmp_path):
+    assert main(["holder", "--pose", pose_text(BUILDS), "--closed-end", "little-finger", "--band-position", "30",
+                 "--out", str(tmp_path)]) == 0
+    data = json.loads((tmp_path / "holder.json").read_text())
+    assert data["request"]["closed_end"] == "little_finger" and data["request"]["toward_fingers_mm"] == 30.0
+
+
+def test_holder_out_folder_that_cannot_be_made_stops_the_run(tmp_path, capsys):
+    (tmp_path / "file").write_text("x")
+    assert main(["holder", "--pose", pose_text(BUILDS), "--out", str(tmp_path / "file" / "sub")]) == 2
+    assert "--out" in capsys.readouterr().err

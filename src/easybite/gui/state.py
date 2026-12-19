@@ -51,7 +51,7 @@ from easybite.scene import SceneSetup, dish, validate_scene
 from easybite.search import search_settings
 from easybite.solver import idle_posture
 from easybite.utensil import KINDS, load_utensil
-from easybite.values import ConfigError, Sourced, config_folder, load_defaults, number
+from easybite.values import ConfigError, Sourced, load_defaults, number, utensils_folder
 
 SCOOP_STYLES = ("pitch", "roll")
 MAX_UPLOAD_BYTES = 20_000_000           # per uploaded file
@@ -322,11 +322,6 @@ def view_transform(arm: str, pos: np.ndarray, R: np.ndarray) -> tuple[list, list
 
 
 # --- the user's utensils --------------------------------------------------------------------------------
-
-def utensils_folder() -> Path:
-    """Where uploaded utensils are kept: ``utensils`` in ``values.config_folder()``."""
-    return config_folder() / "utensils"
-
 
 def uploaded_utensils() -> list[Path]:
     """The STL files in ``utensils_folder()`` that have a description beside them, by name."""

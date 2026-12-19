@@ -1,5 +1,5 @@
 """The ``easybite`` command: score one pose, search poses, look at the model, start the interface, list presets,
-write a holder's pocket test.
+write a holder's pocket test, build a holder.
 
 ``easybite score --pose TF,OP,TT,SW,TU,RO`` scores one pose over every
 ticked dish and tested dish position and prints the results table;
@@ -318,6 +318,58 @@ def _pocket_test(args: argparse.Namespace) -> int:
     return 0
 
 
+_NO_REPLAY = "The replay was not done: no solved movement was given (use --result and --label to replay one)."
+_HOLDER_RUN_OPTIONS = "--result takes the run from the saved result, so no common option can be given with it"
+
+
+def _given_common(args: argparse.Namespace, run_sets: Sequence[str]) -> list[str]:
+    """The names of the common options ``args`` sets away from their defaults (``--set`` counts ``run_sets`` only)."""
+    defaults = vars(_common().parse_args([]))
+    given = {k: v for k, v in vars(args).items() if k in defaults and k != "set" and v != defaults[k]}
+    return sorted(given) + (["set"] if run_sets else [])
+
+
+def _holder_request(args: argparse.Namespace, holder_sets: Sequence[str]):
+    from easybite.holder.assemble import HolderRequest
+    return HolderRequest(
+        clip=args.clip, scale=None if args.scale is None else _number(args.scale, "--scale"),
+        closed_end=args.closed_end.replace("-", "_"),
+        toward_fingers_mm=None if args.band_position is None else _number(args.band_position, "--band-position"),
+        overrides=tuple(_override(s) for s in holder_sets))
+
+
+def _holder(args: argparse.Namespace) -> int:
+    from easybite.holder.assemble import generate_holder
+    from easybite.holder.output import pose_from_result_file, write_holder
+    from easybite.holder.replay import movements_from_file, replay
+    overrides = [(text, _override(text)[0]) for text in args.set]
+    holder_sets = [text for text, key in overrides if key.startswith("holder.")]
+    run_sets = [text for text, key in overrides if not key.startswith("holder.")]
+    if (args.pose is None) == (args.result is None):
+        raise ConfigError("give either --pose or --result with --label")
+    if args.pose is not None:
+        if args.label is not None:
+            raise ConfigError("--label goes with --result; it cannot be given with --pose")
+        cfg, pose, entry = _config(argparse.Namespace(**{**vars(args), "set": run_sets})), _pose(args.pose, "--pose"), None
+    else:
+        if args.label is None:
+            raise ConfigError("--result needs --label, the label of the pose in the result file")
+        if given := _given_common(args, run_sets):
+            raise ConfigError(f"{_HOLDER_RUN_OPTIONS} (given: {', '.join('--' + g.replace('_', '-') for g in given)})")
+        cfg, pose, entry = pose_from_result_file(Path(args.result), args.label)
+    request = _holder_request(args, holder_sets)
+    out = _make_folder(args.out, "--out")
+    holder = generate_holder(cfg, pose, request)
+    run = None if entry is None else replay(cfg, holder, movements_from_file(entry))
+    print(holder.reason)
+    for warning in holder.warnings:
+        print(f"Warning: {warning}")
+    print(_NO_REPLAY if run is None else run.reason)
+    for path in write_holder(out, holder, run):
+        print(f"Wrote {path}")
+    return 1 if holder.outcome == "error" else 0
+
+
 def _gui(args: argparse.Namespace) -> int:
     from easybite.gui import app        # imported here: the other commands do not need the interface's packages
     app.run(host=args.host, port=args.port)
@@ -403,6 +455,27 @@ def _parser() -> argparse.ArgumentParser:
     test.add_argument("--out", required=True, metavar="DIR",
                       help="write pocket-test.stl, screw.stl and utensil.stl into DIR")
     test.set_defaults(run=_pocket_test)
+
+    holder = commands.add_parser(
+        "holder", parents=[common], help="write a printable palm-clip holder for a pose",
+        description="Build the holder for a level 1 pose: a typed one (--pose, with the common options), or one "
+                    "from a saved result (--result and --label), whose solved movements are replayed with the "
+                    "holder attached. A refused holder writes no files and prints why.")
+    holder.add_argument("--pose", metavar="TF,OP,TT,SW,TU,RO", help=pose_help)
+    holder.add_argument("--result", metavar="FILE", help="a saved result.json to take the run and the pose from")
+    holder.add_argument("--label", help="the label of the pose in --result")
+    holder.add_argument("--clip", default="example", metavar="example|PATH",
+                        help="the example band, or the path of a clip STL with its .toml description "
+                             "(default: %(default)s)")
+    holder.add_argument("--scale", metavar="S", help="the clip's scale factor, 0.5 to 2 (default: fitted to the hand)")
+    holder.add_argument("--closed-end", choices=("thumb", "little-finger"), default="thumb",
+                        help="the side of the closed end (default: %(default)s)")
+    holder.add_argument("--band-position", metavar="MM",
+                        help="the band's position toward the fingers from the palm's centre, in millimetres "
+                             "(default: from holder.band_toward_fingers_mm)")
+    holder.add_argument("--out", required=True, metavar="DIR",
+                        help="write holder.stl, screw.stl, pocket-test.stl, holder.json and README.txt into DIR")
+    holder.set_defaults(run=_holder)
 
     gui = commands.add_parser("gui", help="start the graphical interface in the browser")
     gui.add_argument("--port", type=int, default=8080, help="(default: %(default)s)")

@@ -1,0 +1,172 @@
+"""The holder's files: the STL parts, holder.json, README.txt and the zip."""
+
+from __future__ import annotations
+
+import json
+import zipfile
+from dataclasses import replace
+from io import BytesIO
+
+import pytest
+
+from easybite.evaluate import RunConfig
+from easybite.holder.assemble import HolderRequest, generate_holder
+from easybite.holder.output import (HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, holder_report, holder_zip,
+                                    pose_from_result_file, write_holder)
+from easybite.holder.replay import Hit, Replay
+from easybite.person import Person
+from easybite.report import write_result_json
+from easybite.scene import SceneSetup
+from easybite.values import NOTICE, ConfigError
+from holder_poses import BUILDS, ON_SKIN
+from standins import played_pose
+
+SMALL = SceneSetup(radius_cm=0)
+
+
+@pytest.fixture(scope="module")
+def built():
+    return generate_holder(RunConfig(), BUILDS)
+
+
+@pytest.fixture(scope="module")
+def refused():
+    return generate_holder(RunConfig(), ON_SKIN)
+
+
+HIT = Hit("rim", "plate", 20.0, 5.0, "load", 1.25, 3.4)
+HITS = Replay("hits", (HIT,), "The holder hits rim at 1 of 1 food positions; the deepest is 3.4 mm, in the load phase.")
+
+
+def test_written_files(tmp_path, built):
+    paths = write_holder(tmp_path, built, None)
+    assert [p.name for p in paths] == ["holder.stl", "screw.stl", "pocket-test.stl", "holder.json", "README.txt"]
+    data = json.loads((tmp_path / "holder.json").read_text())
+    assert data["outcome"] == "built" and "Nothing here is checked for strength." in data["notices"]
+    assert data["replay"] is None and data["settings"]["wall_mm"] == {"value": 2.4, "source": "estimate"}
+
+
+def test_refused_writes_nothing(tmp_path, refused):
+    assert write_holder(tmp_path, refused, None) == [] and not any(tmp_path.iterdir())
+
+
+def test_same_bytes(built):
+    assert holder_zip(built, None) == holder_zip(built, None)
+
+
+def test_zip_has_the_files_with_a_fixed_date(built):
+    with zipfile.ZipFile(BytesIO(holder_zip(built, None))) as z:
+        assert z.namelist() == ["holder.stl", "screw.stl", "pocket-test.stl", "holder.json", "README.txt"]
+        assert {i.date_time for i in z.infolist()} == {(1980, 1, 1, 0, 0, 0)}
+    assert HOLDER_ZIP == "easybite-holder.zip" and (HOLDER_FILE, REPORT_FILE, README_FILE) == (
+        "holder.stl", "holder.json", "README.txt")
+
+
+def test_zip_of_a_refused_holder_is_empty(refused):
+    assert holder_zip(refused, None) == b""
+
+
+def test_report_content(built):
+    r = holder_report(built, None)
+    assert r["pose"]["toward_fingers_mm"] == 45.0 and r["config"]["person"]["arm"] == "right"
+    assert r["request"] == {"clip": "example", "scale": built.band.placement.scale, "closed_end": "thumb",
+                            "toward_fingers_mm": built.band.placement.toward_fingers_mm, "overrides": {}}
+    assert r["band_fit"]["gap_mm"] == pytest.approx(built.band.fit.gap_mm, abs=1e-6)
+    assert r["mass_g"] == pytest.approx(built.mass_g, abs=1e-6) and r["attaches_to"] == list(built.attaches_to)
+    assert r["screw_side"] == built.screw_side and r["reason"] == built.reason and r["mirrored"] is False
+    assert r["mass_note"] == f"The movement was solved without the holder's weight ({built.mass_g:.0f} g)."
+    assert r["notices"][:3] == [NOTICE, "Nothing here is checked for strength.",
+                                "Tightening the screw may need a helper."]
+    assert r["notices"][3].startswith("Printed plastic is not food-safe by default")
+    assert r["replay"] is None
+
+
+def test_report_of_a_refused_holder_has_no_mass_note(refused):
+    r = holder_report(refused, None)
+    assert r["outcome"] == "refused" and r["mass_note"] is None and r["mass_g"] is None
+    assert "No room for the pocket" in r["reason"]
+
+
+def test_report_keeps_overrides_with_source_user(built):
+    other = replace(built, request=HolderRequest(overrides=(("holder.wall_mm", 3.0),)),
+                    settings=replace(built.settings, wall_mm=3.0))
+    r = holder_report(other, None)
+    assert r["settings"]["wall_mm"] == {"value": 3.0, "source": "user"}
+    assert r["request"]["overrides"] == {"holder.wall_mm": 3.0}
+
+
+def test_report_of_a_left_arm_is_mirrored(built):
+    left = replace(built, cfg=replace(built.cfg, person=Person(arm="left")))
+    assert holder_report(left, None)["mirrored"] is True
+
+
+def test_replay_in_the_report_and_the_readme_hits_first(tmp_path, built):
+    r = holder_report(built, HITS)
+    assert r["replay"] == {"outcome": "hits", "reason": HITS.reason, "hits": [
+        {"against": "rim", "dish": "plate", "from_edge_cm": 20.0, "sideways_cm": 5.0, "phase": "load",
+         "time_s": 1.25, "depth_mm": 3.4}]}
+    write_holder(tmp_path, built, HITS)
+    lines = (tmp_path / README_FILE).read_text().splitlines()
+    first = next(i for i, line in enumerate(lines) if "rim" in line)
+    assert first < next(i for i, line in enumerate(lines) if "Nothing here is checked for strength." in line)
+    assert any(line.startswith("The holder was built.") for line in lines[:first])
+
+
+def test_readme_gives_the_notices_and_the_files(tmp_path, built):
+    write_holder(tmp_path, built, None)
+    text = (tmp_path / README_FILE).read_text()
+    for needle in (NOTICE, "Nothing here is checked for strength.", "Tightening the screw may need a helper.",
+                   "holder.stl", "screw.stl", "pocket-test.stl", "The replay was not done"):
+        assert needle in text
+
+
+def test_files_are_the_same_every_time(tmp_path, built):
+    write_holder(tmp_path / "a", built, None)
+    write_holder(tmp_path / "b", built, None)
+    for name in ("holder.stl", "screw.stl", "pocket-test.stl", "holder.json", "README.txt"):
+        assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
+
+
+# --- a pose from a saved result ----------------------------------------------------------------------
+
+@pytest.fixture
+def saved_result(tmp_path):
+    cfg = RunConfig(scene=SMALL)
+    path = tmp_path / "result.json"
+    write_result_json(path, cfg, [("your pose", played_pose(pose=BUILDS, setup=SMALL))])
+    return path
+
+
+def test_pose_from_result_file(saved_result):
+    cfg, pose, entry = pose_from_result_file(saved_result, "your pose")
+    assert cfg == RunConfig(scene=SMALL) and pose == BUILDS and entry["label"] == "your pose"
+    assert entry["points"]
+
+
+def test_unknown_label(saved_result):
+    with pytest.raises(ConfigError, match="no pose labelled 'Z'; the file has: your pose"):
+        pose_from_result_file(saved_result, "Z")
+
+
+def test_unreadable_files(tmp_path):
+    with pytest.raises(ConfigError, match="nope.json"):
+        pose_from_result_file(tmp_path / "nope.json", "A")
+    (tmp_path / "bad.json").write_text("{not json")
+    with pytest.raises(ConfigError, match="not a result file"):
+        pose_from_result_file(tmp_path / "bad.json", "A")
+    (tmp_path / "other.json").write_text('{"a": 1}')
+    with pytest.raises(ConfigError, match="not a result file"):
+        pose_from_result_file(tmp_path / "other.json", "A")
+
+
+def test_a_saved_utensil_is_looked_up_in_the_users_folder(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "cfg"))
+    path = tmp_path / "result.json"
+    data = {"config": {"utensil": "my-spoon.stl"}, "poses": [{"label": "A", "pose": BUILDS.__dict__ | {}, "points": []}]}
+    path.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="my-spoon.stl.*utensils folder"):
+        pose_from_result_file(path, "A")
+    (tmp_path / "cfg" / "utensils").mkdir(parents=True)
+    (tmp_path / "cfg" / "utensils" / "my-spoon.stl").write_bytes(b"")
+    cfg, _, _ = pose_from_result_file(path, "A")
+    assert cfg.utensil == str(tmp_path / "cfg" / "utensils" / "my-spoon.stl")

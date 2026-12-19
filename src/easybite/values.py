@@ -170,6 +170,11 @@ def config_folder() -> Path:
     return Path(folder) if folder else Path.home() / ".config" / "easybite"
 
 
+def utensils_folder() -> Path:
+    """Where uploaded utensils are kept: ``utensils`` in ``config_folder()``."""
+    return config_folder() / "utensils"
+
+
 def deg2rad(x):
     return x * (math.pi / 180.0)
 
