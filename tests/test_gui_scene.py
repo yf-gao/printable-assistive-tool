@@ -340,6 +340,21 @@ async def test_the_other_closed_end_and_position_redraw_the_band(user):
     assert holder_object_count(user) == 1
 
 
+async def test_typing_back_to_the_shown_value_while_another_is_placed_keeps_the_shown_one(user):
+    await user.open("/")
+    set_number(user, "Scale factor", 1.0)
+    await _band_shows(user, "gap 24.0 mm")
+    await _until(lambda: holder_object_count(user) == 1)
+    shown = _object(user, "holder").args[0]
+    set_number(user, "Scale factor", 1.2)                 # a thread starts for 1.2 ...
+    await asyncio.sleep(0.05)
+    set_number(user, "Scale factor", 1.0)                 # ... and the box goes back before it ends
+    await asyncio.sleep(2.0)
+    await user.should_see("gap 24.0 mm")
+    await user.should_not_see("gap 28.8 mm")
+    assert _number(user, "Scale factor").value == 1.0 and _object(user, "holder").args[0] == shown
+
+
 async def test_a_scale_outside_the_limits_is_a_message_and_no_band(user):
     await user.open("/")
     await _band_shows(user, "gap 24.0 mm")

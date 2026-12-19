@@ -323,6 +323,7 @@ def test_the_holder_values_list_every_holder_number_with_its_source():
     assert (by_key["holder.wall_mm"].value, by_key["holder.wall_mm"].source) == (3.0, "user")
     assert by_key["holder.clearance_mm"].source == "estimate" and by_key["holder.clearance_mm"].unit == "mm"
     assert "holder.band_toward_fingers_mm" not in by_key          # it has its own field
+    assert "holder.scale_min" not in by_key and "holder.scale_max" not in by_key
     assert by_key["holder.bridge_min_area_mm2"].unit == "mm²"
     assert all(r.group == "holder" for r in rows)
 

@@ -38,8 +38,9 @@ second, so ``band_view`` runs in a thread (``run.io_bound``; it reads only the
 hand's shape, never the model's moving state) and only the newest request is
 drawn: a change that arrives while one is placing is worked after it, and the
 older answer is dropped. A change to a holder field draws the band and nothing
-else (the model, the dishes and the playing bite are left alone); a change to
-the person or conditions draws it again only if the hand it sits on changed.
+else (the model, the dishes and the playing bite are left alone). A change to the
+person or conditions places it again (the hand it sits on may differ) unless the
+band's key, which holds them, is unchanged.
 """
 
 from __future__ import annotations
@@ -345,12 +346,14 @@ class _Page:
         """Draw the band for the holder fields and the model shown, placing it in a thread if it is not drawn yet."""
         if self.sim is None or self.cfg is None:
             return
+        if self._band_busy:
+            self._band_dirty = True                     # whatever is being placed is stale, even if this matches what is shown
+            return
         if self._band_result is not None and self._band_key == self._band_key_of():
             self._show_band(self._band_result)          # the same band: only the message may have been cleared
             return
         self._band_dirty = True
-        if not self._band_busy:
-            background_tasks.create(self._place_band(), name="easybite band", context=ui.context.client)
+        background_tasks.create(self._place_band(), name="easybite band", context=ui.context.client)
 
     async def _place_band(self) -> None:
         self._band_busy = True
@@ -358,6 +361,9 @@ class _Page:
             while self._band_dirty:
                 self._band_dirty = False
                 sim, key = self.sim, self._band_key_of()
+                if self._band_result is not None and key == self._band_key:
+                    self._show_band(self._band_result)  # typed back to what is shown: nothing to place
+                    continue
                 snapshot = replace(self.state, holder_edits=dict(self.state.holder_edits))
                 try:
                     result = await threads.io_bound(band_view, snapshot, sim)

@@ -55,7 +55,7 @@ from easybite.holder.assemble import HolderRequest, load_request_clip
 from easybite.holder.band import BandFit, BandPlacement, check_scale, place_band, prefill_scale
 from easybite.holder.checks import warnings as band_warnings
 from easybite.holder.clip import Clip, load_clip
-from easybite.holder.settings import HolderSettings, holder_settings
+from easybite.holder.settings import holder_settings
 from easybite.holder.solid import to_trimesh
 from easybite.model import SimModel
 from easybite.person import Person, body_dims
@@ -393,7 +393,9 @@ def save_uploaded_utensil(filename: str, stl: bytes, description: bytes, folder:
 # --- the holder group -----------------------------------------------------------------------------------
 
 _HOLDER_UNITS = {"mm": "mm", "mm2": "mm²"}
-_HOLDER_OWN_FIELD = ("band_toward_fingers_mm",)        # typed in its own field, not under "edit holder settings"
+# Not under "edit holder settings": the band position has its own field; the scale limits are definitions of the
+# method (still settable with --set).
+_HOLDER_OWN_FIELD = ("band_toward_fingers_mm", "scale_min", "scale_max")
 _CLOSED_ENDS = ("thumb", "little_finger")
 
 
@@ -469,7 +471,7 @@ def holder_values(state: GuiState) -> list[EditRow]:
     """The ``[holder]`` numbers listed under "edit holder settings", each with its source, the user's own marked ``"user"``.
 
     Every number of the ``[holder]`` table except the band's position, which
-    has its own field. Keys are ``holder.<name>``, as ``--set`` takes them.
+    has its own field, and the scale factor's two limits. Keys are ``holder.<name>``, as ``--set`` takes them.
     """
     rows = []
     for name, entry in load_defaults()["holder"].items():
