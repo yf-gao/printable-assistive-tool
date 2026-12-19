@@ -41,6 +41,17 @@ older answer is dropped. A change to a holder field draws the band and nothing
 else (the model, the dishes and the playing bite are left alone). A change to the
 person or conditions places it again (the hand it sits on may differ) unless the
 band's key, which holds them, is unchanged.
+
+**The holder.** "Generate holder" (beside "Export reference file") builds the
+holder for the watched pose: ``generate_holder`` with the setup the run was
+started with (``RunState.cfg``, never the setup shown now) and the HOLDER
+fields as they are typed, then ``replay`` of the pose's found movements, both
+in a thread (``run.io_bound``). The outcome lines (``holder_words``) appear
+under the buttons. A built holder is drawn on the hand in place of the band
+while a run is played (not on the idle view of the setup, whose hand may
+differ), and "Download holder files" gives its zip. Watching another pose, or
+starting a run, clears it and the band is drawn again. What a page holds of it
+is its ``HolderState``.
 """
 
 from __future__ import annotations
@@ -62,9 +73,13 @@ from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_d
 from easybite.gui.panels import SetupPanel
 from easybite.gui.results import ResultsPanel
 from easybite.gui.scene3d import MESH_URL, Playback, SceneView, mesh_folder
-from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, RunState, band_view, can_play,
-                                can_start, clamp_dish, first_to_watch, frames_for, idle_posture, is_playable, playback_times, point_label,
-                                reference_zip, report_files, run_pose, to_config)
+from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, HolderState, RunState, band_view,
+                                can_generate, can_play, can_start, clamp_dish, first_to_watch, frames_for, holder_shape,
+                                idle_posture, is_playable, playback_times, point_label, reference_zip, report_files,
+                                run_pose, to_config, to_holder_request)
+from easybite.holder.assemble import Holder, generate_holder
+from easybite.holder.output import HOLDER_ZIP, holder_zip
+from easybite.holder.replay import Replay, movements_from_result, replay
 from easybite.model import SimModel
 from easybite.pose import Pose
 from easybite.report import YOUR_POSE, notices, pose_words, search_extra, search_rows
@@ -123,6 +138,17 @@ def _score(cfg: RunConfig, pose: Pose) -> PoseResult:
 def _search(cfg: RunConfig, pose: Pose, progress, cancel: threading.Event) -> SearchResult:
     """Search with the typed pose as the baseline, as ``easybite search --baseline`` does."""
     return search(cfg, baseline=pose, progress=progress, cancel=cancel)
+
+
+def _generate(cfg: RunConfig, r: PoseResult, request) -> tuple[Holder, Replay | None, object]:
+    """Build the holder for ``r``'s pose with ``cfg`` and, if built, replay ``r``'s movements with it attached.
+
+    Also the mesh the 3D view draws for it (``holder_shape``): all of it is slow work, done in a thread.
+    """
+    holder = generate_holder(cfg, r.pose, request)
+    if holder.outcome != "built":
+        return holder, None, None
+    return holder, replay(cfg, holder, movements_from_result(r)), holder_shape(holder)
 
 
 class Runs:
@@ -274,6 +300,9 @@ class _Page:
         self._band_result: BandView | None = None
         self._band_busy = False                 # a thread is placing a band
         self._band_dirty = False                # the setup changed since the band being placed was asked for
+        self.hs = HolderState()                 # the holder generated for the watched pose (or being generated)
+        self._generated = None                  # its mesh to draw (palm frame, metres), if built
+        self._in_run_view = False               # the view shows a run's model (not the setup's idle one)
         with ui.row().classes("w-full no-wrap items-start gap-4"):
             with ui.card().classes("w-96 shrink-0"):
                 self.panel = SetupPanel(state, on_change=self.refresh, on_holder_change=self.update_band)
@@ -286,7 +315,9 @@ class _Page:
                     ui.label("RESULTS").classes("text-xs font-bold tracking-wider text-grey-8")
                     self.results = ResultsPanel(on_watch=self.watch, on_point=self.watch_point,
                                                 on_cancel=runs.cancel, on_ghost=self.ghost_chosen,
-                                                on_export=self.export, on_save=self.save, on_use=self.use_pose)
+                                                on_export=self.export, on_save=self.save, on_use=self.use_pose,
+                                                on_generate=self.generate,
+                                                on_download_holder=self.download_holder)
         ui.separator().classes("mt-4")
         ui.label(NOTICE).classes("text-sm text-grey-8")
         self.panel.score_button.on_click(lambda: self.start("score"))
@@ -320,6 +351,8 @@ class _Page:
         self.panel.clear_errors()
         sim.set_pose(self.state.pose)
         self.cfg, self.sim = cfg, sim
+        self._in_run_view = False               # the setup is drawn: a run's holder is not for this hand
+        self._set_shape(self._band_mesh())
         self.playback.idle()
         self.view.rebuild(sim, cfg.person.arm)
         self.view.show(sim.frame(idle_posture(sim, run_defaults(cfg))))
@@ -352,11 +385,11 @@ class _Page:
         if self._band_result is not None and self._band_key == self._band_key_of():
             self._show_band(self._band_result)          # the same band: only the message may have been cleared
             return
+        self._band_busy = True                          # now, not when the task first runs: no second loop may start
         self._band_dirty = True
         background_tasks.create(self._place_band(), name="easybite band", context=ui.context.client)
 
     async def _place_band(self) -> None:
-        self._band_busy = True
         try:
             while self._band_dirty:
                 self._band_dirty = False
@@ -382,7 +415,14 @@ class _Page:
         self.panel.show_band(result.fit, result.warnings, result.prefill)
         if result.error is not None:
             self.panel.show_error(result.error)
-        self.view.set_holder_shape(result.mesh)
+        self._set_shape(result.mesh)
+
+    def _band_mesh(self):
+        return self._band_result.mesh if self._band_result is not None else None
+
+    def _set_shape(self, band_mesh) -> None:
+        """Draw the generated holder while a run is shown and there is one, else the band."""
+        self.view.set_holder_shape(self._generated if self._in_run_view and self._generated is not None else band_mesh)
 
     def dish_moved(self, from_edge_m: float, sideways_m: float) -> None:
         """A dish was dropped at ``(from_edge_m, sideways_m)``: keep it on the table, show the numbers, redraw."""
@@ -418,12 +458,21 @@ class _Page:
         run_state = self.runs.state
         if self.runs.version != self._seen:
             self._seen = self.runs.version
-            self.results.render(run_state, self._notes(run_state))
+            self._render(run_state)
             if self._was_running and not run_state.running and run_state.watching is not None:
                 self.play()
             self._was_running = run_state.running
         else:
             self.results.tick(run_state)
+
+    def _render(self, run_state: RunState) -> None:
+        """Draw the results, first dropping a holder that is not for the pose watched now."""
+        hs = self.hs
+        r = dict(run_state.rows).get(run_state.watching)
+        if not hs.running and hs.label is not None and (run_state.running or r is not hs.result):
+            self.hs, self._generated = HolderState(), None
+            self._set_shape(self._band_mesh())
+        self.results.render(run_state, self._notes(run_state), self.hs)
 
     def _notes(self, run_state: RunState) -> list[str]:
         if run_state.cfg is None:
@@ -436,6 +485,42 @@ class _Page:
     async def export(self) -> None:
         """Download the reference files of the watched pose, as one zip archive."""
         await self._download(self._reference)
+
+    async def generate(self) -> None:
+        """Build the holder for the watched pose (with the run's own setup), replay it, and show the outcome."""
+        run_state = self.runs.state
+        r = dict(run_state.rows).get(run_state.watching)
+        if r is None or run_state.cfg is None or not can_generate(run_state, self.hs):
+            return
+        try:
+            request = to_holder_request(self.state)
+        except ConfigError as e:
+            self.panel.show_error(e)
+            ui.notify(f"Fix the holder settings first: {e}", type="warning")
+            return
+        self.hs, self._generated = HolderState(label=run_state.watching, result=r, running=True), None
+        self._set_shape(self._band_mesh())
+        self.results.show_holder(self.hs)
+        holder = rep = shape = None
+        error = ""
+        try:
+            holder, rep, shape = await threads.io_bound(_generate, run_state.cfg, r, request)
+        except ConfigError as e:
+            error = f"The holder could not be generated: {e}"
+        except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in the handler
+            error = f"The holder could not be generated: {type(e).__name__}: {e}"
+        now = self.runs.state
+        if now.running or dict(now.rows).get(now.watching) is not r:
+            self.hs = HolderState()             # another pose is watched, or a run started, meanwhile
+        else:
+            self.hs = HolderState(run_state.watching, holder, rep, False, r, error)
+            self._generated = shape
+        self._set_shape(self._band_mesh())
+        self.results.show_holder(self.hs)
+
+    async def download_holder(self) -> None:
+        """Download the files of the built holder of the watched pose, as one zip archive."""
+        await self._download(self._holder_files)
 
     async def save(self) -> None:
         """Download ``result.json`` and ``report.html`` of the rows shown, as the command line writes them."""
@@ -456,6 +541,15 @@ class _Page:
         if r is None or r.status != "feasible" or run_state.cfg is None:
             raise ConfigError("watch a pose for which a movement was found at every point to export it")
         return {REFERENCE_ZIP: await threads.io_bound(reference_zip, run_state.cfg, r.pose, run_state.watching)}
+
+    async def _holder_files(self) -> dict[str, bytes]:
+        hs = self.hs
+        if hs.holder is None or hs.holder.outcome != "built" or hs.running:
+            raise ConfigError("generate a holder for the watched pose to download its files")
+        data = await threads.io_bound(holder_zip, hs.holder, hs.replay)
+        if not data:
+            raise ConfigError("generate a holder for the watched pose to download its files")
+        return {HOLDER_ZIP: data}
 
     async def _report(self) -> dict[str, bytes]:
         run_state = self.runs.state
@@ -485,7 +579,7 @@ class _Page:
             run_state.point_index = _first_playable_point(r)
             if run_state.ghost == label:
                 run_state.ghost = None
-        self.results.render(run_state, self._notes(run_state))
+        self._render(run_state)
         self.play()
 
     def watch_point(self, label: str, index: int) -> None:
@@ -542,6 +636,8 @@ class _Page:
         sim = self._model(cfg)
         sim.set_pose(r.pose)
         self.view.rebuild(sim, cfg.person.arm)
+        self._in_run_view = True
+        self._set_shape(self._band_mesh())
         self.view.show_dish({point.dish: (point.from_edge_m, point.sideways_m)})
         positions = dish_points(cfg.scene, run_defaults(cfg))
         outcomes = {self._dot_of(r, p): p.bite.outcome for p in r.points if p.dish == point.dish}

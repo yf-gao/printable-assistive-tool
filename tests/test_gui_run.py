@@ -23,6 +23,7 @@ from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
 import standins
+from holder_poses import BUILDS, ON_SKIN
 from conftest import _element, button, choose, click, edit, open_expansion, set_number, tick
 from easybite.condition import load_condition, save_condition
 from easybite.evaluate import PoseResult, RunConfig, evaluate_pose
@@ -31,6 +32,7 @@ from easybite.gui.results import ResultsTable
 from easybite.gui.scene3d import IDLE_CAPTION, PALM_AXES
 from easybite.gui.state import (GuiState, first_to_watch, frames_for, idle_posture, pose_label, report_files,
                                 table_rows, to_config)
+from easybite.holder.replay import Hit, Replay
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import YOUR_POSE, pose_option, pose_words, result_cells
 from easybite.search import SearchSettings, search_settings
@@ -483,3 +485,226 @@ async def test_search_sizes_edited_on_the_page_reach_the_search(user, stand_ins,
     settings = search_settings(gui_app.run_defaults(cfg))
     assert (settings.n_round1, settings.n_round2) == (8, 0)
     assert gui_app.run_defaults(cfg)["bite"]["scoop_depth_cm"].source == "user"
+
+
+# --- the holder: generate, show, download (Task 12) ---------------------------------------------------------
+
+_GENERATED: list = []                           # every holder the page generated in this test, oldest first
+
+
+def last_holder(user):
+    """The holder the page generated last (``user`` is only there to say which page: one page per test)."""
+    assert _GENERATED, "the page generated no holder"
+    return _GENERATED[-1]
+
+
+@pytest.fixture
+def holder_log(monkeypatch):
+    """Record what ``generate_holder`` returns to the page; ``SLOW_S`` makes it take that long first."""
+    _GENERATED.clear()
+    real = gui_app.generate_holder
+    log = type("Log", (), {"slow_s": 0.0, "calls": []})()
+
+    def recording(cfg, pose, request):
+        log.calls.append((cfg, pose, request))
+        time.sleep(log.slow_s)
+        h = real(cfg, pose, request)
+        _GENERATED.append(h)
+        return h
+
+    monkeypatch.setattr(gui_app, "generate_holder", recording)
+    yield log
+    _GENERATED.clear()
+
+
+@pytest.fixture
+def downloaded_names(monkeypatch):
+    """The file names the page asked the browser to download, oldest first (the simulated user keeps only bytes)."""
+    names: list[str] = []
+    real = ui.download.content
+
+    def recording(content, filename=None, media_type=""):
+        names.append(filename)
+        real(content, filename, media_type)
+
+    monkeypatch.setattr(ui.download, "content", recording)
+    return names
+
+
+async def score_pose(user, pose: Pose = BUILDS) -> None:
+    """Open the page, type ``pose`` and score it (the stand-in evaluator), and wait for the page to show the run."""
+    await user.open("/"); set_number(user, "Variation radius", 0)
+    for name in POSE_FIELDS:
+        set_number(user, pose_label(name)[0], getattr(pose, name))
+    click(user, "Score this pose")
+    await finished()
+    await user.should_see("Generate holder for your pose")
+
+
+@pytest.fixture
+async def scored_page(user, stand_ins, holder_log):
+    """``BUILDS`` scored through the page with the hand-built evaluator: nothing solves a bite."""
+    await score_pose(user)
+    return user
+
+
+def _holder_args(user):
+    (found,) = [o for o in _scene(user).objects.values() if o.name == "holder"]
+    return found.args[0]
+
+
+async def test_generate_uses_the_runs_setup(user, scored_page):      # Review Focus 4
+    user.find("Height").type("190").trigger("change")                 # changed after scoring
+    user.find("Generate holder for your pose").click()
+    await user.should_see("The holder was built.", retries=100)
+    assert last_holder(user).cfg.person.height_cm == 170.0
+    assert last_holder(user).cfg is runs().state.cfg
+
+
+async def test_download_holder_files(user, scored_page, downloaded_names):
+    assert button(user, "Download holder files").enabled is False      # nothing built yet
+    user.find("Generate holder for your pose").click(); await user.should_see("The holder was built.", retries=100)
+    user.find("Download holder files").click()
+    archive = zipfile.ZipFile(io.BytesIO((await user.download.next(timeout=30)).content))
+    assert downloaded_names == ["easybite-holder.zip"]
+    assert "holder.json" in archive.namelist() and "README.txt" in archive.namelist()
+
+
+async def test_the_holder_is_built_for_the_watched_pose_and_the_runs_setup(user, scored_page, holder_log):
+    click(user, "Generate holder")
+    await user.should_see("The holder was built.", retries=100)
+    ((cfg, pose, request),) = holder_log.calls
+    assert cfg is runs().state.cfg and pose == BUILDS and request == gui_app.to_holder_request(GuiState())
+    h = last_holder(user)
+    # ... then the replay of the found movements, whose sentence is shown too.
+    await user.should_see("The holder clears the dish, table and body through every replayed bite.")
+    assert h.outcome == "built"
+
+
+async def test_the_buttons_are_disabled_while_generating(user, scored_page, holder_log):
+    holder_log.slow_s = 1.5
+    assert button(user, "Generate holder for your pose").enabled
+    click(user, "Generate holder")
+    await user.should_see("Generating the holder…")
+    assert button(user, "Generating the holder…").enabled is False
+    assert button(user, "Export reference file").enabled is False and button(user, "Download holder files").enabled is False
+    await user.should_see("The holder was built.", retries=100)
+    assert button(user, "Generate holder for your pose").enabled and button(user, "Export reference file").enabled
+    assert button(user, "Download holder files").enabled
+
+
+async def test_a_built_holder_is_drawn_in_place_of_the_band_and_in_playback(user, scored_page):
+    await _until_drawn(user, 1)
+    band = _holder_args(user)
+    click(user, "Generate holder")
+    await user.should_see("The holder was built.", retries=100)
+    await until(lambda: _holder_args(user) != band, 10, "the holder to be drawn")
+    assert holder_count(user) == 1                              # in place of the band, not beside it
+    drawn = _holder_args(user)
+    user.find(kind=ResultsTable).trigger("point", {"label": YOUR_POSE, "index": 1})   # playing another point
+    await asyncio.sleep(0.3)
+    assert holder_count(user) == 1 and _holder_args(user) == drawn
+
+
+async def test_a_new_run_clears_the_holder_back_to_the_band(user, scored_page):
+    await _until_drawn(user, 1)
+    band = _holder_args(user)
+    click(user, "Generate holder"); await user.should_see("The holder was built.", retries=100)
+    click(user, "Score this pose"); await finished()
+    await user.should_not_see("The holder was built.")
+    await until(lambda: holder_count(user) == 1 and _holder_args(user) == band, 10, "the band to be back")
+    assert button(user, "Download holder files").enabled is False
+
+
+async def test_watching_another_pose_clears_the_holder(user, stand_ins, holder_log):
+    await user.open("/"); set_number(user, "Variation radius", 0)
+    for name in POSE_FIELDS:
+        set_number(user, pose_label(name)[0], getattr(BUILDS, name))
+    click(user, "Search for best poses"); await finished(120)
+    others = [label for label in labels(user) if label != runs().state.watching]
+    assert others
+    await user.should_see("Generate holder for")
+    await _until_drawn(user, 1)
+    band = _holder_args(user)
+    click(user, "Generate holder"); await user.should_see("The holder was built.", retries=100)
+    assert button(user, "Download holder files").enabled
+    user.find(kind=ResultsTable).trigger("watch", others[0])
+    await user.should_not_see("The holder was built.")
+    assert button(user, "Download holder files").enabled is False
+    await until(lambda: holder_count(user) == 1 and _holder_args(user) == band, 10, "the band to be back")
+
+
+async def test_a_refused_holder_says_why_and_offers_no_download(user, stand_ins, holder_log):
+    await score_pose(user, ON_SKIN)
+    click(user, "Generate holder")
+    await until(lambda: len(_GENERATED) == 1, 30, "the holder")
+    (h,) = _GENERATED
+    assert h.outcome == "refused"
+    await user.should_see(h.reason, retries=100)
+    await user.should_not_see("The replay was not done")         # a refusal has nothing to replay and says no more
+    assert button(user, "Download holder files").enabled is False
+    assert holder_count(user) == 1                              # the band preview, not a holder
+
+
+async def test_replay_hits_come_first_in_the_warning_colour(user, scored_page, monkeypatch):
+    hit = Hit("rim", "plate", 20.0, 5.0, "load", 0.8, 3.2)
+    sentence = "The holder hits rim at 1 of 1 food positions; the deepest is 3.2 mm, in the load phase."
+    monkeypatch.setattr(gui_app, "replay", lambda cfg, holder, movements: Replay("hits", (hit,), sentence))
+    click(user, "Generate holder")
+    await user.should_see(sentence, retries=100)
+    (first,) = [e for e in user.find(content=sentence).elements]
+    assert "text-warning" in first.classes
+    (built,) = [e for e in user.find(content="The holder was built.").elements]
+    assert "text-warning" not in built.classes
+    lines = [e.text for e in sorted(user.find(kind=ui.label).elements, key=lambda e: e.id)
+             if e.text in (sentence, "The holder was built.")]
+    assert lines == [sentence, "The holder was built."]
+    assert button(user, "Download holder files").enabled          # a holder that hits is still a holder
+
+
+async def test_a_failing_generation_is_shown_and_the_page_stays_usable(user, scored_page, monkeypatch):
+    def broken(cfg, pose, request):
+        raise ConfigError("clip file missing")
+    monkeypatch.setattr(gui_app, "generate_holder", broken)
+    click(user, "Generate holder")
+    await user.should_see("The holder could not be generated: clip file missing", retries=100)
+    assert button(user, "Generate holder for your pose").enabled and button(user, "Download holder files").enabled is False
+
+
+async def test_a_mistake_in_the_holder_fields_is_shown_beside_them_and_nothing_is_generated(user, scored_page, holder_log):
+    set_number(user, "Scale factor", 9.0)
+    await asyncio.sleep(0.3)
+    click(user, "Generate holder")
+    await asyncio.sleep(0.5)
+    assert holder_log.calls == []
+    await user.should_see("0.5")                                  # the limits, in the message beside the field
+
+
+async def test_the_band_is_marked_busy_before_its_task_runs(user, monkeypatch):
+    pages = []
+
+    class Recording(gui_app._Page):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            pages.append(self)
+
+    monkeypatch.setattr(gui_app, "_Page", Recording)
+    await user.open("/")
+    await _until_drawn(user, 1)
+    (page,) = pages
+    page.state.holder_scale = 1.3
+    with user:
+        page.update_band()
+        assert page._band_busy is True                           # before any task has had a turn
+        page.update_band()                                       # a second change: noted, no second loop
+        assert page._band_dirty is True
+    await until(lambda: not page._band_busy, 30, "the band to be placed")
+    assert holder_count(user) == 1
+
+
+def holder_count(user) -> int:
+    return sum(o.name == "holder" for o in _scene(user).objects.values())
+
+
+async def _until_drawn(user, n: int) -> None:
+    await until(lambda: holder_count(user) == n, 30, f"{n} band(s) to be drawn")

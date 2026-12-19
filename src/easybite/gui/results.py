@@ -7,8 +7,10 @@ a Cancel button; then the table (``state.table_rows``: every number from
 row opens to its six pose numbers, with "use this pose", and its tested
 points), the
 caveat and counts under it, the choice of a second pose to draw as a ghost,
-"Export reference file" (only for a watched feasible pose) and "Save
-report". What the user does is passed back to the page through the
+"Export reference file" (only for a watched feasible pose), "Generate
+holder" and "Download holder files" (only for a built holder of the watched
+pose), with the holder's outcome lines under them, and "Save report". What
+the user does is passed back to the page through the
 callbacks; nothing here starts or stops a run itself.
 """
 
@@ -19,12 +21,15 @@ from collections.abc import Callable
 
 from nicegui import events, ui
 
-from easybite.gui.state import RunState, is_playable, table_rows
+from easybite.gui.state import HolderState, RunState, can_generate, holder_lines, is_playable, table_rows
 from easybite.report import COLUMNS
 
 CANCEL = "Cancel"
 EXPORT = "Export reference file"
 SAVE = "Save report"
+GENERATE = "Generate holder"
+GENERATING = "Generating the holder…"
+DOWNLOAD_HOLDER = "Download holder files"
 GHOST = "show second pose as ghost"
 PLACEHOLDER = "Score this pose or search for the best poses; the results appear here."
 _DEFAULT_SORT = "sort_order"
@@ -93,7 +98,9 @@ class ResultsPanel:
     def __init__(self, *, on_watch: Callable[[str], None], on_point: Callable[[str, int], None],
                  on_cancel: Callable[[], None], on_ghost: Callable[[str | None], None],
                  on_export: Callable[[], object], on_save: Callable[[], object],
-                 on_use: Callable[[str], None] = lambda label: None) -> None:
+                 on_use: Callable[[str], None] = lambda label: None,
+                 on_generate: Callable[[], object] = lambda: None,
+                 on_download_holder: Callable[[], object] = lambda: None) -> None:
         self._on_watch, self._on_point, self._on_ghost = on_watch, on_point, on_ghost
         self.sort_key, self.descending = _DEFAULT_SORT, False
         self._rows: list = []
@@ -125,7 +132,13 @@ class ResultsPanel:
             self.ghost_menu = ui.select([], on_change=self._ghost_changed).props("dense").classes("w-40")
             ui.space()
             self.export_button = ui.button(EXPORT, on_click=on_export).props("outline no-caps")
+            self.generate_button = ui.button(GENERATE, on_click=on_generate).props("outline no-caps")
+            self.download_holder_button = ui.button(DOWNLOAD_HOLDER, on_click=on_download_holder) \
+                .props("outline no-caps")
             self.save_button = ui.button(SAVE, on_click=on_save).props("outline no-caps")
+        self.holder_box = ui.column().classes("w-full gap-0")      # the holder's outcome lines
+        self._run = RunState()
+        self._hs = HolderState()
         self._quiet = False
 
     # --- what the user does -------------------------------------------------------------------------
@@ -169,8 +182,12 @@ class ResultsPanel:
             self.progress_text.set_text(f"Scoring this pose at every tested point · {elapsed} elapsed")
         self.cancel_button.set_visibility(run.kind == "search")
 
-    def render(self, run: RunState, notes: list[str]) -> None:
-        """Draw ``run``: its progress, rows, caveat, counts, ghost choice and which downloads are offered."""
+    def render(self, run: RunState, notes: list[str], hs: HolderState | None = None) -> None:
+        """Draw ``run``: its progress, rows, caveat, counts, ghost choice and which downloads are offered.
+
+        ``hs`` is what the page holds of the holder generated for the watched pose.
+        """
+        self._run, self._hs = run, hs if hs is not None else HolderState()
         self.tick(run)
         self.show_message(run.message)
         self._rows = list(run.rows)
@@ -194,6 +211,11 @@ class ResultsPanel:
         self.counts.set_visibility(bool(words))
         self._render_actions(run)
 
+    def show_holder(self, hs: HolderState) -> None:
+        """Draw ``hs`` (the holder generation has just started, ended or been cleared) with the run drawn last."""
+        self._hs = hs
+        self._render_actions(self._run)
+
     def _show_rows(self) -> None:
         rows = table_rows(self._rows, self.sort_key, self.descending)
         selected = {row["label"] for row in self.table.selected}
@@ -216,7 +238,28 @@ class ResultsPanel:
         self.actions.set_visibility(bool(run.rows))
         self.ghost_box.set_enabled(bool(others) and watched is not None)
         self.ghost_menu.set_enabled(bool(others) and watched is not None)
-        self.export_button.set_enabled(watched is not None and watched.status == "feasible" and not run.running)
+        hs = self._hs
+        self.export_button.set_enabled(watched is not None and watched.status == "feasible" and not run.running
+                                       and not hs.running)
         self.save_button.set_enabled(bool(run.rows) and not run.running)
         label = run.watching if watched is not None and watched.status == "feasible" else None
         self.export_button.set_text(f"{EXPORT} for {label}" if label else EXPORT)
+        self.generate_button.set_enabled(can_generate(run, hs))
+        self.generate_button.set_text(GENERATING if hs.running else f"{GENERATE} for {run.watching}" if watched is not None
+                                      else GENERATE)
+        built = hs.holder is not None and hs.holder.outcome == "built" and hs.result is watched and not hs.running
+        self.download_holder_button.set_enabled(built and not run.running)
+        self._show_holder_lines(hs)
+
+    def _show_holder_lines(self, hs: HolderState) -> None:
+        """The holder's sentences, one line each. A replay with hits is first and in the warning colour; a holder
+        that was not built is in the error colour."""
+        lines = holder_lines(hs)
+        hits = hs.replay is not None and hs.replay.outcome == "hits"
+        failed = hs.holder is None or hs.holder.outcome != "built"
+        self.holder_box.clear()
+        with self.holder_box:
+            for i, line in enumerate(lines):
+                colour = "text-warning" if hits and i == 0 else "text-negative" if failed and i == 0 else ""
+                ui.label(line).classes(f"text-sm {colour}".strip())
+        self.holder_box.set_visibility(bool(lines))

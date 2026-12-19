@@ -17,7 +17,10 @@ The "Holder" group of the setup is the ``holder_*`` fields of ``GuiState``:
 ``holder_values`` lists the ``[holder]`` numbers for "edit holder settings",
 ``save_uploaded_clip`` keeps an uploaded band, and ``band_preview`` /
 ``band_view`` place the band on the model hand for the 3D view, in the palm
-frame in metres, with ``fit_words`` for the fit line.
+frame in metres, with ``fit_words`` for the fit line. ``HolderState`` is
+what a page keeps of the holder it generated (``can_generate`` says when the
+button is offered, ``holder_words`` / ``holder_lines`` what is said, and
+``holder_shape`` the mesh drawn on the hand in place of the band).
 
 ``RunState`` is the run in progress or last finished, kept by the server
 (not by a page), so a page opened during a run shows it. ``table_rows``
@@ -51,10 +54,11 @@ import trimesh
 
 from easybite.condition import CONDITION_FIELDS, JOINTS, Condition, load_condition
 from easybite.evaluate import PointResult, PoseResult, RunConfig, run_defaults, run_settings
-from easybite.holder.assemble import HolderRequest, load_request_clip
+from easybite.holder.assemble import Holder, HolderRequest, load_request_clip
 from easybite.holder.band import BandFit, BandPlacement, check_scale, place_band, prefill_scale
 from easybite.holder.checks import warnings as band_warnings
 from easybite.holder.clip import Clip, load_clip
+from easybite.holder.replay import Replay
 from easybite.holder.settings import holder_settings
 from easybite.holder.solid import to_trimesh
 from easybite.model import SimModel
@@ -594,6 +598,55 @@ class RunState:
     started_at: float | None = None         # time.monotonic() at the start; only for the elapsed time shown
     extra: dict | None = None               # what the report keeps besides the rows, as the command line writes it
     message: str = ""                       # why the last run gave no results (a mistake in the setup, a failure)
+
+
+@dataclass
+class HolderState:
+    """What one page keeps of the holder it generated for the pose being watched.
+
+    ``label`` and ``result`` say which pose it was made for (a holder is cleared when another is watched or a run
+    starts). ``error`` is why no holder came back at all (a mistake raised rather than a refusal).
+    """
+
+    label: str | None = None
+    holder: Holder | None = None
+    replay: Replay | None = None
+    running: bool = False
+    result: PoseResult | None = None
+    error: str = ""
+
+
+def can_generate(run: RunState, hs: HolderState) -> bool:
+    """Whether "Generate holder" is offered: a pose is watched, and no run and no generation is in progress."""
+    return run.watching is not None and run.watching in dict(run.rows) and not run.running and not hs.running
+
+
+def holder_words(h: Holder, r: Replay | None) -> list[str]:
+    """What is said of a generated holder, one sentence per line: the outcome, its warnings, then the replay.
+
+    A replay with hits comes first (it is the thing to act on); the holder's own sentence (built, or why not) then
+    its warnings follow, and a replay that hit nothing or was not done comes last.
+    """
+    lines = [h.reason, *h.warnings]
+    if r is None:
+        return lines
+    return [r.reason, *lines] if r.outcome == "hits" else [*lines, r.reason]
+
+
+def holder_lines(hs: HolderState) -> list[str]:
+    """The lines shown under the buttons for ``hs``: ``holder_words``, or the error, or nothing."""
+    if hs.holder is not None:
+        return holder_words(hs.holder, hs.replay)
+    return [hs.error] if hs.error else []
+
+
+def holder_shape(h: Holder) -> trimesh.Trimesh | None:
+    """The built holder as the 3D view draws it: the right arm's solid, palm frame, in metres (None if not built)."""
+    if h.outcome != "built" or h.right_solid is None:
+        return None
+    mesh = to_trimesh(h.right_solid)
+    mesh.vertices = mesh.vertices * 0.001
+    return mesh
 
 
 def run_pose(pose: Pose) -> Pose:

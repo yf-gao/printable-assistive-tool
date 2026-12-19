@@ -19,14 +19,18 @@ from conftest import variant
 from easybite import cli
 from easybite.condition import JOINTS, load_condition, save_condition, save_user_condition
 from easybite.evaluate import RunConfig, build, config_to_dict, run_defaults, saved_config, saved_name
-from easybite.gui.state import (RUN_IN_PROGRESS, GuiState, RunState, can_start, condition_to_save, first_to_watch,
-                                frames_for, idle_posture, playback_times, point_rows, reference_zip, report_files,
-                                save_uploaded_utensil, table_rows, to_config, utensils_folder)
+from easybite.gui.state import (RUN_IN_PROGRESS, GuiState, HolderState, RunState, can_generate, can_start,
+                                condition_to_save, first_to_watch, frames_for, holder_lines, holder_words, idle_posture,
+                                playback_times, point_rows, reference_zip, report_files, save_uploaded_utensil,
+                                table_rows, to_config, utensils_folder)
+from easybite.holder.assemble import generate_holder
+from easybite.holder.replay import Hit, Replay
 from easybite.model import SimModel
 from easybite.pose import Pose
 from easybite.reference import POSE_FILE, export_reference
 from easybite.report import COLUMNS, YOUR_POSE, result_cells, result_dict, write_report_html, write_result_json
 from easybite.values import ConfigError, config_folder
+from holder_poses import BUILDS
 from standins import played_evaluate, played_pose
 
 
@@ -385,3 +389,53 @@ def test_the_report_download_is_the_command_lines_files(tmp_path, feasible, infe
 def test_run_in_progress_message_is_the_briefs():
     assert RUN_IN_PROGRESS == "A run is already in progress. Cancel it or wait."
     assert can_start(RunState()) == (True, "")
+
+
+# --- the holder: its words and when it can be generated (Task 12) ---------------------------------------
+
+@pytest.fixture(scope="module")
+def built():
+    h = generate_holder(RunConfig(), BUILDS)
+    assert h.outcome == "built"
+    return h
+
+
+def test_holder_words_built(built):
+    words = holder_words(built, Replay("clear", (), "The holder clears the dish, table and body through every replayed bite."))
+    assert words[0] == "The holder was built." and words[-1].startswith("The holder clears")
+
+
+def test_holder_words_hits_first(built):
+    hit = Hit("rim", "plate", 20.0, 5.0, "load", 0.8, 3.2)
+    words = holder_words(built, Replay("hits", (hit,), "The holder hits rim at 1 of 1 food positions; the deepest is 3.2 mm, in the load phase."))
+    assert words[0].startswith("The holder hits rim") and words[1] == "The holder was built."
+
+
+def test_holder_words_carry_the_warnings_between_the_outcome_and_the_replay(built):
+    from dataclasses import replace
+    h = replace(built, warnings=("A first warning.", "A second warning."))
+    words = holder_words(h, Replay("clear", (), "clear."))
+    assert words == ["The holder was built.", "A first warning.", "A second warning.", "clear."]
+    assert holder_words(h, None) == ["The holder was built.", "A first warning.", "A second warning."]
+
+
+def test_holder_words_of_a_refusal_have_its_reason_and_no_replay(built):
+    from dataclasses import replace
+    h = replace(built, outcome="refused", reason="No room for the pocket.", warnings=())
+    assert holder_words(h, Replay("not_done", (), "The replay was not done: the holder was not built.")) == \
+        ["No room for the pocket.", "The replay was not done: the holder was not built."]
+
+
+def test_holder_lines_are_the_error_when_nothing_was_built():
+    assert holder_lines(HolderState()) == []
+    assert holder_lines(HolderState(error="The holder could not be generated: boom")) == \
+        ["The holder could not be generated: boom"]
+
+
+def test_can_generate():
+    feas = played_pose("feasible")
+    assert not can_generate(RunState(), HolderState())
+    assert not can_generate(RunState(rows=[("A", feas)], watching="A", running=True), HolderState())
+    assert can_generate(RunState(rows=[("A", feas)], watching="A"), HolderState())
+    assert not can_generate(RunState(rows=[("A", feas)], watching="A"), HolderState(running=True))
+    assert not can_generate(RunState(rows=[("A", feas)]), HolderState())                     # nothing watched
