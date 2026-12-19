@@ -58,3 +58,11 @@ NARROW_BRIDGE = Pose(70.0, 25.0, -55.0, 0.0, 0.0, 90.0)
 # Pose A of level 1's owner checkpoint (docs/validation.md, design section 9): it builds on the plate and the
 # closed end.
 POSE_A = Pose(60.0, 36.5, 37.7, 67.1, -49.7, -23.7)
+
+# A pose, accepted by level 1, whose screw cannot be reached at the default settings: the handle on edge (roll 90), the
+# screw's room meeting the hand and the band on both sides (by 6.0 mm on the nearer side). Found in Task 13 for
+# acceptance check 4 (the unit tests had only run it with knob_room_mm raised to 60) by building 144 poses at
+# toward_fingers 30 and 45, out_of_palm 10, 20 and 30, toward_thumb -20, 0, 20 and 40, swing 0 and 30, tilt 0 and roll
+# 90, -90 and 180: 50 built, 32 were refused for the screw (16 at roll 90 and 16 at roll -90, none at roll 180) and 62
+# for other reasons. This is one of the 32.
+SCREW_UNREACHABLE = Pose(45.0, 20.0, 20.0, 0.0, 0.0, 90.0)

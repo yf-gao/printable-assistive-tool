@@ -36,13 +36,19 @@ It does:
   differently, each checked for whether it still works when the hand sits
   a few millimetres or degrees off in the holder;
 - export a chosen pose as STL files of the hand and the utensil, to model
-  a holder around in your own CAD tool.
+  a holder around in your own CAD tool;
+- generate a printable holder for a pose: a palm clip with a pocket that
+  holds the utensil's handle at exactly that pose, and a printed screw
+  (see "Make a holder" below), and replay the solved bite with the holder
+  attached to see whether it hits the dish, the table or the body.
 
 It does not:
 
-- simulate the holder itself. The utensil is simply fixed to the palm.
-  Whether a holder can keep it there, and how it presses on the hand, is
-  not simulated.
+- simulate how the holder grips. When a bite is solved, the utensil is
+  simply fixed to the palm. A generated holder is only checked for fitting
+  (it holds the utensil at the pose, clear of the hand) and, by the replay,
+  for hitting things; whether it keeps the utensil there under load, how it
+  presses on the hand, and whether it is strong enough are not simulated.
 - move the fingers. The hand is one rigid shape made of simple rounded
   pieces (capsules); the fingers do not close on the handle.
 - use simulated muscles. Each joint has a range and a strength limit, and
@@ -212,6 +218,143 @@ are measured is in [docs/palm-frame.md](docs/palm-frame.md). Condition
 files (a person's limits) are described in [docs/files.md](docs/files.md)
 too.
 
+## Make a holder
+
+Once you have a pose you like, easybite can build the holder for it: a
+palm clip (a band that closes round the palm) with a pocket that holds the
+utensil's handle at exactly that pose, a bridge joining the two, and a
+printed screw that presses the handle into the pocket. It uses the
+`manifold3d` and `trimesh` packages that `uv sync` already installed; no CAD
+program is needed. The holder is built at exactly the pose you give and is
+never moved to make it fit: if it cannot be built there, you are told why.
+
+**The clip.** The holder is built on a palm clip. easybite ships one, a
+plain **example band** (a plate on the palm, a springy arm on the back of the
+hand, a closed end joining them, no utensil holder of its own). You can use
+a clip of your own: its STL and a short description of where its palm side
+and closed end are and which part to cut away, in the format of
+[docs/files.md](docs/files.md) ("The clip description"). The clip's files
+of the project's owner, a palm clip by another designer, are **not shipped
+with easybite** and are kept out of the repository until the licence of that
+design has been checked.
+
+**The scale factor.** A clip is scaled by a typed factor, 0.5 to 2.0. The
+interface and the command line suggest the one that makes the clip suit the
+model hand's length (1.00 for the example band on the default hand); leaving
+the field empty uses that. A factor outside 0.5 to 2.0, or text, is refused
+with the limits named, and nothing is built.
+
+**The band's place.** The band sits 35 mm from the palm's centre toward the
+fingers by default (`holder.band_toward_fingers_mm`; at 25 mm the model's
+thumb passes through the example band). Its closed end is on the thumb
+side unless you choose the little-finger side, and is moved off the palm's
+edge until it clears the palm.
+
+**The fit line.** The interface draws the band on the model hand as soon as
+you change the clip, the scale factor, the side or the position, and writes
+a line under it, for example for the example band at scale 1.00:
+
+```
+gap 24.0 mm for a palm 27.5 mm thick; inner length 90 mm for a palm 81 mm broad
+```
+
+The gap is the room between the plate and the arm, to be compared with the
+palm's thickness; the inner length is the room inside the closed end, to be
+compared with the palm's breadth. A gap smaller than the palm means the
+clip must spring open to go on; a larger one, that it hangs loose. The
+band's own warnings appear under the line (below).
+
+**In the interface**, under **Holder** in the setup column, choose the clip
+(or add yours with "+ add"), type a scale factor, choose the closed end's
+side and the band's position; "edit holder settings" changes the pocket and
+screw numbers (clearance, wall, screw size and the rest, each with its
+source). Score a pose and watch it (a row of the results table), then press
+**Generate holder for your pose**. The holder is built for the run that
+produced the pose you are watching, whatever the setup column says now, and
+the solved bites are replayed with it attached. It is then drawn in place of
+the band, on the hand, in the playback, and the replay's result is written
+under the buttons: either "The holder clears the dish, table and body
+through every replayed bite." or a hit, with the thing hit, the food
+position, the phase of the bite and the depth in millimetres.
+**Download holder files** saves a zip of the files described in
+[docs/files.md](docs/files.md) ("Holder files"): `holder.stl`, `screw.stl`,
+`pocket-test.stl`, `holder.json` and `README.txt`.
+
+**On the command line**:
+
+```
+uv run easybite holder --pose 60,36.5,37.7,67.1,-49.7,-23.7 --out my-holder
+uv run easybite holder --result my-result/result.json --label "your pose" --out my-holder
+uv run easybite pocket-test --out my-test
+```
+
+The first builds the holder for a typed pose (with the common options of
+`easybite score` for the run, and `--clip`, `--scale`, `--closed-end`,
+`--band-position`, and `--set holder.KEY=VALUE` for the pocket and screw
+numbers). The second takes the run and the pose from a saved `result.json`
+(from `easybite score --out`), and also replays its solved bites. The
+third writes the pocket test piece, the screw and the utensil, with no
+pose, to **print first**: if the utensil goes into the test piece and the
+screw holds it against a pull by hand, the pocket's clearance is right; if
+not, change `holder.clearance_mm` (or the thread's) and print again. A
+refused holder writes no file; it prints the reason, and the exit code is 0
+(as for "no movement found").
+
+**What is checked.** For the pose, the holder is checked for: the utensil
+not intersecting the holder, lying against one exact wall and the pocket's
+closed end with the clearance on its other sides, and drawing out straight
+along its handle; a pocket wall at least `holder.wall_mm` thick between the
+utensil and the hand, which keeps `holder.skin_clearance_mm` from the skin
+(except where the bridge meets the band); a solid path from the band to the
+pocket; the screw being reachable. The result is always one closed solid (or
+nothing is written). It is **not checked for strength**.
+
+**Refusals.** These are answers, not faults, and they are not tuned away: no
+setting or default is changed to make a pose build. A pose is refused for
+the utensil passing through the fingers (level 1 rejects it too), for the
+utensil passing through the band (cutting it in two, or leaving it too
+thin), for a pocket wall thinner than `holder.wall_mm` between the utensil
+and the hand (a handle on the skin), for the screw's room meeting the hand or
+the band on both sides, for no solid path from the band to the pocket, or
+for the bridge being too narrow. Each has its own sentence, listed in
+[docs/holder-validation.md](docs/holder-validation.md).
+
+**Warnings.** A holder that is built can still carry warnings, in the
+interface, in `README.txt` and in `holder.json`:
+
+- *The band overlaps the model hand by N mm: a real clip would spring open
+  by about that much.* At scale 1.00 the example band overlaps the model
+  hand by 3.5 mm (its arm is 3.5 mm too close to the plate for the model's
+  palm), and the owner's clips by about 5.9 mm, so **this warning appears by
+  default** until the scale factor is raised or `holder.warn_overlap_mm` is
+  changed. The band is taken as it is in the file; a real clip springs open
+  by that amount.
+- *The band is N mm thick in places after scaling*, when it is thinner than
+  the wall.
+- *The pocket is fused to the clip's springy arm*, with the distance the
+  utensil may sit from the scored pose, when the bridge joins the arm (poses
+  behind the hand).
+- *The handle seat is N mm from the band*, for a bridge longer than
+  `holder.warn_bridge_mm`.
+- *The screw is on the handle's side toward the hand*, when there was no
+  room on the other side.
+
+**Notices.** Every holder's report repeats the model notice, says "Nothing
+here is checked for strength.", that tightening the screw may need a helper,
+and, for the example spoon and fork, that printed plastic is not food-safe by
+default. The movement was solved without the holder's weight (about 34 g for
+the example band, spoon and pose A of the owner checkpoint): the report says
+so.
+
+**What this has and has not been through.** The holder generator has been
+run on 2026-12-19 against the first eight of its acceptance checks, in
+[docs/holder-validation.md](docs/holder-validation.md): that file records
+each outcome, with the failures. A printed holder has not been tried on a
+person: the print test (does the printed spoon go in and does the screw
+hold it) and the worn test are with the project's owner and are recorded
+there as pending. A holder built on a clip of the owner's own failed with an
+error in every case tried (see that file); the example band does not.
+
 ## What the measures mean
 
 Each pose gets one row. Every number is the worst over the whole bite and
@@ -317,6 +460,27 @@ that do not match the studies (second and third points). In full in
   not been tested. Nobody has yet used the interface's whole flow at a
   desktop and checked it.
 
+**What the holder generator leaves out.**
+
+- The holder's strength, how it grips under load and how it presses on the
+  hand are not simulated. The bite is solved with the utensil alone; the
+  holder's weight is not in it.
+- The clearances, the wall, the screw's size and thread and every other
+  holder number are estimates ([docs/sources.md](docs/sources.md)); none has
+  been tried in a printed part yet. The print test is pending
+  ([docs/holder-validation.md](docs/holder-validation.md)).
+- The band is taken as it is in the clip's file. A real clip springs open to
+  fit a hand; the model hand does not, and the overlap is only warned about.
+- The replay sees the dish, the table and the body as the model has them,
+  with convex stand-ins slightly larger than the holder. It is a warning to
+  look at, not a proof of clearance.
+- The model hand is rigid: fingers and thumb do not move, so a holder that
+  needs the fingers to close or open is not modelled.
+- A holder built on a clip of the project owner's own (not shipped) failed
+  with an error in every case tried, because of how that clip's mesh was
+  repaired; the example band does not. See
+  [docs/holder-validation.md](docs/holder-validation.md).
+
 **Other limits.** One bite is simulated, with one arm (right or left).
 Only a plate and a bowl are modelled. The interface runs on your own
 computer for one person at a time. It has no login and is meant for use
@@ -336,6 +500,8 @@ untested.
 - [docs/solver-benchmark.md](docs/solver-benchmark.md): how long bites take
   to solve.
 - [docs/palm-frame.md](docs/palm-frame.md): the pose's six numbers.
+- [docs/holder-validation.md](docs/holder-validation.md): the holder
+  generator's acceptance checks, each with its outcome.
 - [docs/files.md](docs/files.md): every file easybite reads and writes.
 
 Every report repeats each number's source, so you can tell a measured
@@ -348,10 +514,15 @@ uv run pytest -m "not slow"
 uv run pytest
 ```
 
-The first runs the quick tests (627 tests, about a minute); the second
-runs all the usual tests, including ones that solve real bites (655 tests,
-18 minutes here). The comparison with published data runs only on request
-(`uv run pytest -m validation`) and takes about 5.5 hours.
+The first runs the quick tests (866 tests, about three minutes); the
+second runs all the usual tests, including ones that solve real bites (897
+tests, 21 minutes here). The holder generator's own test files
+(`tests/test_holder_*.py`, 164 tests) take about a minute and a half. The
+comparison with published data runs only on request
+(`uv run pytest -m validation`) and takes about 5.5 hours; the holder's
+acceptance checks (`uv run pytest -m validation -k holder`, 15 tests) take
+about two minutes and write what they measured under
+`results/holder-validation/` ([docs/holder-validation.md](docs/holder-validation.md)).
 
 ## Licence
 

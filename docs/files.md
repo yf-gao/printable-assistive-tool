@@ -3,9 +3,11 @@
 This page describes every file you give easybite and every file it writes:
 
 - [the utensil description](#the-utensil-description) (a `.toml` beside your utensil's STL),
+- [the clip description](#the-clip-description) (a `.toml` beside the STL of a palm clip, for the holder),
 - [a condition file](#a-condition-file) (a person's limits),
 - [the result file](#the-result-file-resultjson) (`result.json`, with `report.html` beside it),
-- [the reference export](#the-reference-export) (the hand and the utensil at a pose, for your CAD tool).
+- [the reference export](#the-reference-export) (the hand and the utensil at a pose, for your CAD tool),
+- [holder files](#holder-files) (what `easybite holder` and "Generate holder" write: the holder, the screw, a test piece and the numbers).
 
 All of them are plain text, except the STL meshes. Files you write are
 [TOML](https://toml.io); files easybite writes for other programs are JSON.
@@ -83,6 +85,96 @@ To use your own utensil:
 - **In the interface**, click "+ add" under Utensil and choose both files
   together (at most 20 MB each). They are copied into your own easybite
   folder (below) and listed beside the spoon and the fork from then on.
+
+## The clip description
+
+The holder generator needs a palm clip to build on: a band that closes
+around the palm (a plate on the palm, a springy arm on the back of the hand
+and a closed end joining them). A clip is two files, as a utensil is: its
+shape as an STL file, and a description with the same name and the
+extension `.toml`, in the same folder. The clip may have its own utensil
+holder in it (a pocket, a clamp); the description says which part of the
+STL to cut away, and easybite builds its own pocket and screw in its place.
+
+```
+my-clip/
+  my-clip.stl
+  my-clip.toml
+```
+
+All points are in the STL file's own coordinates and `units`: read them off
+the model in your CAD tool.
+
+| field | what it is |
+|---|---|
+| `units` | the unit of the STL file and of every point, length and box below: `"mm"`, `"cm"`, `"m"` or `"inch"`. A clip that comes out shorter than 30 mm or longer than 300 mm after `units` is applied is refused with a message that asks you to check `units`. |
+| `hand_length` | a number: the hand length the clip is meant for, in `units`. The scale factor the interface and the command line suggest is the model hand's length divided by this, rounded to 0.01. |
+| `palm_point` | `[x, y, z]`: the point on the plate's inner face (the face that lies on the palm) at the middle of the band. The clip is placed so that this point is at the band's position on the palm. |
+| `out_of_palm` | `[x, y, z]`: the direction the plate's inner face points, away from the hand (it need not have length 1). |
+| `toward_closed_end` | `[x, y, z]`: the direction from the band's middle to its closed end. It must be at right angles to `out_of_palm`, within 1°. |
+| `cut` | a list of boxes, `{ min = [x, y, z], max = [x, y, z] }`, that are removed from the STL: the clip's own utensil holder. `cut = []` for a clip that has none. Each box needs `min` below `max` in every axis. The cut must leave one piece, must not remove the whole clip, and (unless the list is empty) must remove something. |
+| `attach` | the parts the pocket's bridge may join: any of `"plate"`, `"closed_end"` and `"arm"`. At least one. |
+| `[parts]` | three boxes, `plate`, `closed_end` and `arm`, each `{ min = [x, y, z], max = [x, y, z] }`, which together split the band (after the cut) into its three parts. Every piece of the band must lie in exactly one box (within 0.1% of its volume), and each box must hold some of it. |
+
+No other fields are allowed. These are your own statements about your
+clip, so they carry no `source`. easybite checks the file when it loads it,
+before anything is built: a description that is wrong (the two directions
+not at right angles, a box that removes nothing or everything, `units` that
+make the clip the wrong size) is refused with a message that names the
+field. The STL is repaired as a utensil's is (small cracks are closed); it
+must then be one closed solid.
+
+**The clip frame.** easybite works in a frame fixed to the clip: the origin
+is `palm_point`; **y** is `out_of_palm` (the plate lies at y ≥ 0 and the
+arm at y < 0); **z** is `toward_closed_end`, made exactly at right angles to
+y; **x** is y × z, which points toward the fingers on a right hand. The
+band is put on the model hand with that frame on the palm frame
+([palm-frame.md](palm-frame.md)), scaled by the scale factor about the
+origin.
+
+The example band shipped with easybite
+(`src/easybite/data/clips/example-band.toml`, built by
+`tools/make_example_band.py`) is a plain band with no utensil holder:
+a plate 3.5 mm thick, an arm 2.5 mm thick 24 mm below it, 78 mm long and
+25 mm wide, joined by a half-ring closed end, with a strap slot through each
+free end. Its mesh is already in the clip frame, so `palm_point` is the
+origin:
+
+```toml
+# Example palm-clip band shipped with easybite, built by tools/make_example_band.py.
+# It has no utensil holder, so nothing is cut away. The mesh is already in the clip frame.
+units = "mm"
+hand_length = 183.6                      # the hand length this clip suits: level 1's default hand
+palm_point = [0, 0, 0]                   # on the plate's inner face, at the band's centre
+out_of_palm = [0, 1, 0]                  # the plate's inner face's normal, pointing away from the hand
+toward_closed_end = [0, 0, 1]
+cut = []                                 # no utensil holder
+attach = ["plate", "closed_end", "arm"]
+
+[parts]                                  # boxes that split the band into its parts
+plate = { min = [-20, -12, -50], max = [20, 10, 39] }
+closed_end = { min = [-20, -40, 39], max = [20, 10, 70] }
+arm = { min = [-20, -40, -50], max = [20, -12, 39] }
+```
+
+A clip with its own utensil holder needs `cut` as well: one box, or
+several, around the holder, in the STL's own coordinates. For example,
+`cut = [{ min = [31, -10, -1], max = [50, 100, 30] }]` removes everything of
+the STL inside that box (the box is not placed relative to `palm_point`).
+The cut is made before the band is moved into the clip frame, and the
+`[parts]` boxes are then applied to what is left. The owner's own clips,
+which have a holder of this kind, are not shipped with easybite (see the
+README).
+
+To use a clip of your own:
+
+- **On the command line**, give the STL's path:
+  `uv run easybite holder --clip my-clip/my-clip.stl --pose ... --out DIR`.
+  The description is read from the `.toml` beside it.
+- **In the interface**, click "+ add" under Clip in the holder group and
+  choose both files together (at most 20 MB each). They are copied into
+  your own easybite folder (below) and listed beside the example band from
+  then on.
 
 ## A condition file
 
@@ -184,8 +276,8 @@ name on the command line.
 
 ### Your own easybite folder
 
-Saved conditions and added utensils are kept in
-`~/.config/easybite/` (`conditions/` and `utensils/` inside it). Set the
+Saved conditions, added utensils and added clips are kept in
+`~/.config/easybite/` (`conditions/`, `utensils/` and `clips/` inside it). Set the
 environment variable `EASYBITE_CONFIG_DIR` to use another folder.
 
 ## The result file (`result.json`)
@@ -635,3 +727,68 @@ These results come from a model that uses typical condition values which have no
 `notes` holds the note about the table when a strength is reduced. A
 condition file or a utensil of your own is kept in `pose.json` too, named
 by its file name.
+
+## Holder files
+
+`easybite holder ... --out DIR` and "Download holder files" in the interface
+(a zip, `easybite-holder.zip`, of the same files) write five files for a
+holder that was built:
+
+| file | what it is |
+|---|---|
+| `holder.stl` | the holder: the band, the pocket for the utensil's handle, the bridge joining them and the threaded hole for the screw, as one closed solid |
+| `screw.stl` | the printed screw that presses the handle into the pocket, one closed solid in its own frame, ready to print |
+| `pocket-test.stl` | the pocket and its threaded boss alone, with no band: a small piece to print first, to check that the utensil goes in and that the screw turns |
+| `holder.json` | every number below, for programs |
+| `README.txt` | the same in plain sentences, with the replay's hits (when there are any) first |
+
+Every mesh is in millimetres. `holder.stl` is in the palm frame
+([palm-frame.md](palm-frame.md)), the same frame as the
+[reference export](#the-reference-export)'s `hand.stl`, so the two can be
+opened together: for a left arm the holder is mirrored, as the reference
+export's hand is. `screw.stl` and `pocket-test.stl` are not mirrored for a
+left arm (the screw is the same part for both hands). A holder that was
+refused, or ended in an error, **writes no file at all**: the reason is
+printed (command line) or shown (interface) instead.
+
+`easybite pocket-test --out DIR` writes the test piece, the screw and the
+utensil (`pocket-test.stl`, `screw.stl`, `utensil.stl`, in millimetres, the
+utensil in its own frame) without any pose, to print and check the fit
+before a holder is built; `--set holder.KEY=VALUE` changes a setting of the
+pocket or the screw (for example `holder.clearance_mm=0.4`).
+
+The files hold no time stamps, and every mesh is put in a fixed order before
+it is written, so the same input gives the same bytes (the zip's entries
+have the fixed date 1980-01-01). The command line and a script in the same
+checkout gave the same bytes in the check recorded in
+[holder-validation.md](holder-validation.md).
+
+### `holder.json`
+
+Keys are sorted; numbers are rounded to six decimals.
+
+| key | what it is |
+|---|---|
+| `outcome` | `"built"` for any file that exists (a refused or failed holder writes none) |
+| `reason` | one sentence: `"The holder was built."` |
+| `warnings` | a list of sentences, empty when there are none. They are the ones in the README's "Make a holder" section. |
+| `pose` | the six pose numbers (`toward_fingers_mm`, `out_of_palm_mm`, `toward_thumb_mm`, `swing_toward_fingers_deg`, `tilt_up_deg`, `roll_deg`), as in `result.json` |
+| `config` | the run the pose was scored with (person, conditions, utensil, scene, scoop styles), as in `result.json`'s `config`; a utensil of your own is named by its file name only |
+| `request` | what the holder was built from besides the run: `clip` (`"example"`, or the clip's STL file name), `scale` (the scale factor used), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm) and `overrides` (the holder settings you changed, `{}` if none) |
+| `settings` | every holder setting, each as `{ "value": ..., "source": ... }`; the source is `"estimate"` or `"definition"` as in [sources.md](sources.md), or `"user"` for one you changed |
+| `band_fit` | the band on the model hand: `gap_mm` (the plate to the arm at the band's centre), `palm_thickness_mm`, `inner_length_mm` (inside the closed end to the plate's far end), `palm_breadth_mm`, `overlap_mm` (the deepest the band lies inside the model hand; 0 when it does not) and `thinnest_mm` (the band's thickness: the 5th percentile over sampled points, since single rays at sharp edges read too thin) |
+| `mass_g` | the holder's mass, from its volume and `holder.density_g_cm3` |
+| `mass_note` | a sentence: the movement was solved without the holder's weight (and that weight, in grams) |
+| `band_to_seat_mm` | the distance from the band to the handle seat |
+| `attaches_to` | the band parts (`"plate"`, `"closed_end"`, `"arm"`) the bridge joins |
+| `screw_side` | `"away from the hand"` or `"toward the hand"` |
+| `replay` | the replay of the solved bite with the holder attached, or `null` when no movement was given (a pose typed by hand): `outcome` (`"clear"`, `"hits"` or `"not_done"`), `reason` and `hits`, a list of `{ against, dish, from_edge_cm, sideways_cm, phase, time_s, depth_mm }`, deepest first, one for each food position and thing hit; `against` is one of `rim`, `dish_floor`, `table`, `trunk`, `head`, `upper_arm`, `forearm` |
+| `notices` | the model notice, then `"Nothing here is checked for strength."`, `"Tightening the screw may need a helper."` and, for the example spoon and fork, that printed plastic is not food-safe by default |
+| `mirrored` | `true` for a left arm: the holder is the right arm's mirrored in z, with a right-handed thread (the screw is the same part) |
+
+A saved `result.json` and a pose's label are enough to build the holder
+afterwards, with the solved movements replayed:
+`easybite holder --result my-result/result.json --label "your pose" --out DIR`.
+For a pose typed with `--pose`, `replay` is `null`: nothing was solved, so
+nothing is replayed.
+
