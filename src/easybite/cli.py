@@ -24,6 +24,8 @@ the option with a following value that starts like a number, which argparse
 would otherwise take for an option. The ``--out`` and ``--export-reference``
 folders are created once the run and pose have been checked and before
 anything is solved, so a folder that cannot be made stops the run at once.
+``holder`` is the exception: its ``--out`` folder is made only for a holder
+that was built, after it was built, so a refusal or an error leaves no folder.
 
 Importing this module sets the thread-count variables to one
 (``threads.one_numerical_thread``) before its own imports load NumPy,
@@ -41,6 +43,7 @@ import argparse
 import math
 import re
 import sys
+import tempfile
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -339,6 +342,12 @@ def _holder_request(args: argparse.Namespace, holder_sets: Sequence[str]):
 
 
 def _holder(args: argparse.Namespace) -> int:
+    """Build the holder; only a built holder makes the ``--out`` folder and writes its files.
+
+    The folder is made after the request is checked and the holder generated, so a mistake in what was asked
+    (exit 2), a refused holder (exit 0) and an error (exit 1) leave no folder behind. A run taken from a saved
+    result reads its own conditions from a scratch folder that is removed at the end.
+    """
     from easybite.holder.assemble import generate_holder
     from easybite.holder.output import pose_from_result_file, write_holder
     from easybite.holder.replay import movements_from_file, replay
@@ -347,26 +356,29 @@ def _holder(args: argparse.Namespace) -> int:
     run_sets = [text for text, key in overrides if not key.startswith("holder.")]
     if (args.pose is None) == (args.result is None):
         raise ConfigError("give either --pose or --result with --label")
-    if args.pose is not None:
-        if args.label is not None:
-            raise ConfigError("--label goes with --result; it cannot be given with --pose")
-        cfg, pose, entry = _config(argparse.Namespace(**{**vars(args), "set": run_sets})), _pose(args.pose, "--pose"), None
-    else:
-        if args.label is None:
-            raise ConfigError("--result needs --label, the label of the pose in the result file")
-        if given := _given_common(args, run_sets):
-            raise ConfigError(f"{_HOLDER_RUN_OPTIONS} (given: {', '.join('--' + g.replace('_', '-') for g in given)})")
-        cfg, pose, entry = pose_from_result_file(Path(args.result), args.label)
-    request = _holder_request(args, holder_sets)
-    out = _make_folder(args.out, "--out")
-    holder = generate_holder(cfg, pose, request)
-    run = None if entry is None else replay(cfg, holder, movements_from_file(entry))
-    print(holder.reason)
-    for warning in holder.warnings:
-        print(f"Warning: {warning}")
-    print(_NO_REPLAY if run is None else run.reason)
-    for path in write_holder(out, holder, run):
-        print(f"Wrote {path}")
+    with tempfile.TemporaryDirectory(prefix="easybite-holder-") as scratch:
+        if args.pose is not None:
+            if args.label is not None:
+                raise ConfigError("--label goes with --result; it cannot be given with --pose")
+            cfg = _config(argparse.Namespace(**{**vars(args), "set": run_sets}))
+            pose, entry = _pose(args.pose, "--pose"), None
+        else:
+            if args.label is None:
+                raise ConfigError("--result needs --label, the label of the pose in the result file")
+            if given := _given_common(args, run_sets):
+                raise ConfigError(f"{_HOLDER_RUN_OPTIONS} (given: {', '.join('--' + g.replace('_', '-') for g in given)})")
+            cfg, pose, entry = pose_from_result_file(Path(args.result), args.label, Path(scratch))
+        request = _holder_request(args, holder_sets)
+        holder = generate_holder(cfg, pose, request)
+        run = None if entry is None else replay(cfg, holder, movements_from_file(entry))
+        print(holder.reason)
+        for warning in holder.warnings:
+            print(f"Warning: {warning}")
+        print(_NO_REPLAY if run is None else run.reason)
+        if holder.outcome == "built":
+            out = _make_folder(args.out, "--out")
+            for path in write_holder(out, holder, run):
+                print(f"Wrote {path}")
     return 1 if holder.outcome == "error" else 0
 
 

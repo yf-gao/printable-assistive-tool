@@ -25,11 +25,14 @@ The order of work:
    before its thread is cut.
 6. **Checks** (``checks.py``, design section 5.7), in order, the first that applies being the reason: the way in
    cuts the band in two; it leaves the band thinner than the wall; a pocket wall thinner than the wall ends near
-   the hand; the solid is more than one piece; the bridge is too narrow.
+   the hand; the solid is more than one piece; the bridge is too narrow; the holder less the band goes deeper into
+   the model hand than the band's own overlap (``fit.overlap_mm``, with ``WALL_TOLERANCE_MM``), which within the
+   footprint the bridge could otherwise do.
 7. **Thread.** The threaded hole is cut last. Anything that is not one closed solid is an error, as is any
-   exception the libraries raise; a ``ConfigError`` (the user's input) is raised as it is.
+   exception the libraries raise, from building the model and placing the band onward; a ``ConfigError`` (the
+   user's input) is raised as it is.
 
-Warnings are given for refused holders too, wherever their numbers exist.
+Warnings are given for refused holders too, wherever their numbers exist (none when the band could not be placed).
 """
 
 from __future__ import annotations
@@ -45,10 +48,11 @@ import numpy as np
 import trimesh
 
 from easybite.evaluate import REJECTED_REASON, RunConfig, _utensil, build, passes_through_hand, run_defaults
-from easybite.holder.band import BandPlacement, PlacedBand, check_scale, keep_out, place_band, prefill_scale
+from easybite.holder.band import (BandPlacement, PlacedBand, check_scale, keep_out, model_hand, place_band,
+                                  prefill_scale)
 from easybite.holder.checks import (  # noqa: F401  (the sentences are part of this module's interface)
-    BAND_CUT_IN_TWO, BAND_OVERLAPS, BAND_THIN, BAND_TOO_THIN, BRIDGE_TOO_NARROW, LONG_BRIDGE, NEAR_HAND_MM,
-    NO_ROOM_FOR_POCKET, NOT_CLOSED, NOT_ONE_PIECE, ON_THE_ARM, ON_THE_ARM_MOVES, SCREW_TOWARD_HAND,
+    BAND_CUT_IN_TWO, BAND_OVERLAPS, BAND_THIN, BAND_TOO_THIN, BRIDGE_IN_HAND, BRIDGE_TOO_NARROW, LONG_BRIDGE,
+    NEAR_HAND_MM, NO_ROOM_FOR_POCKET, NOT_CLOSED, NOT_ONE_PIECE, ON_THE_ARM, ON_THE_ARM_MOVES, SCREW_TOWARD_HAND,
     SCREW_UNREACHABLE, WALL_TOLERANCE_MM, band_cut, bridge_narrowest, depth_into, pocket_wall, warnings)
 from easybite.holder.clip import PARTS, Clip, example_clip, load_clip
 from easybite.holder.pocket import Pocket, build_pocket
@@ -91,7 +95,7 @@ class Holder:
     cfg: RunConfig
     request: HolderRequest
     settings: HolderSettings
-    band: PlacedBand
+    band: PlacedBand | None                   # None only for an error raised before the band was placed
     holder: trimesh.Trimesh | None            # palm frame mm, mirrored for a left arm, canonical
     screw: trimesh.Trimesh | None             # canonical, the screw's own frame
     test_piece: trimesh.Trimesh | None        # canonical, the utensil frame
@@ -206,8 +210,10 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     """The holder for ``cfg``'s person, hand and utensil at ``pose``: built, refused with its reason, or an error.
 
     A malformed request (a holder setting, the clip, the scale factor or the band's position) raises
-    ``ConfigError`` before anything is built; so does a screw setting that cannot be printed. Any other exception
-    raised while building (from ``manifold3d`` or ``trimesh``, say) is the outcome ``"error"``.
+    ``ConfigError`` before anything is built; so does a screw setting that cannot be printed, and any other
+    ``ConfigError`` raised later (the utensil's or the clip's files, a band that cannot be placed). Any other
+    exception raised while building, from building the model and placing the band onward (from ``manifold3d`` or
+    ``trimesh``, say), is the outcome ``"error"``.
     """
     defaults = run_defaults(cfg)
     settings = holder_settings(defaults, dict(request.overrides))
@@ -219,22 +225,20 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     toward = settings.band_toward_fingers_mm if request.toward_fingers_mm is None else request.toward_fingers_mm
     if isinstance(toward, bool) or not isinstance(toward, numbers.Real) or not math.isfinite(toward):
         raise ConfigError(f"band position toward the fingers: must be a finite number of millimetres, got {toward!r}")
-    utensil = _utensil(cfg.utensil)
-    sim = build(cfg)
-    band = place_band(clip, BandPlacement(scale, request.closed_end, toward), sim, settings)
     T = pose_matrix(pose)
     T[:3, 3] *= 1000.0
     seat = T[:3, 3]
     left = cfg.person.arm == "left"
     s = settings
+    band: PlacedBand | None = None          # placed in the ``try`` below, so a fault there is an error too
 
     # What is known of the holder so far; the warnings use whatever exists.
     known: dict = dict(band_to_seat_mm=None, attaches_to=(), screw_side=None, footprint_centre=None,
                        thread_placement=None)
 
     def result(outcome, reason, *, right_solid=None, holder=None, screw=None, test_piece=None, mass=None) -> Holder:
-        found = warnings(band.fit, s.wall_mm, s.warn_overlap_mm, s.warn_bridge_mm, known["band_to_seat_mm"],
-                         known["attaches_to"], known["screw_side"])
+        found = () if band is None else warnings(band.fit, s.wall_mm, s.warn_overlap_mm, s.warn_bridge_mm,
+                                                 known["band_to_seat_mm"], known["attaches_to"], known["screw_side"])
         return Holder(outcome=outcome, reason=reason, warnings=found, pose=pose, cfg=cfg, request=request,
                       settings=settings, band=band, holder=holder, screw=screw, test_piece=test_piece,
                       right_solid=right_solid, mass_g=mass, **known)
@@ -313,6 +317,9 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         narrowest = bridge_narrowest(right_solid, chosen.block, band.solid, centroid, np.asarray(centre))
         if narrowest is not None and narrowest < s.bridge_min_area_mm2:
             return refused(BRIDGE_TOO_NARROW.format(a=narrowest, min=s.bridge_min_area_mm2))
+        into_hand = depth_into(model_hand(sim), right_solid - band.solid)
+        if into_hand > band.fit.overlap_mm + WALL_TOLERANCE_MM:
+            return refused(BRIDGE_IN_HAND.format(d=into_hand, o=band.fit.overlap_mm))
 
         # 6. The thread, cut last: after the mirror for a left arm, from a right-handed thread.
         solid = right_solid.mirror((0.0, 0.0, 1.0)) if left else right_solid
@@ -332,6 +339,9 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
                       test_piece=closed["test piece"], mass=mass)
 
     try:
+        utensil = _utensil(cfg.utensil)
+        sim = build(cfg)
+        band = place_band(clip, BandPlacement(scale, request.closed_end, toward), sim, settings)
         return attempt()
     except ConfigError:
         raise

@@ -46,10 +46,13 @@ band's key, which holds them, is unchanged.
 holder for the watched pose: ``generate_holder`` with the setup the run was
 started with (``RunState.cfg``, never the setup shown now) and the HOLDER
 fields as they are typed, then ``replay`` of the pose's found movements, both
-in a thread (``run.io_bound``). The outcome lines (``holder_words``) appear
+in a thread (``run.io_bound``); the replay reads the pose's movements as
+``result.json`` keeps them, as ``easybite holder --result`` does, so both give
+the same files. The outcome lines (``holder_words``) appear
 under the buttons. A built holder is drawn on the hand in place of the band
 while a run is played (not on the idle view of the setup, whose hand may
-differ), and "Download holder files" gives its zip. Watching another pose, or
+differ), and "Download holder files" gives its zip (only while that pose is
+still the one watched). Watching another pose, or
 starting a run, clears it and the band is drawn again. What a page holds of it
 is its ``HolderState``.
 """
@@ -79,10 +82,10 @@ from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, H
                                 run_pose, to_config, to_holder_request)
 from easybite.holder.assemble import Holder, generate_holder
 from easybite.holder.output import HOLDER_ZIP, holder_zip
-from easybite.holder.replay import Replay, movements_from_result, replay
+from easybite.holder.replay import Replay, movements_from_file, replay
 from easybite.model import SimModel
 from easybite.pose import Pose
-from easybite.report import YOUR_POSE, notices, pose_words, search_extra, search_rows
+from easybite.report import YOUR_POSE, notices, pose_entry, pose_words, search_extra, search_rows
 from easybite.scene import dish_points
 from easybite.search import SearchProgress, SearchResult, nondominated, search
 from easybite.solver import phase_at
@@ -140,15 +143,18 @@ def _search(cfg: RunConfig, pose: Pose, progress, cancel: threading.Event) -> Se
     return search(cfg, baseline=pose, progress=progress, cancel=cancel)
 
 
-def _generate(cfg: RunConfig, r: PoseResult, request) -> tuple[Holder, Replay | None, object]:
+def _generate(cfg: RunConfig, label: str, r: PoseResult, request) -> tuple[Holder, Replay | None, object]:
     """Build the holder for ``r``'s pose with ``cfg`` and, if built, replay ``r``'s movements with it attached.
 
-    Also the mesh the 3D view draws for it (``holder_shape``): all of it is slow work, done in a thread.
+    The movements are the ones ``result.json`` keeps for the pose (``report.pose_entry``, one sample every 0.1 s),
+    read back as ``easybite holder --result`` reads them (``movements_from_file``), so the page and the command
+    line give the same replay and the same ``holder.json`` for the same run and pose. Also the mesh the 3D view
+    draws for it (``holder_shape``): all of it is slow work, done in a thread.
     """
     holder = generate_holder(cfg, r.pose, request)
     if holder.outcome != "built":
         return holder, None, None
-    return holder, replay(cfg, holder, movements_from_result(r)), holder_shape(holder)
+    return holder, replay(cfg, holder, movements_from_file(pose_entry(cfg, label, r))), holder_shape(holder)
 
 
 class Runs:
@@ -504,7 +510,7 @@ class _Page:
         holder = rep = shape = None
         error = ""
         try:
-            holder, rep, shape = await threads.io_bound(_generate, run_state.cfg, r, request)
+            holder, rep, shape = await threads.io_bound(_generate, run_state.cfg, run_state.watching, r, request)
         except ConfigError as e:
             error = f"The holder could not be generated: {e}"
         except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in the handler
@@ -543,8 +549,10 @@ class _Page:
         return {REFERENCE_ZIP: await threads.io_bound(reference_zip, run_state.cfg, r.pose, run_state.watching)}
 
     async def _holder_files(self) -> dict[str, bytes]:
-        hs = self.hs
-        if hs.holder is None or hs.holder.outcome != "built" or hs.running:
+        hs, run_state = self.hs, self.runs.state
+        watched = dict(run_state.rows).get(run_state.watching)
+        if (hs.holder is None or hs.holder.outcome != "built" or hs.running or run_state.running
+                or watched is None or hs.result is not watched):
             raise ConfigError("generate a holder for the watched pose to download its files")
         data = await threads.io_bound(holder_zip, hs.holder, hs.replay)
         if not data:

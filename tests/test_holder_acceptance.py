@@ -38,12 +38,12 @@ from easybite.holder.checks import BAND_CUT_IN_TWO, ON_THE_ARM
 from easybite.holder.clip import load_clip
 from easybite.holder.output import holder_report, holder_zip, write_holder
 from easybite.holder.pocket import handle_axes
-from easybite.holder.replay import (AGAINST, convex_pieces, movements_from_result, replay)
+from easybite.holder.replay import (AGAINST, convex_pieces, movements_from_file, movements_from_result, replay)
 from easybite.holder.settings import holder_settings
 from easybite.holder.solid import canonical, closed_solid, to_manifold, to_trimesh
 from easybite.person import Person, body_dims
 from easybite.pose import Pose
-from easybite.report import write_result_json
+from easybite.report import pose_entry, write_result_json
 from easybite.scene import SceneSetup
 from easybite.symbolic import params_of
 from easybite.utensil import UNITS_TO_M
@@ -416,13 +416,18 @@ def test_check_6_pose_a_is_reported_clear_or_as_a_hit_and_saved_for_the_playback
     folder.mkdir(parents=True, exist_ok=True)
     write_result_json(folder / "result.json", cfg, [("A", result)])
     files = [p.name for p in write_holder(folder / "holder", held, r)]
+    # what the interface and `easybite holder --result` replay: the samples result.json keeps, one every 0.1 s
+    stored = replay(cfg, held, movements_from_file(pose_entry(cfg, "A", result)))
     record("check-6-pose-A", {
+        "replay_from_the_saved_samples": {"outcome": stored.outcome, "reason": stored.reason,
+                                          "hits": [vars(h) for h in stored.hits]},
         "pose": pose_dict(POSE_A), "outcome": r.outcome, "reason": r.reason, "hits": [vars(h) for h in r.hits],
         "movements": [{"dish": m.dish, "from_edge_m": m.from_edge_m, "sideways_m": m.sideways_m,
                        "instants": len(m.times), "last_s": float(m.times[-1])} for m in movements],
         "closest_approach_15mm_pieces": coarse, "closest_approach_5mm_pieces": fine,
         "saved": {"result": "check-6-pose-A/result.json", "holder files": files}})
     assert r.outcome in ("clear", "hits") and r.reason
+    assert stored.outcome in ("clear", "hits") and stored.reason
     # the 15 mm pieces contain the holder and the 5 mm pieces are closer to it, so they cannot hit what the 15 mm clear
     if r.outcome == "clear":
         assert not fine["hits"]

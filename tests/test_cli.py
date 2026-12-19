@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import TEST_POSE, StandInSolver
+from conftest import TEST_POSE, StandInSolver, variant
 from easybite.cli import main
 from easybite.condition import list_presets, load_condition, save_condition
 from easybite.evaluate import PoseResult, RunConfig, evaluate_pose, run_defaults
@@ -514,8 +514,75 @@ def test_holder_command_with_a_pose(tmp_path, capsys):
 
 
 def test_holder_command_refused(tmp_path, capsys):
-    assert main(["holder", "--pose", pose_text(ON_SKIN), "--out", str(tmp_path)]) == 0
-    assert "No room for the pocket" in capsys.readouterr().out and not (tmp_path / "holder.stl").exists()
+    assert main(["holder", "--pose", pose_text(ON_SKIN), "--out", str(tmp_path / "o")]) == 0
+    assert "No room for the pocket" in capsys.readouterr().out
+    assert not (tmp_path / "o").exists()                 # a refused holder makes no folder
+
+
+def test_holder_command_error_makes_no_folder(tmp_path, capsys, monkeypatch):
+    from easybite.holder import assemble
+
+    def fault(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(assemble, "_bridge", fault)
+    assert main(["holder", "--pose", pose_text(BUILDS), "--out", str(tmp_path / "o")]) == 1
+    assert "RuntimeError: boom" in capsys.readouterr().out and not (tmp_path / "o").exists()
+
+
+def test_holder_command_bad_request_makes_no_folder(tmp_path, capsys):
+    assert main(["holder", "--pose", pose_text(BUILDS), "--set", "holder.wall_mm=-1", "--out", str(tmp_path / "o")]) == 2
+    assert "holder.wall_mm" in capsys.readouterr().err and not (tmp_path / "o").exists()
+
+
+def test_holder_command_refuses_a_utensil_that_is_not_the_saved_one(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "cfg"))
+    stl, toml = variant(tmp_path)
+    scene = SceneSetup(radius_cm=0)
+    result = tmp_path / "result.json"
+    write_result_json(result, RunConfig(utensil=str(stl), scene=scene), [("A", played_pose(pose=BUILDS, setup=scene))])
+    folder = tmp_path / "cfg" / "utensils"
+    folder.mkdir(parents=True)
+    (folder / stl.name).write_bytes(stl.read_bytes() + b"\n")     # the same name, other bytes
+    (folder / toml.name).write_text(toml.read_text())
+    code, out, err = cli(capsys, "holder", "--result", str(result), "--label", "A", "--out", str(tmp_path / "o"))
+    assert code == 2 and stl.name in err and "SHA-256" in err and not (tmp_path / "o").exists()
+
+
+def test_holder_command_refuses_a_malformed_movement(tmp_path, capsys, saved_result):
+    data = json.loads(saved_result.read_text())
+    del data["poses"][0]["points"][0]["joint_angles_deg"]
+    saved_result.write_text(json.dumps(data))
+    code, out, err = cli(capsys, "holder", "--result", str(saved_result), "--label", "your pose",
+                         "--out", str(tmp_path / "o"))
+    assert code == 2 and "result.json" in err and "joint_angles_deg" in err and "Traceback" not in err
+    assert not (tmp_path / "o").exists()
+
+
+def test_holder_command_takes_a_user_condition_from_the_result(tmp_path, capsys, monkeypatch):
+    # The user's condition (here, the hand's posture) is edited after the result was saved: the holder is built for
+    # the run as saved, so it comes out the same.
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "cfg"))
+    own = tmp_path / "cfg" / "conditions" / "my-hand.toml"
+    own.parent.mkdir(parents=True)
+
+    def mine(posture):
+        own.write_text(f'name = "My hand"\ndescription = "mine"\nhand_posture = "{posture}"\n', encoding="utf-8")
+
+    mine("relaxed")
+    scene = SceneSetup(radius_cm=0)
+    result = tmp_path / "result.json"
+    write_result_json(result, RunConfig(conditions=("my-hand",), scene=scene),
+                      [("A", played_pose(pose=BUILDS, setup=scene))])
+    args = ["holder", "--result", str(result), "--label", "A"]
+    first = cli(capsys, *args, "--out", str(tmp_path / "a"))
+    mine("gripping")                                  # level 1 rejects BUILDS with a gripping hand
+    second = cli(capsys, *args, "--out", str(tmp_path / "b"))
+    assert first[0] == second[0] == 0 and "The holder was built." in first[1]
+    assert first[1].replace(str(tmp_path / "a"), "OUT") == second[1].replace(str(tmp_path / "b"), "OUT")
+    for name in ("holder.json", "README.txt", "holder.stl"):
+        assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
+    assert json.loads((tmp_path / "a" / "holder.json").read_text())["config"]["conditions"] == ["my-hand"]
 
 
 def test_result_and_pose_together_refused(tmp_path):
@@ -569,7 +636,8 @@ def test_holder_closed_end_and_position(tmp_path):
     assert data["request"]["closed_end"] == "little_finger" and data["request"]["toward_fingers_mm"] == 30.0
 
 
-def test_holder_out_folder_that_cannot_be_made_stops_the_run(tmp_path, capsys):
+def test_holder_out_folder_that_cannot_be_made_is_a_mistake(tmp_path, capsys):
+    # The folder is made once the holder is built (so a refusal leaves none); one that cannot be made is exit 2.
     (tmp_path / "file").write_text("x")
     assert main(["holder", "--pose", pose_text(BUILDS), "--out", str(tmp_path / "file" / "sub")]) == 2
     assert "--out" in capsys.readouterr().err

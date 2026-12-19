@@ -107,23 +107,46 @@ def movements_from_result(r: PoseResult) -> list[Movement]:
     return out
 
 
+_POINT_KEYS = ("dish", "from_edge_cm", "sideways_cm", "times_s", "phases", "joint_angles_deg")
+
+
 def movements_from_file(pose_entry: Mapping) -> list[Movement]:
     """Every found point of a pose entry of ``result.json`` as a movement.
 
     The stored angles (degrees, one every 0.1 s and the last instant) are interpolated linearly onto the replay
-    grid. Each instant takes the stored phase of the stored instant at or before it.
+    grid. Each instant takes the stored phase of the stored instant at or before it. A point that cannot be read
+    (a key missing, lists of the wrong length) raises ``ValueError`` saying which point and what is wrong.
     """
+    points = pose_entry.get("points") if isinstance(pose_entry, Mapping) else None
+    if not isinstance(points, list):
+        raise ValueError("the pose has no list of points")
     out = []
-    for p in pose_entry["points"]:
-        if p["outcome"] != "found":
+    for n, p in enumerate(points, start=1):
+        if not isinstance(p, Mapping):
+            raise ValueError(f"point {n} is not a table")
+        if p.get("outcome") != "found":
             continue
-        stored = np.asarray(p["times_s"], dtype=float)
-        times = _grid(float(stored[-1]))
-        Q = np.column_stack([np.interp(times, stored, np.radians(np.asarray(p["joint_angles_deg"][name], dtype=float)))
-                             for name in JOINTS])
-        before = np.searchsorted(stored, times + _GRID_EPS_S, side="right") - 1
-        phases = tuple(p["phases"][i] for i in before)
-        out.append(Movement(p["dish"], p["from_edge_cm"] / 100.0, p["sideways_cm"] / 100.0, times, Q, phases))
+        missing = [key for key in _POINT_KEYS if p.get(key) is None]
+        if missing:
+            raise ValueError(f"point {n} was found but has no {', '.join(missing)}")
+        try:
+            stored = np.asarray(p["times_s"], dtype=float)
+            angles = p["joint_angles_deg"]
+            columns = [np.asarray(angles[name], dtype=float) for name in JOINTS]
+            if stored.ndim != 1 or len(stored) < 1 or len(p["phases"]) != len(stored) or \
+                    any(c.shape != stored.shape for c in columns):
+                raise ValueError("its times_s, phases and joint_angles_deg are not lists of the same length")
+            times = _grid(float(stored[-1]))
+            Q = np.column_stack([np.interp(times, stored, np.radians(c)) for c in columns])
+            before = np.searchsorted(stored, times + _GRID_EPS_S, side="right") - 1
+            phases = tuple(str(p["phases"][i]) for i in before)
+            movement = Movement(str(p["dish"]), float(p["from_edge_cm"]) / 100.0, float(p["sideways_cm"]) / 100.0,
+                                times, Q, phases)
+        except KeyError as e:
+            raise ValueError(f"point {n}: joint_angles_deg has no {e.args[0]}") from None
+        except (TypeError, ValueError, IndexError) as e:
+            raise ValueError(f"point {n}: {e}") from None
+        out.append(movement)
     return out
 
 

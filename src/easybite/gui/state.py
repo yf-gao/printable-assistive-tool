@@ -105,6 +105,11 @@ class FieldError(ConfigError):
         self.field = field
 
 
+def _band_position_default() -> float:
+    """The band's default position toward the fingers (mm): the ``[holder] band_toward_fingers_mm`` setting."""
+    return float(load_defaults()["holder"]["band_toward_fingers_mm"].value)
+
+
 @dataclass
 class GuiState:
     height_cm: float = 170.0; weight_kg: float = 65.0; arm: str = "right"
@@ -116,10 +121,11 @@ class GuiState:
     scoop_pitch: bool = True; scoop_roll: bool = True
     pose: Pose = Pose(0, 15, 20, 20, 0, 0)
     # The holder group: the clip ("example" or the path of an uploaded clip's STL), the scale factor (None: the
-    # prefilled one), the closed end's side, how far toward the fingers the band sits (mm), and the typed
-    # [holder] numbers (override key -> value). They are never part of the run.
+    # prefilled one), the closed end's side, how far toward the fingers the band sits (mm; by default the
+    # [holder] band_toward_fingers_mm setting), and the typed [holder] numbers (override key -> value). They are
+    # never part of the run.
     holder_clip: str = "example"; holder_scale: float | None = None; holder_closed_end: str = "thumb"
-    holder_toward_fingers_mm: float = 35.0
+    holder_toward_fingers_mm: float = field(default_factory=_band_position_default)
     holder_edits: dict[str, float] = field(default_factory=dict)
 
 

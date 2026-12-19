@@ -154,9 +154,10 @@ def build_pocket(utensil: Utensil, side: int, settings: HolderSettings) -> Pocke
     working_x = float(utensil.working_point[0]) * 1000.0
     if mouth_x > working_x - _WORKING_END_MARGIN_MM:
         seat_from_free_end = -free_end_x
-        raise ConfigError(f"the handle seat is {seat_from_free_end:.0f} mm from the handle's free end; the pocket "
-                          f"would reach the {'bowl' if utensil.kind == 'spoon' else 'tines'}. "
-                          "Put handle_seat nearer the handle's free end.")
+        raise ConfigError(f"the pocket would reach the {'bowl' if utensil.kind == 'spoon' else 'tines'}: the handle "
+                          f"seat is {seat_from_free_end:.0f} mm from the handle's free end and the pocket runs "
+                          f"holder.depth_beyond_seat_mm ({mouth_x:g} mm) past the seat. Put handle_seat nearer the "
+                          "handle's free end, or lower holder.depth_beyond_seat_mm.")
     centre, axes = _seat_section(solid)
     thick = axes[:, 2]
     shift = settings.clearance_mm * side * thick

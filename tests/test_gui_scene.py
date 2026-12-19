@@ -305,6 +305,8 @@ async def test_the_holder_group_has_every_part(user):
     await _band_shows(user, "gap 24.0 mm for a palm 27.5 mm thick; inner length")
     await user.should_see("for a palm 81 mm broad")
     await user.should_see("The band overlaps the model hand by")       # the band's own warning, the report's sentence
+    (note,) = [e for e in user.find(kind=ui.label).elements if e.text.startswith("The band overlaps the model hand by")]
+    assert "text-warning" not in note.classes and "text-orange-10" in note.classes      # legible, not pale yellow
     assert holder_object_count(user) == 1
     assert _number(user, "Scale factor").value is None and "1.0" in _number(user, "Scale factor").props["placeholder"]
 

@@ -34,6 +34,28 @@ def test_to_config():
 def test_nothing_ticked_means_healthy(): assert to_config(GuiState()).conditions == ("healthy",)
 
 
+def test_holder_fields_never_reach_the_run():
+    s = GuiState(holder_edits={"holder.wall_mm": 3.0}, holder_scale=1.2, holder_toward_fingers_mm=30.0)
+    assert to_config(s).overrides == ()
+    # a holder key typed among the run's own edits is refused beside it
+    with pytest.raises(FieldError, match="Holder group") as e:
+        to_config(GuiState(edits={"holder.wall_mm": 3.0}))
+    assert e.value.field == "holder.wall_mm"
+
+
+def test_the_band_position_defaults_to_the_holder_setting(monkeypatch):
+    # One source of truth: [holder] band_toward_fingers_mm, read when the state (or a placement) is made.
+    import easybite.gui.state as gui_state
+    import easybite.holder.band as band
+    from easybite.values import with_overrides
+    value = D["holder"]["band_toward_fingers_mm"].value
+    assert GuiState().holder_toward_fingers_mm == value and band.BandPlacement(1.0).toward_fingers_mm == value
+    moved = with_overrides(D, {"holder.band_toward_fingers_mm": 41.0})
+    monkeypatch.setattr(gui_state, "load_defaults", lambda: moved)
+    monkeypatch.setattr(band, "load_defaults", lambda: moved)
+    assert GuiState().holder_toward_fingers_mm == 41.0 and band.BandPlacement(1.0).toward_fingers_mm == 41.0
+
+
 def test_scoop_tick_boxes():
     assert to_config(GuiState()).scoop_styles == ("pitch", "roll") and to_config(GuiState(scoop_pitch=False)).scoop_styles == ("roll",)
     with pytest.raises(ConfigError, match="at least one scoop style"): to_config(GuiState(scoop_pitch=False, scoop_roll=False))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import zipfile
 from dataclasses import replace
@@ -9,9 +10,11 @@ from io import BytesIO
 
 import pytest
 
-from easybite.evaluate import RunConfig
+from easybite.condition import load_condition, save_condition, save_user_condition
+from easybite.evaluate import RunConfig, run_settings, saved_config
+from easybite.gui.state import GuiState, condition_to_save
 from easybite.holder.assemble import HolderRequest, generate_holder
-from easybite.holder.output import (HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, holder_report, holder_zip,
+from easybite.holder.output import (DEPTH_NOTE, HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, holder_report, holder_zip,
                                     pose_from_result_file, write_holder)
 from easybite.holder.replay import Hit, Replay
 from easybite.person import Person
@@ -110,6 +113,9 @@ def test_replay_in_the_report_and_the_readme_hits_first(tmp_path, built):
     first = next(i for i, line in enumerate(lines) if "rim" in line)
     assert first < next(i for i, line in enumerate(lines) if "Nothing here is checked for strength." in line)
     assert any(line.startswith("The holder was built.") for line in lines[:first])
+    # what a hit's depth means is said beside the hits
+    hit = next(i for i, line in enumerate(lines) if line.startswith("- It hits rim, 3.4 mm deep"))
+    assert lines[hit + 1] == DEPTH_NOTE and "collision margin" in DEPTH_NOTE
 
 
 def test_readme_gives_the_notices_and_the_files(tmp_path, built):
@@ -137,36 +143,116 @@ def saved_result(tmp_path):
     return path
 
 
-def test_pose_from_result_file(saved_result):
-    cfg, pose, entry = pose_from_result_file(saved_result, "your pose")
+def test_pose_from_result_file(saved_result, tmp_path):
+    cfg, pose, entry = pose_from_result_file(saved_result, "your pose", tmp_path / "scratch")
     assert cfg == RunConfig(scene=SMALL) and pose == BUILDS and entry["label"] == "your pose"
     assert entry["points"]
 
 
-def test_unknown_label(saved_result):
+def test_unknown_label(saved_result, tmp_path):
     with pytest.raises(ConfigError, match="no pose labelled 'Z'; the file has: your pose"):
-        pose_from_result_file(saved_result, "Z")
+        pose_from_result_file(saved_result, "Z", tmp_path)
 
 
 def test_unreadable_files(tmp_path):
     with pytest.raises(ConfigError, match="nope.json"):
-        pose_from_result_file(tmp_path / "nope.json", "A")
+        pose_from_result_file(tmp_path / "nope.json", "A", tmp_path)
     (tmp_path / "bad.json").write_text("{not json")
     with pytest.raises(ConfigError, match="not a result file"):
-        pose_from_result_file(tmp_path / "bad.json", "A")
+        pose_from_result_file(tmp_path / "bad.json", "A", tmp_path)
     (tmp_path / "other.json").write_text('{"a": 1}')
     with pytest.raises(ConfigError, match="not a result file"):
-        pose_from_result_file(tmp_path / "other.json", "A")
+        pose_from_result_file(tmp_path / "other.json", "A", tmp_path)
+
+
+def _uploaded_utensil_result(tmp_path, monkeypatch, stl: bytes = b"solid spoon", description: str = "kind = 'spoon'"):
+    """A result naming ``my-spoon.stl`` with the given files kept, and the user's utensils folder (empty)."""
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "cfg"))
+    path = tmp_path / "result.json"
+    data = {"config": {"utensil": "my-spoon.stl"}, "poses": [{"label": "A", "pose": BUILDS.__dict__ | {}, "points": []}],
+            "utensil_files": {"stl_name": "my-spoon.stl", "stl_sha256": hashlib.sha256(stl).hexdigest(),
+                              "description_name": "my-spoon.toml", "description": description}}
+    path.write_text(json.dumps(data))
+    folder = tmp_path / "cfg" / "utensils"
+    folder.mkdir(parents=True)
+    return path, folder
 
 
 def test_a_saved_utensil_is_looked_up_in_the_users_folder(tmp_path, monkeypatch):
-    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "cfg"))
-    path = tmp_path / "result.json"
-    data = {"config": {"utensil": "my-spoon.stl"}, "poses": [{"label": "A", "pose": BUILDS.__dict__ | {}, "points": []}]}
-    path.write_text(json.dumps(data))
+    path, folder = _uploaded_utensil_result(tmp_path, monkeypatch)
     with pytest.raises(ConfigError, match="my-spoon.stl.*utensils folder"):
-        pose_from_result_file(path, "A")
-    (tmp_path / "cfg" / "utensils").mkdir(parents=True)
-    (tmp_path / "cfg" / "utensils" / "my-spoon.stl").write_bytes(b"")
-    cfg, _, _ = pose_from_result_file(path, "A")
-    assert cfg.utensil == str(tmp_path / "cfg" / "utensils" / "my-spoon.stl")
+        pose_from_result_file(path, "A", tmp_path)
+    (folder / "my-spoon.stl").write_bytes(b"solid spoon")
+    (folder / "my-spoon.toml").write_text("kind = 'spoon'")
+    cfg, _, _ = pose_from_result_file(path, "A", tmp_path)
+    assert cfg.utensil == str(folder / "my-spoon.stl")
+
+
+def test_a_utensil_that_is_not_the_one_saved_is_refused(tmp_path, monkeypatch):
+    path, folder = _uploaded_utensil_result(tmp_path, monkeypatch)
+    (folder / "my-spoon.stl").write_bytes(b"solid another spoon")          # same name, other content
+    (folder / "my-spoon.toml").write_text("kind = 'spoon'")
+    with pytest.raises(ConfigError, match="my-spoon.stl.*not the one the result was run with.*SHA-256"):
+        pose_from_result_file(path, "A", tmp_path)
+    (folder / "my-spoon.stl").write_bytes(b"solid spoon")
+    (folder / "my-spoon.toml").write_text("kind = 'fork'")                  # the description changed
+    with pytest.raises(ConfigError, match="my-spoon.stl.*not the one the result was run with.*description"):
+        pose_from_result_file(path, "A", tmp_path)
+
+
+def test_a_result_that_does_not_keep_its_utensils_files_is_refused(tmp_path, monkeypatch):
+    path, folder = _uploaded_utensil_result(tmp_path, monkeypatch)
+    data = json.loads(path.read_text())
+    del data["utensil_files"]
+    path.write_text(json.dumps(data))
+    (folder / "my-spoon.stl").write_bytes(b"solid spoon")
+    with pytest.raises(ConfigError, match="my-spoon.stl"):
+        pose_from_result_file(path, "A", tmp_path)
+
+
+def test_a_user_condition_is_taken_from_the_result_not_from_its_file_now(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "cfg"))
+    stem = save_user_condition(condition_to_save(GuiState(ticked_conditions=["stiff-elbow"],
+                                                          edits={"joint.elbow_bend.range_max": 100.0}), "My elbow"))
+    run = RunConfig(conditions=(stem,), scene=SMALL)
+    path = tmp_path / "result.json"
+    write_result_json(path, run, [("A", played_pose(pose=BUILDS, setup=SMALL))])
+    before = run_settings(run)
+    # the user's condition is edited after the run was saved
+    edited = condition_to_save(GuiState(ticked_conditions=["stiff-elbow"], edits={"joint.elbow_bend.range_max": 80.0}),
+                               "My elbow")
+    assert save_user_condition(edited) == stem and run_settings(run) != before
+    cfg, _, _ = pose_from_result_file(path, "A", tmp_path / "scratch")
+    assert run_settings(cfg) == before                        # the run as it was saved, not as the file is now
+    assert saved_config(cfg) == saved_config(run)             # and it is named as the result named it
+
+
+def test_a_condition_file_is_taken_from_the_result_wherever_it_was(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "elsewhere" / "my-elbow.toml"
+    source.parent.mkdir()
+    save_condition(source, load_condition("stiff-elbow"))
+    run = RunConfig(conditions=(str(source),), scene=SMALL)
+    path = tmp_path / "result.json"
+    write_result_json(path, run, [("A", played_pose(pose=BUILDS, setup=SMALL))])
+    before = run_settings(run)
+    source.unlink()                                           # neither its folder nor the current one has it now
+    cfg, _, _ = pose_from_result_file(path, "A", tmp_path / "scratch")
+    assert run_settings(cfg) == before and saved_config(cfg)["conditions"] == ["my-elbow.toml"]
+
+
+def test_a_condition_neither_packaged_nor_kept_is_refused(saved_result, tmp_path):
+    data = json.loads(saved_result.read_text())
+    data["config"]["conditions"] = ["my-elbow"]
+    saved_result.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match="my-elbow"):
+        pose_from_result_file(saved_result, "your pose", tmp_path)
+
+
+@pytest.mark.parametrize("key", ["times_s", "phases", "joint_angles_deg"])
+def test_a_malformed_movement_names_the_file(saved_result, tmp_path, key):
+    data = json.loads(saved_result.read_text())
+    del data["poses"][0]["points"][0][key]
+    saved_result.write_text(json.dumps(data))
+    with pytest.raises(ConfigError, match=f"result.json.*{key}"):
+        pose_from_result_file(saved_result, "your pose", tmp_path)

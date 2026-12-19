@@ -30,6 +30,7 @@ SAVE = "Save report"
 GENERATE = "Generate holder"
 GENERATING = "Generating the holder…"
 DOWNLOAD_HOLDER = "Download holder files"
+HIT_CLASSES = "text-orange-10 font-bold"      # a replay hit: legible dark orange, unlike the error colour
 GHOST = "show second pose as ghost"
 PLACEHOLDER = "Score this pose or search for the best poses; the results appear here."
 _DEFAULT_SORT = "sort_order"
@@ -252,14 +253,14 @@ class ResultsPanel:
         self._show_holder_lines(hs)
 
     def _show_holder_lines(self, hs: HolderState) -> None:
-        """The holder's sentences, one line each. A replay with hits is first and in the warning colour; a holder
-        that was not built is in the error colour."""
+        """The holder's sentences, one line each. A replay with hits is first, in bold dark orange (legible on white,
+        and unlike the error colour); a holder that was not built is in the error colour."""
         lines = holder_lines(hs)
         hits = hs.replay is not None and hs.replay.outcome == "hits"
         failed = hs.holder is None or hs.holder.outcome != "built"
         self.holder_box.clear()
         with self.holder_box:
             for i, line in enumerate(lines):
-                colour = "text-warning" if hits and i == 0 else "text-negative" if failed and i == 0 else ""
+                colour = HIT_CLASSES if hits and i == 0 else "text-negative" if failed and i == 0 else ""
                 ui.label(line).classes(f"text-sm {colour}".strip())
         self.holder_box.set_visibility(bool(lines))

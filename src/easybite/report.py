@@ -381,6 +381,13 @@ def _pose_dict(label: str, r: PoseResult, model: _RunModel) -> dict:
             "scoops_used": r.scoops_used, "points": [_point_dict(r.pose, p, model) for p in r.points]}
 
 
+def pose_entry(cfg: RunConfig, label: str, r: PoseResult) -> dict:
+    """The entry ``result.json`` keeps for ``r``, labelled ``label`` in a run of ``cfg``, exactly as
+    ``write_result_json`` writes it (plain data, numbers rounded to 6 decimals): its movements are the stored
+    samples, one every 0.1 s, that a holder's replay reads back (``holder.replay.movements_from_file``)."""
+    return _clean(_pose_dict(label, r, _RunModel(cfg, run_defaults(cfg))))
+
+
 def _sources(cfg: RunConfig, defaults: dict, settings: Settings) -> dict:
     def walk(node: Mapping) -> dict:
         return {k: v.source if isinstance(v, Sourced) else walk(v)

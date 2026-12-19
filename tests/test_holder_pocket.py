@@ -144,9 +144,12 @@ def test_fork_pocket_holds_its_handle(side):
 
 def test_seat_too_far_from_the_free_end_is_refused(tmp_path):
     u = utensil_with_seat_at(tmp_path, x_mm=130)             # the example spoon, seat moved toward the bowl
-    with pytest.raises(ConfigError, match="handle seat is 130 mm from the handle's free end; the pocket would "
-                                          "reach the bowl. Put handle_seat nearer the handle's free end."):
+    with pytest.raises(ConfigError) as e:
         build_pocket(u, 1, S)
+    # both causes are named: the seat's distance from the free end and how far the pocket runs past the seat
+    assert str(e.value) == ("the pocket would reach the bowl: the handle seat is 130 mm from the handle's free end "
+                            "and the pocket runs holder.depth_beyond_seat_mm (15 mm) past the seat. Put handle_seat "
+                            "nearer the handle's free end, or lower holder.depth_beyond_seat_mm.")
 
 
 def test_side_must_be_plus_or_minus_one():

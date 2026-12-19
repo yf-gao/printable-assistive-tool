@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 import numbers
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import manifold3d as m3
@@ -20,7 +20,7 @@ from easybite.holder.clip import Clip
 from easybite.holder.settings import HolderSettings
 from easybite.holder.solid import surface_points, thickness, to_manifold, to_trimesh
 from easybite.model import SimModel
-from easybite.values import ConfigError, mm
+from easybite.values import ConfigError, load_defaults, mm
 
 _SPHERE_SEGMENTS = 32
 _THIN_SAMPLES = 1000                 # surface points for the thinnest-wall figure
@@ -28,11 +28,16 @@ _THIN_PERCENTILE = 5.0               # single rays at sharp edges read too thin:
 _RAY_START_MM = 1e-3                 # rays start this far off a face, into the gap
 
 
+def _band_position_default() -> float:
+    """The band's default position toward the fingers (mm): the ``[holder] band_toward_fingers_mm`` setting."""
+    return float(load_defaults()["holder"]["band_toward_fingers_mm"].value)
+
+
 @dataclass(frozen=True)
 class BandPlacement:
     scale: float
     closed_end: Literal["thumb", "little_finger"] = "thumb"
-    toward_fingers_mm: float = 35.0
+    toward_fingers_mm: float = field(default_factory=_band_position_default)
 
 
 @dataclass(frozen=True)
@@ -157,6 +162,11 @@ class _Body:
 
 def _mm_mesh(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
     return trimesh.Trimesh(np.asarray(mesh.vertices) * 1000.0, mesh.faces, process=False)
+
+
+def model_hand(sim: SimModel) -> m3.Manifold:
+    """The model hand (``hand.hand_mesh``) as one solid, palm frame, mm: what the band's overlap is measured into."""
+    return to_manifold(_mm_mesh(hand_mesh(sim.hand)))
 
 
 def _overlap(solid: m3.Manifold, sim: SimModel) -> float:

@@ -116,6 +116,9 @@ def _check(cfg: RunConfig) -> None:
         if key in seen:
             raise ConfigError(f"overrides: {key} is given twice")
         seen.add(key)
+        if key.startswith("holder."):
+            raise ConfigError(f"{key} is a holder setting, not part of the run; holder settings go to "
+                              f"`easybite holder` (--set {key}=VALUE) or the interface's Holder group")
         if key.startswith("scene.") and key.removeprefix("scene.") in _SETUP_FIELDS:
             raise ConfigError(f"{key} is part of the scene setup; set {key.removeprefix('scene.')} there, "
                               f"not as an override")

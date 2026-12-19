@@ -32,9 +32,12 @@ from easybite.gui.results import ResultsTable
 from easybite.gui.scene3d import IDLE_CAPTION, PALM_AXES
 from easybite.gui.state import (GuiState, first_to_watch, frames_for, idle_posture, pose_label, report_files,
                                 table_rows, to_config)
-from easybite.holder.replay import Hit, Replay
+from easybite.holder.assemble import HolderRequest, generate_holder
+from easybite.holder.output import holder_zip, pose_from_result_file, write_holder
+from easybite.holder.replay import Hit, Replay, movements_from_file
 from easybite.pose import POSE_FIELDS, Pose
-from easybite.report import YOUR_POSE, pose_option, pose_words, result_cells
+from easybite.report import YOUR_POSE, pose_option, pose_words, result_cells, write_result_json
+from easybite.scene import SceneSetup
 from easybite.search import SearchSettings, search_settings
 from easybite.search import search as real_search
 from easybite.values import ConfigError
@@ -553,6 +556,37 @@ def _holder_args(user):
     return found.args[0]
 
 
+def test_the_page_replays_the_stored_samples_as_the_command_line_does(tmp_path, monkeypatch):
+    # The page's holder for a run's pose equals the command line's for that run saved and read back: the same
+    # movements (the samples result.json keeps, one every 0.1 s, interpolated), the same replay, the same holder.json.
+    scene = SceneSetup(radius_cm=0)
+    cfg, r, request = RunConfig(scene=scene), standins.played_pose(pose=BUILDS, setup=scene), HolderRequest()
+    replayed = []
+    real = gui_app.replay
+
+    def recording(cfg, holder, movements):
+        replayed.append(movements)
+        return real(cfg, holder, movements)
+
+    monkeypatch.setattr(gui_app, "replay", recording)
+    holder, page_replay, _ = gui_app._generate(cfg, YOUR_POSE, r, request)
+    path = tmp_path / "result.json"
+    write_result_json(path, cfg, [(YOUR_POSE, r)])
+    saved_cfg, pose, entry = pose_from_result_file(path, YOUR_POSE, tmp_path / "scratch")
+    from_file = movements_from_file(entry)
+    ((page_movements),) = replayed
+    assert len(page_movements) == len(from_file) == 1
+    for a, b in zip(page_movements, from_file):
+        assert np.array_equal(a.times, b.times) and np.array_equal(a.Q, b.Q) and a.phases == b.phases
+        assert (a.dish, a.from_edge_m, a.sideways_m) == (b.dish, b.from_edge_m, b.sideways_m)
+    command_line = generate_holder(saved_cfg, pose, request)
+    command_replay = real(saved_cfg, command_line, from_file)
+    assert page_replay == command_replay
+    write_holder(tmp_path / "out", command_line, command_replay)
+    with zipfile.ZipFile(io.BytesIO(holder_zip(holder, page_replay))) as archive:
+        assert archive.read("holder.json") == (tmp_path / "out" / "holder.json").read_bytes()
+
+
 async def test_generate_uses_the_runs_setup(user, scored_page):      # Review Focus 4
     user.find("Height").type("190").trigger("change")                 # changed after scoring
     user.find("Generate holder for your pose").click()
@@ -568,6 +602,25 @@ async def test_download_holder_files(user, scored_page, downloaded_names):
     archive = zipfile.ZipFile(io.BytesIO((await user.download.next(timeout=30)).content))
     assert downloaded_names == ["easybite-holder.zip"]
     assert "holder.json" in archive.namelist() and "README.txt" in archive.namelist()
+
+
+async def test_holder_files_are_given_only_for_the_pose_still_watched(user, stand_ins, holder_log, monkeypatch):
+    pages = []
+
+    class Recording(gui_app._Page):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            pages.append(self)
+
+    monkeypatch.setattr(gui_app, "_Page", Recording)
+    await score_pose(user)
+    click(user, "Generate holder"); await user.should_see("The holder was built.", retries=100)
+    (page,) = pages
+    assert list(await page._holder_files()) == ["easybite-holder.zip"]
+    # the watched label now names another result (the page has not yet drawn the change that would clear the holder)
+    runs().state.rows = [(YOUR_POSE, standins.played_pose(pose=BUILDS))]
+    with pytest.raises(ConfigError, match="generate a holder for the watched pose"):
+        await page._holder_files()
 
 
 async def test_the_holder_is_built_for_the_watched_pose_and_the_runs_setup(user, scored_page, holder_log):
@@ -641,21 +694,25 @@ async def test_a_refused_holder_says_why_and_offers_no_download(user, stand_ins,
     (h,) = _GENERATED
     assert h.outcome == "refused"
     await user.should_see(h.reason, retries=100)
+    (line,) = [e for e in user.find(content=h.reason).elements]
+    assert "text-negative" in line.classes                      # the refusal in the error colour, unlike a hit
     await user.should_not_see("The replay was not done")         # a refusal has nothing to replay and says no more
     assert button(user, "Download holder files").enabled is False
     assert holder_count(user) == 1                              # the band preview, not a holder
 
 
-async def test_replay_hits_come_first_in_the_warning_colour(user, scored_page, monkeypatch):
+async def test_replay_hits_come_first_in_a_legible_colour(user, scored_page, monkeypatch):
     hit = Hit("rim", "plate", 20.0, 5.0, "load", 0.8, 3.2)
     sentence = "The holder hits rim at 1 of 1 food positions; the deepest is 3.2 mm, in the load phase."
     monkeypatch.setattr(gui_app, "replay", lambda cfg, holder, movements: Replay("hits", (hit,), sentence))
     click(user, "Generate holder")
     await user.should_see(sentence, retries=100)
     (first,) = [e for e in user.find(content=sentence).elements]
-    assert "text-warning" in first.classes
+    # a hit is the thing to act on: dark orange and bold, not pale yellow, and not the refusal's red
+    assert {"text-orange-10", "font-bold"} <= set(first.classes)
+    assert "text-warning" not in first.classes and "text-negative" not in first.classes
     (built,) = [e for e in user.find(content="The holder was built.").elements]
-    assert "text-warning" not in built.classes
+    assert "text-orange-10" not in built.classes and "text-negative" not in built.classes
     lines = [e.text for e in sorted(user.find(kind=ui.label).elements, key=lambda e: e.id)
              if e.text in (sentence, "The holder was built.")]
     assert lines == [sentence, "The holder was built."]

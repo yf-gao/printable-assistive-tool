@@ -219,7 +219,7 @@ class SetupPanel:
         self._holder_notes.clear()
         with self._holder_notes:
             for note in notes:
-                ui.label(note).classes("text-xs text-warning")
+                ui.label(note).classes("text-xs text-orange-10")
 
     def _number(self, name: str, label: str, unit: str) -> None:
         self._numbers[name] = ui.number(label, value=getattr(self.state, name), suffix=unit,

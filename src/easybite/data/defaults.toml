@@ -323,8 +323,9 @@ wrist_twist_end_deg   = { value = 45, source = "estimate" }
 # and screw_pitch_mm, a thread gap of thread_clearance_mm, a boss of
 # boss_length_mm and a knob of knob_diameter_mm by knob_height_mm that needs
 # knob_room_mm of free space. skin_clearance_mm keeps the holder off the
-# hand; the bridge from band to pocket must meet the band over at least
-# bridge_min_area_mm2 and within footprint_mm. band_toward_fingers_mm places
+# hand; the bridge from band to pocket must be at least bridge_min_area_mm2
+# at its narrowest cross-section, and it joins the band within a ball
+# footprint_mm across (the ball's diameter). band_toward_fingers_mm places
 # the band from the palm's centre. A scale factor stays within scale_min to
 # scale_max. A holder is reported with a warning when parts overlap the hand
 # by warn_overlap_mm or the bridge is longer than warn_bridge_mm.

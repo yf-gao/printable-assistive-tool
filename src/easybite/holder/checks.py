@@ -17,6 +17,9 @@ How the checks measure:
   0.02 mm), and it counts when the thin spot's exit point lies within ``skin_clearance_mm + 0.5`` of the hand.
 - **Bridge.** Slices of the holder perpendicular to the line from the block's centroid to the footprint's centre,
   at most 1 mm apart, over the stretch where a slice meets neither the block nor the band. An empty stretch passes.
+- **Bridge in the hand.** Within the footprint the bridge is not kept off the hand, so the holder less the band is
+  measured into the model hand (``band.model_hand``) with ``depth_into``; it may go as deep as the band's own overlap
+  (``BandFit.overlap_mm``) plus ``WALL_TOLERANCE_MM``.
 """
 
 from __future__ import annotations
@@ -44,6 +47,7 @@ NO_ROOM_FOR_POCKET = ("No room for the pocket between the utensil and the hand: 
 NOT_ONE_PIECE = "No solid path from the clip to the pocket: the pocket and the band do not meet."
 BRIDGE_TOO_NARROW = ("No solid path from the clip to the pocket: the bridge is {a:.0f} mm² at its narrowest, where "
                      "{min:g} mm² is needed.")
+BRIDGE_IN_HAND = "The bridge goes {d:.1f} mm into the model hand, deeper than the band's own overlap ({o:.1f} mm)."
 NOT_CLOSED = ("Error: the holder is not one closed solid ({detail}). This is a fault in easybite, not a property of "
               "the pose.")
 

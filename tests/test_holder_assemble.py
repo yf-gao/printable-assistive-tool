@@ -132,6 +132,9 @@ def test_back_of_the_hand_reaches_the_arm_inside_the_hand():
     hand = _Body(trimesh.Trimesh(np.asarray(hand_mesh(sim.hand).vertices) * 1000.0, hand_mesh(sim.hand).faces,
                                  process=False))
     assert hand.depth(to_manifold(h.holder) - h.band.solid) <= h.band.fit.overlap_mm + 0.05
+    # ... as the holder's own check measures it (the bridge-in-hand refusal), and here the bridge does reach that deep
+    into = assemble.depth_into(assemble.model_hand(sim), h.right_solid - h.band.solid)
+    assert h.band.fit.overlap_mm - 0.5 < into <= h.band.fit.overlap_mm + assemble.WALL_TOLERANCE_MM
 
 
 def test_report_numbers(built):
@@ -386,6 +389,46 @@ def test_library_fault_is_an_error(monkeypatch):
     assert BAND_OVERLAPS.format(o=h.band.fit.overlap_mm) in h.warnings
 
 
+@pytest.mark.parametrize("where", ["build", "place_band"])
+def test_a_fault_while_building_the_model_or_placing_the_band_is_an_error(monkeypatch, where):
+    def fault(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(assemble, where, fault)
+    h = generate_holder(RunConfig(), BUILDS)
+    assert h.outcome == "error" and h.holder is None and h.right_solid is None
+    assert h.reason == ("Error: the holder is not one closed solid (RuntimeError: boom). This is a fault in easybite, "
+                        "not a property of the pose.")
+
+
+def test_a_mistake_found_while_placing_the_band_still_raises(monkeypatch):
+    def mistake(*args, **kwargs):
+        raise ConfigError("the band's closed end cannot be moved clear of the palm")
+
+    monkeypatch.setattr(assemble, "place_band", mistake)
+    with pytest.raises(ConfigError, match="closed end"):
+        generate_holder(RunConfig(), BUILDS)
+
+
+def test_a_bridge_deeper_in_the_hand_than_the_band_is_refused(monkeypatch):
+    # Constructed: no pose has been found whose bridge goes deeper into the model hand than the band's own overlap
+    # (BUILDS, BACK_OF_HAND and pose A stay within it), so the whole footprint ball is added to the bridge: it
+    # reaches into the palm well past the band.
+    real = assemble._bridge
+    monkeypatch.setattr(assemble, "_bridge", lambda block, footprint, boss, skin, ball, cut:
+                        real(block, footprint, boss, skin, ball, cut) + (ball - cut))
+    h = generate_holder(RunConfig(), BUILDS)
+    assert h.outcome == "refused" and h.holder is None and h.right_solid is not None
+    head = "The bridge goes "
+    o = h.band.fit.overlap_mm
+    assert h.reason.startswith(head)
+    assert h.reason.endswith(f" mm into the model hand, deeper than the band's own overlap ({o:.1f} mm).")
+    assert float(h.reason[len(head):].split(" mm")[0]) > o + 0.05
+    assert h.reason == assemble.BRIDGE_IN_HAND.format(d=float(h.reason[len(head):].split(" mm")[0]), o=o)
+    # warnings are given as for the other refusals
+    assert BAND_OVERLAPS.format(o=o) in h.warnings
+
+
 def test_open_solid_is_an_error(monkeypatch):
     monkeypatch.setattr(assemble, "_closed", lambda solid: None)
     h = generate_holder(RunConfig(), BUILDS)
@@ -405,7 +448,7 @@ MODELS = Path(__file__).resolve().parent.parent / "models"
 OWNER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
                                  reason="the owner's clip files are not in this checkout")
 _REFUSALS = (REJECTED_REASON, assemble.SCREW_UNREACHABLE, BAND_CUT_IN_TWO, assemble.BAND_TOO_THIN,
-             assemble.NO_ROOM_FOR_POCKET, NOT_ONE_PIECE, assemble.BRIDGE_TOO_NARROW)
+             assemble.NO_ROOM_FOR_POCKET, NOT_ONE_PIECE, assemble.BRIDGE_TOO_NARROW, assemble.BRIDGE_IN_HAND)
 
 
 @OWNER_CLIPS

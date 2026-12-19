@@ -8,6 +8,7 @@ is the same for the same input.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import zipfile
@@ -18,10 +19,11 @@ from pathlib import Path
 import manifold3d as m3
 import trimesh
 
+from easybite.condition import packaged_presets
 from easybite.evaluate import RunConfig, _utensil, config_from_dict, run_defaults, saved_config, saved_name
 from easybite.holder.assemble import Holder
 from easybite.holder.pocket import build_pocket
-from easybite.holder.replay import Replay
+from easybite.holder.replay import Replay, movements_from_file
 from easybite.holder.screw import pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
 from easybite.holder.solid import canonical, closed_solid, part_contacts, reads_back_closed, to_trimesh
@@ -36,6 +38,8 @@ STRENGTH = "Nothing here is checked for strength."
 HELPER = "Tightening the screw may need a helper."
 FOOD_SAFE = ("Printed plastic is not food-safe by default: the printed spoon is for testing, not everyday use.")
 NO_MOVEMENT_GIVEN = "The replay was not done: no solved movement was given."
+DEPTH_NOTE = ("A hit's depth is how far inside the collision margin (bite.collision_margin_mm) the holder's convex "
+              "stand-in came, not how far the holder goes into the thing hit.")
 _SIDE = 1                      # the screw presses from the utensil's up side
 
 
@@ -123,7 +127,7 @@ def _readme(report: dict) -> str:
             lines.append(f"- It hits {h['against']}, {h['depth_mm']:.1f} mm deep, in the {h['phase']} phase at "
                          f"{h['time_s']:.2f} s, with the {h['dish']} {h['from_edge_cm']:.1f} cm from the edge and "
                          f"{h['sideways_cm']:.1f} cm sideways.")
-        lines.append("")
+        lines += [DEPTH_NOTE, ""]
     if report["warnings"]:
         lines += ["Warnings:"] + [f"- {w}" for w in report["warnings"]] + [""]
     lines.append(NO_MOVEMENT_GIVEN if replay is None else replay["reason"] if not replay["hits"] else
@@ -206,12 +210,70 @@ def holder_zip(holder: Holder, replay: Replay | None) -> bytes:
     return buffer.getvalue()
 
 
-def pose_from_result_file(path: Path, label: str) -> tuple[RunConfig, Pose, Mapping]:
+def _stored_conditions(data: Mapping, conditions: tuple[str, ...], folder: Path, path: Path) -> tuple[str, ...]:
+    """The result's conditions as the run can read them: a packaged preset by its name, any other from the text the
+    result keeps (``user_conditions``), written into ``folder`` under the name the result gives it.
+
+    The file is named exactly as the result names the condition (``my-elbow``, or ``my-elbow.toml`` for a condition
+    file), so ``saved_config`` names it as the result did, and neither the user's conditions folder nor the current
+    folder is read.
+    """
+    stored = data.get("user_conditions", {})
+    if not isinstance(stored, Mapping):
+        raise ConfigError(f"{path}: user_conditions must be a table of condition texts")
+    packaged = packaged_presets()
+    out = []
+    for name in conditions:
+        if name in stored:
+            text = stored[name]
+            if not isinstance(text, str) or not name or name in (".", "..") or "/" in name or "\\" in name:
+                raise ConfigError(f"{path}: the kept condition {name!r} cannot be read")
+            folder.mkdir(parents=True, exist_ok=True)
+            file = folder / name
+            file.write_text(text, encoding="utf-8")
+            out.append(str(file))
+        elif name in packaged:
+            out.append(name)
+        else:
+            raise ConfigError(f"{path}: the condition {name} is not a packaged preset and the result does not keep "
+                              f"its text (user_conditions)")
+    return tuple(out)
+
+
+def _stored_utensil(data: Mapping, name: str, path: Path) -> str:
+    """The path of the result's own utensil ``name`` in the user's uploaded utensils folder, once its STL (by SHA-256)
+    and description are found to be the ones the result keeps (``utensil_files``)."""
+    found = utensils_folder() / name
+    if not found.is_file():
+        raise ConfigError(f"the result's utensil {name} is not in your utensils folder ({utensils_folder()}); "
+                          f"upload it in the interface first")
+    kept = data.get("utensil_files")
+    if not isinstance(kept, Mapping) or not isinstance(kept.get("stl_sha256"), str):
+        raise ConfigError(f"{path}: the result does not keep the SHA-256 of its utensil {name} (utensil_files), so "
+                          f"the utensil in your folder cannot be checked")
+    try:
+        sha = hashlib.sha256(found.read_bytes()).hexdigest()
+        description = found.with_suffix(".toml").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise ConfigError(f"utensil {found}: cannot read its files: {getattr(e, 'strerror', None) or e}") from None
+    differs = ("its STL's SHA-256 differs" if sha != kept["stl_sha256"] else
+               "its description differs" if "description" in kept and description != kept["description"] else None)
+    if differs:
+        raise ConfigError(f"the utensil {name} in your utensils folder is not the one the result was run with "
+                          f"({differs}); upload the result's own utensil")
+    return str(found)
+
+
+def pose_from_result_file(path: Path, label: str, folder: Path) -> tuple[RunConfig, Pose, Mapping]:
     """The run, the pose and the pose's entry of the saved result ``path``, for the pose labelled ``label``.
 
-    A saved utensil that is not an example is looked up by its file name in the user's uploaded utensils folder.
-    Raises ``ConfigError`` when the file cannot be read, is not a result file, has no such label or names a utensil
-    that is not in the folder.
+    The run is the one the result saved, from the files it keeps. A condition that is not a packaged preset is
+    taken from its text in the result, written into ``folder`` (a scratch folder the caller keeps while the run is
+    used and removes after), never from the user's file of that name now. A utensil that is not an example is
+    looked up by its file name in the user's uploaded utensils folder, and must be the one the result was run
+    with: the same STL (by its SHA-256) and description. Raises ``ConfigError`` when the file cannot be read, is
+    not a result file, has no such label, names a condition it does not keep, names a utensil that is not in the
+    folder or not the same, or has a found movement that cannot be read.
     """
     path = Path(path)
     try:
@@ -229,13 +291,14 @@ def pose_from_result_file(path: Path, label: str) -> tuple[RunConfig, Pose, Mapp
     entry = entries[labels.index(label)]
     cfg = config_from_dict(data["config"])
     if cfg.utensil not in KINDS:
-        found = utensils_folder() / saved_name(cfg.utensil, "utensil")
-        if not found.is_file():
-            raise ConfigError(f"the result's utensil {saved_name(cfg.utensil, 'utensil')} is not in your utensils "
-                              f"folder ({utensils_folder()}); upload it in the interface first")
-        cfg = replace(cfg, utensil=str(found))
+        cfg = replace(cfg, utensil=_stored_utensil(data, saved_name(cfg.utensil, "utensil"), path))
+    cfg = replace(cfg, conditions=_stored_conditions(data, cfg.conditions, Path(folder), path))
     try:
         pose = Pose(**{field: float(entry["pose"][field]) for field in POSE_FIELDS})
     except (KeyError, TypeError, ValueError):
         raise ConfigError(f"{path}: the pose labelled {label!r} has no readable six pose numbers") from None
+    try:
+        movements_from_file(entry)
+    except ValueError as e:
+        raise ConfigError(f"{path}: the pose labelled {label!r} has a movement that cannot be read: {e}") from None
     return cfg, pose, entry

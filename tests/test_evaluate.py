@@ -217,6 +217,15 @@ def test_scene_setup_fields_are_not_overrides():
         build(RunConfig(overrides=(("scene.table_height_cm", 80.0),)))
 
 
+def test_holder_settings_are_not_run_overrides():
+    # A holder setting never changes a run: it goes to ``easybite holder`` or the interface's Holder group.
+    cfg = RunConfig(overrides=(("holder.wall_mm", 3.0),))
+    with pytest.raises(ConfigError, match=r"holder\.wall_mm.*easybite holder.*Holder group"):
+        easybite.evaluate.run_defaults(cfg)
+    with pytest.raises(ConfigError, match="holder.wall_mm"):
+        build(cfg)
+
+
 def test_an_override_given_twice_is_refused():
     with pytest.raises(ConfigError, match="twice"):
         build(RunConfig(overrides=(("bite.food_mass_g", 10.0), ("bite.food_mass_g", 20.0))))
