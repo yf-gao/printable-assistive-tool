@@ -190,3 +190,40 @@ def test_part_contacts_leaves_a_vertex_of_a_face_with_no_area_where_it_is():
     on_face = [n for f, n, a in zip(out.faces, out.face_normals, out.area_faces)
                if a > 0 and np.all(np.abs(x[f, 0] - 10) < 2e-3) and np.all(x[f, 1] <= 10 + 1e-6)]
     assert len(on_face) == 4 and all(n[0] > 0 for n in on_face)
+
+
+def _c_shaped_prism_without_its_top() -> tuple[trimesh.Trimesh, float]:
+    """A thin curved strip (a C, like a palm clip's arm seen from above) extruded 10 mm, its top face removed.
+
+    Returns the open mesh and the area of the C. A fan from one vertex of the C's outline would reach across
+    the inside of the curve; a correct fill covers exactly the C.
+    """
+    angles = np.linspace(0.0, 1.5 * np.pi, 40)
+    outer = np.c_[30 * np.cos(angles), 30 * np.sin(angles)]
+    inner = np.c_[27 * np.cos(angles[::-1]), 27 * np.sin(angles[::-1])]
+    outline = np.vstack([outer, inner])                          # counter-clockwise seen from +z
+    n = len(outline)
+    bottom = np.c_[outline, np.zeros(n)]
+    top = np.c_[outline, np.full(n, 10.0)]
+    vertices = np.vstack([bottom, top])
+    sides = []
+    for i in range(n):
+        j = (i + 1) % n
+        sides += [[i, j, n + j], [i, n + j, n + i]]
+    floor = m3.triangulate([outline[::-1]])                      # the bottom faces down: the outline turned
+    floor = [[n - 1 - a, n - 1 - b, n - 1 - c] for a, b, c in np.asarray(floor)]
+    mesh = trimesh.Trimesh(vertices, np.vstack([sides, floor]), process=False)
+    x, y = outline[:, 0], outline[:, 1]
+    area = 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+    return mesh, area
+
+
+def test_closed_solid_fills_a_curved_opening_with_its_own_outline():
+    mesh, area = _c_shaped_prism_without_its_top()
+    assert not mesh.is_watertight
+    solid = to_trimesh(closed_solid(mesh))
+    tri = solid.vertices[solid.faces]
+    top = np.abs(tri[:, :, 2] - 10.0).max(axis=1) < 1e-6
+    # A fan would cover more than the C (its triangles overlap across the curve); the fill covers exactly the C.
+    assert solid.area_faces[top].sum() == pytest.approx(area, rel=1e-6)
+    assert solid.volume == pytest.approx(10.0 * area, rel=1e-6)

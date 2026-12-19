@@ -99,6 +99,46 @@ ended in the outcome `error` at every scale tried. That was fixed in Task 13b;
 the cause, the fix and the outcome now are in "Owner's clips" below. The test
 now asserts that such a holder does not end in an error.
 
+## Owner's clips: webs from the crack repair (found by the owner, 2026-12-19)
+
+**What was seen.** The owner loaded a holder STL built on the spoon-and-fork
+clip and saw redundant connections on the clip: flat webs on the top and
+bottom edges of its arm.
+
+**The cause.** The clip's file has a hairline crack, a few tenths of a
+millimetre wide and about 60 mm long, along the seam between the arm's bottom
+face and its outer side wall (and another at the top); its two edges even
+cross each other near the closed end. `closed_solid` closed every crack with
+a fan of triangles from one of its points. On a long curved crack the fan
+reaches across the inside of the curve, so the repaired clip carried flat
+webs, about 440 mm² on each of the arm's top and bottom faces, spanning the
+inside of the C. Their triangles overlap and cancel, so the volume was right
+(16934.3 mm³ either way), which is why no volume check caught them; a fan was
+the plan's choice, and an earlier review had noted it could do this on a
+concave crack but judged it unlikely in a real file.
+
+**The fix** (`src/easybite/holder/solid.py`, `_cap`). A flat opening now gets
+the filling with the least total area among: the opening triangulated as a
+polygon in its plane, the opening zipped shut as a seam crack (its two edges
+joined by a strip of triangles, walking from one tip to the other), and the
+fan. A filling that overlaps itself covers more than the opening, so the least
+area stays inside it; the seam cracks on these clips are zipped shut. An
+opening that is not flat keeps the fan, as before. A test closes a curved
+C-shaped opening and checks its filling covers exactly the C (the fan covered
+4754 mm² for a 402 mm² opening).
+
+**The new outcome.** Flat faces on the repaired clip's arm: spoon-and-fork
+795 → 317 mm² (bottom) and 781 → 302 mm² (top), toast 809 → 330 and
+794 → 316 mm²; volumes and piece counts unchanged. On the worn-test holders
+(pose A and D on the spoon-and-fork clip, scale 1.00) the flat faces on the
+band's top and bottom dropped from 1233 to 277 mm² (A) and 1236 to 279 mm²
+(D), with the same volume, mass and outcome. Run on 2026-12-19:
+`uv run pytest tests/test_holder_*.py -q` (187 passed),
+`uv run pytest -m "not slow" -q` (899 passed) and
+`OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -q` (15 passed).
+The worn-test holders were regenerated with the fix; holders made before it
+should be discarded.
+
 ## Owner's clips: holders after the fix (Task 13b, 2026-12-19)
 
 **What failed.** Every holder on either owner clip ended in the outcome
@@ -114,7 +154,7 @@ The contacts come from the clips' own files and the crude repair, not from
 rounding:
 
 - spoon-and-fork clip: its file has 226 open edges (cracks); filling them with
-  fans (`closed_solid`) makes two edges each used by four faces, a point where
+  fans (`closed_solid`, as it then did; see the section above) makes two edges each used by four faces, a point where
   the filled shell touches itself, which the union keeps as one pair of equal
   vertices. Placing the clip in the palm frame (a rotation, in single
   precision) then rounds two other vertices, 10⁻⁶ mm apart, to one point: a

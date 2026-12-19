@@ -20,6 +20,7 @@ _INSIDE_MM = 1e-4              # thickness rays start this far inside the surfac
 _PART_MM = 1e-3                # a vertex where a solid touches itself is moved at most this far into its body
 _HEIGHT_SHARE = 0.25           # ... and at most this share of its least height above an opposite edge
 _PART_TRIES = 8                # times a step that turns a face over is halved before the vertex is left where it was
+_FLAT_MM = 1e-3                # an opening whose vertices all lie this close to one plane is filled as a polygon
 
 
 def to_manifold(mesh: trimesh.Trimesh) -> m3.Manifold:
@@ -35,8 +36,78 @@ def to_trimesh(solid: m3.Manifold) -> trimesh.Trimesh:
                            np.asarray(mesh.tri_verts, dtype=np.int64), process=False)
 
 
+def _zipped(ring: list[int], points: np.ndarray) -> list[tuple[int, int, int]]:
+    """A seam crack closed like a zip: its two edges joined by a strip of triangles, as positions in ``ring``.
+
+    The crack's tips are the two ring positions farthest apart. From one tip both edges are walked toward the
+    other, each step adding the triangle that advances along the edge whose next point is nearer the other
+    edge's point. Each triangle lists its positions in ring order, so it runs the same way as the ring.
+    """
+    n = len(ring)
+    gaps = np.linalg.norm(points[:, None, :] - points[None, :, :], axis=2)
+    first, second = map(int, np.unravel_index(np.argmax(gaps), gaps.shape))
+    first, second = min(first, second), max(first, second)
+    one = list(range(first, second + 1))                       # first -> second along the ring
+    other = list(range(first, second - n - 1, -1))             # first -> second the other way round
+    other = [k % n for k in other]
+    triangles = []
+    i = j = 0
+    while i < len(one) - 1 or j < len(other) - 1:
+        step_one = i < len(one) - 1 and (j == len(other) - 1 or np.linalg.norm(points[one[i + 1]] - points[other[j]])
+                                        <= np.linalg.norm(points[other[j + 1]] - points[one[i]]))
+        if step_one:
+            corners = (one[i], one[i + 1], other[j])
+            i += 1
+        else:
+            corners = (other[j], other[j + 1], one[i])
+            j += 1
+        if len(set(corners)) == 3:
+            triangles.append(tuple(sorted(corners, key=lambda k: (k - first) % n)))
+    return triangles
+
+
+def _cap(vertices: np.ndarray, loop: list[int]) -> list[list[int]]:
+    """Faces that close the opening bounded by ``loop``, running opposite to the loop's half-edges.
+
+    A flat opening (every vertex within ``_FLAT_MM`` of its plane, from Newell's normal) gets the filling with
+    the least total area among: the opening triangulated as a polygon in its plane, the opening zipped shut as
+    a seam crack (``_zipped``), and a fan from one vertex. A filling that overlaps itself covers more than the
+    opening, so the least area is the one that stays inside it. This matters for a long curved opening: a fan
+    reaches across the inside of the curve, leaving flat webs outside the shape (its overlapping triangles still
+    add up to the right volume, which is why the volume does not show it); and a hairline seam crack whose two
+    edges cross each other has no valid polygon triangulation at all, but zips shut within itself. An opening
+    that is not flat (a crack folded over an edge) has no one right filling; it keeps the fan.
+    """
+    ring = loop[::-1]                                # the cap runs opposite to the boundary
+    points = vertices[ring]
+    fan = [(0, i, i + 1) for i in range(1, len(ring) - 1)]
+    normal = np.zeros(3)
+    for a, b in zip(points, np.roll(points, -1, axis=0)):
+        normal += np.cross(a, b)
+    size = np.linalg.norm(normal)
+    if size == 0 or np.abs((points - points.mean(axis=0)) @ (normal / size)).max() > _FLAT_MM:
+        return [[loop[0], loop[i + 1], loop[i]] for i in range(1, len(loop) - 1)]
+    normal /= size
+    u = np.cross(normal, [1.0, 0.0, 0.0] if abs(normal[0]) < 0.9 else [0.0, 1.0, 0.0])
+    u /= np.linalg.norm(u)
+    v = np.cross(normal, u)
+    flat = (points - points.mean(axis=0)) @ np.c_[u, v]         # counter-clockwise about ``normal``
+    candidates = [fan, _zipped(ring, points)]
+    triangulated = np.asarray(m3.triangulate([flat]), dtype=np.int64).reshape(-1, 3)
+    if len(triangulated):
+        candidates.append([tuple(t) for t in triangulated])
+
+    def covered(triangles) -> float:
+        t = flat[np.asarray(triangles)]
+        e1, e2 = t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+        return float(np.abs(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]).sum())
+
+    best = min((c for c in candidates if len(c)), key=covered)
+    return [[ring[a], ring[b], ring[c]] for a, b, c in best]
+
+
 def _fill_cracks(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
-    """``mesh`` with a fan over each loop of boundary edges, its faces running opposite to the loop's half-edges."""
+    """``mesh`` with each loop of boundary edges closed by its own outline (``_cap``)."""
     faces = np.asarray(mesh.faces)
     half_edges = np.concatenate([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]])
     seen = {(int(a), int(b)) for a, b in half_edges}
@@ -57,8 +128,8 @@ def _fill_cracks(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
             loop.append(nxt)
             if nxt not in outgoing:                  # an open chain that never returns: leave it to the solid check
                 break
-        for i in range(1, len(loop) - 1):
-            fans.append([loop[0], loop[i + 1], loop[i]])
+        if len(loop) >= 3:
+            fans += _cap(np.asarray(mesh.vertices, dtype=np.float64), loop)
     if not fans:
         return mesh
     return trimesh.Trimesh(mesh.vertices, np.vstack([faces, np.asarray(fans, dtype=faces.dtype)]), process=False)
