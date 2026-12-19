@@ -114,7 +114,22 @@ the model in your CAD tool.
 | `toward_closed_end` | `[x, y, z]`: the direction from the band's middle to its closed end. It must be at right angles to `out_of_palm`, within 1°. |
 | `cut` | a list of boxes, `{ min = [x, y, z], max = [x, y, z] }`, that are removed from the STL: the clip's own utensil holder. `cut = []` for a clip that has none. Each box needs `min` below `max` in every axis. The cut must leave one piece, must not remove the whole clip, and (unless the list is empty) must remove something. |
 | `attach` | the parts the pocket's bridge may join: any of `"plate"`, `"closed_end"` and `"arm"`. At least one. |
+| `strap_openings` | optional, `true` or `false`, default `true`. `true`: easybite cuts a strap opening near the free end of the plate and of the arm (below). `false`: the clip already has openings for a strap, so none are cut. |
 | `[parts]` | three boxes, `plate`, `closed_end` and `arm`, each `{ min = [x, y, z], max = [x, y, z] }`, which together split the band (after the cut) into its three parts. Every piece of the band must lie in exactly one box (within 0.1% of its volume), and each box must hold some of it. |
+
+**Strap openings.** With `strap_openings = true` (the default), the holder
+generator cuts one opening through the plate and one through the arm, near
+their free ends, for a hook-and-loop strap. The size and place are four
+holder settings (`holder.*`, in millimetres, each with a row in
+[sources.md](sources.md)): `strap_opening_length_mm` (18, across the band's
+width), `strap_opening_width_mm` (3, along the band), `strap_opening_inset_mm`
+(6, from the part's free end to the opening's centre) and `strap_room_mm` (4,
+the room kept clear on each side of the part at an opening, where the strap
+comes in and out). If the placed band is narrower than the opening plus two
+walls (`holder.wall_mm`), no openings are cut and a warning says so. A
+request can turn the openings off (`--no-strap-openings`, or the interface's
+"strap openings" tick box); a clip with `strap_openings = false` gets none
+whatever the request says.
 
 No other fields are allowed. These are your own statements about your
 clip, so they carry no `source`. easybite checks the file when it loads it,
@@ -784,9 +799,10 @@ Keys are sorted; numbers are rounded to six decimals.
 | `warnings` | a list of sentences, empty when there are none. They are the ones in the README's "Make a holder" section. |
 | `pose` | the six pose numbers (`toward_fingers_mm`, `out_of_palm_mm`, `toward_thumb_mm`, `swing_toward_fingers_deg`, `tilt_up_deg`, `roll_deg`), as in `result.json` |
 | `config` | the run the pose was scored with (person, conditions, utensil, scene, scoop styles), as in `result.json`'s `config`; a utensil of your own is named by its file name only |
-| `request` | what the holder was built from besides the run: `clip` (`"example"`, or the clip's STL file name), `scale` (the scale factor used), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm) and `overrides` (the holder settings you changed, `{}` if none) |
+| `request` | what the holder was built from besides the run: `clip` (`"example"`, or the clip's STL file name), `scale` (the scale factor used), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm), `strap_openings` (`true` or `false`: whether the request asked for strap openings) and `overrides` (the holder settings you changed, `{}` if none) |
 | `settings` | every holder setting, each as `{ "value": ..., "source": ... }`; the source is `"estimate"` or `"definition"` as in [sources.md](sources.md), or `"user"` for one you changed |
 | `band_fit` | the band on the model hand: `gap_mm` (the plate to the arm at the band's centre), `palm_thickness_mm`, `inner_length_mm` (inside the closed end to the plate's far end), `palm_breadth_mm`, `overlap_mm` (the deepest the band lies inside the model hand; 0 when it does not) and `thinnest_mm` (the band's thickness: the 5th percentile over sampled points, since single rays at sharp edges read too thin) |
+| `strap_openings` | how many strap openings were cut: 2, or 0 (turned off, the clip has its own, or the band was too narrow) |
 | `mass_g` | the holder's mass, from its volume and `holder.density_g_cm3` |
 | `mass_note` | a sentence: the movement was solved without the holder's weight (and that weight, in grams) |
 | `band_to_seat_mm` | the distance from the band to the handle seat |

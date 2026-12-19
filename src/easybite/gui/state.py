@@ -127,6 +127,7 @@ class GuiState:
     holder_clip: str = "example"; holder_scale: float | None = None; holder_closed_end: str = "thumb"
     holder_toward_fingers_mm: float = field(default_factory=_band_position_default)
     holder_edits: dict[str, float] = field(default_factory=dict)
+    holder_strap_openings: bool = True          # cut the hook-and-loop strap openings (a clip's own are kept)
 
 
 @dataclass(frozen=True)
@@ -465,7 +466,8 @@ def to_holder_request(state: GuiState) -> HolderRequest:
         raise FieldError(f"band position toward the fingers: must be a finite number of millimetres, got {toward!r}",
                          "holder_toward_fingers_mm")
     return HolderRequest(clip=state.holder_clip, scale=state.holder_scale, closed_end=state.holder_closed_end,
-                         toward_fingers_mm=float(toward), overrides=overrides)
+                         toward_fingers_mm=float(toward), overrides=overrides,
+                         strap_openings=bool(state.holder_strap_openings))
 
 
 def _holder_checked(step, where: str):

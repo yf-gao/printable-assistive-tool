@@ -176,6 +176,8 @@ class SetupPanel:
         ui.radio(CLOSED_ENDS, value=self.state.holder_closed_end,
                  on_change=lambda e: self._set("holder_closed_end", e.value)).props("inline dense")
         self._message("holder_closed_end")
+        ui.checkbox("strap openings", value=self.state.holder_strap_openings,
+                    on_change=lambda e: self._set("holder_strap_openings", e.value)).props("dense")
         self._number("holder_toward_fingers_mm", "Band position toward fingers", "mm")
         self._holder_fit = ui.label().classes("text-xs text-grey-8")
         self._holder_notes = ui.column().classes("w-full gap-0")

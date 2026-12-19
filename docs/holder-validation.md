@@ -216,6 +216,23 @@ it; before the check was added that holder was built and reported as clear of
 the hand except within the footprint. The other scales are unchanged. See
 "Final review fixes" below.
 
+## Strap openings (2026-12-19)
+
+The generator now cuts a hook-and-loop strap opening (18 × 3 mm, centred 6 mm
+from the free end) through the plate and through the arm, unless the clip's
+description says `strap_openings = false` or the request turns them off.
+On the owner's spoon-and-fork clip (plain, scale 1.00, closed end on the
+thumb side) at pose A: 2 openings cut, outcome built, mass 32.2 g (32.6 g
+without them), the same warnings, replay clear. Poses D and B on the same
+clip also build with 2 openings, 52.2 g and 65.5 g (52.6 g and 65.9 g
+without), replay clear. The example band and the owner's toast clip say
+`strap_openings = false` and are unchanged. Run on 2026-12-19:
+`uv run pytest -m "not slow" -q` (917 passed) and
+`OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -q` (15 passed). The
+openings are not printed or worn yet: whether a 16 mm strap passes and holds
+is for the worn test. The worn-test holders (A, D, B) were regenerated with
+the openings; the ones before are kept in `results/worn-test-before-strap-openings`.
+
 ## Check 2: a holder is built (passes)
 
 Pose A **built** for both utensils at the default settings, so no

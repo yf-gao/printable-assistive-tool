@@ -260,6 +260,11 @@ def test_default_request():
     assert r == HolderRequest(clip="example", scale=None, closed_end="thumb", toward_fingers_mm=35.0, overrides=())
 
 
+def test_request_carries_strap_openings():
+    assert to_holder_request(GuiState()).strap_openings is True
+    assert to_holder_request(GuiState(holder_strap_openings=False)).strap_openings is False
+
+
 def test_the_request_carries_what_was_typed():
     s = GuiState(holder_clip=str(__file__), holder_scale=1.2, holder_closed_end="little_finger",
                  holder_toward_fingers_mm=30.0, holder_edits={"holder.wall_mm": 3.0})

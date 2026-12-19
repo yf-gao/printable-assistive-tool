@@ -238,6 +238,21 @@ of the project's owner, a palm clip by another designer, are **not shipped
 with easybite** and are kept out of the repository until the licence of that
 design has been checked.
 
+**Strap openings.** So that a hook-and-loop strap can hold the clip on the
+hand, the generator cuts an opening through the plate and one through the
+arm, near each one's free end: 18 mm across the band and 3 mm along it (the
+size of the openings in the owner's toast clip, for a 16 mm strap), centred
+6 mm from the free end and across the middle of the band's width. The strap
+runs through one opening, round the back of the hand and through the other.
+The room the strap needs to come in and out (4 mm on each side of the part
+at each opening) is kept clear of the pocket, the screw's boss and the bridge; if that leaves no solid
+path from the pocket to the band, the holder is refused and says so. A band
+narrower than 18 mm plus two walls gets no openings and a warning. A clip
+whose description says `strap_openings = false` (it has openings of its own,
+as the example band has) gets none from easybite. Untick **strap openings**
+in the interface, or give `--no-strap-openings` on the command line, to cut
+none; `holder.json` says how many were cut (0 or 2).
+
 **The scale factor.** A clip is scaled by a typed factor, 0.5 to 2.0. The
 interface and the command line suggest the one that makes the clip suit the
 model hand's length (1.00 for the example band on the default hand); leaving

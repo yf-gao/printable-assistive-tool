@@ -595,6 +595,13 @@ async def test_generate_uses_the_runs_setup(user, scored_page):      # Review Fo
     assert last_holder(user).cfg is runs().state.cfg
 
 
+async def test_unticking_strap_openings_generates_without_them(user, scored_page):    # Review Focus 5
+    user.find("strap openings").click()
+    user.find("Generate holder for your pose").click()
+    await user.should_see("The holder was built.", retries=50)
+    assert last_holder(user).request.strap_openings is False and last_holder(user).strap_openings == 0
+
+
 async def test_download_holder_files(user, scored_page, downloaded_names):
     assert button(user, "Download holder files").enabled is False      # nothing built yet
     user.find("Generate holder for your pose").click(); await user.should_see("The holder was built.", retries=100)
