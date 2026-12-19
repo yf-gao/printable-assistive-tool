@@ -10,6 +10,7 @@ carries no ``source``. Fields:
 ``toward_closed_end``
 ``cut`` (a list of ``{ min = [x, y, z], max = [x, y, z] }`` boxes removed from the clip: its utensil holder; may be empty)
 ``attach`` (the parts a bridge may join)
+``strap_openings`` (optional, default true: false when the clip already has openings for a strap)
 ``[parts]`` (``plate``, ``closed_end`` and ``arm``, each a box in the file's coordinates; together they split the band)
 
 **Clip frame:** origin at ``palm_point``; y = ``out_of_palm`` (the plate is at y >= 0, the arm at y < 0);
@@ -35,7 +36,7 @@ from easybite.utensil import UNITS_TO_M
 from easybite.values import ConfigError
 
 PARTS = ("plate", "closed_end", "arm")
-_FIELDS = {"units", "hand_length", "palm_point", "out_of_palm", "toward_closed_end", "cut", "attach", "parts"}
+_FIELDS = {"units", "hand_length", "palm_point", "out_of_palm", "toward_closed_end", "cut", "attach", "parts", "strap_openings"}
 # Unit sanity check: a clip's longest side, in millimetres, after conversion.
 _LENGTH_RANGE_MM = (30.0, 300.0)
 _PERPENDICULAR_TOLERANCE_DEG = 1.0
@@ -51,6 +52,7 @@ class Clip:
     parts: dict[str, m3.Manifold]       # band split into PARTS, clip frame
     attach: tuple[str, ...]             # parts a bridge may join
     hand_length_mm: float
+    strap_openings: bool = True         # the description's strap_openings; false: the clip has its own openings
 
 
 def _vector(desc: dict, key: str) -> np.ndarray:
@@ -186,6 +188,9 @@ def load_clip(stl_path: Path, description_path: Path | None = None) -> Clip:
     palm_point = _vector(desc, "palm_point") * scale
     rotation = _axes(desc)
     attach = _attach(desc)
+    strap_openings = desc.get("strap_openings", True)
+    if not isinstance(strap_openings, bool):
+        raise ConfigError(f"strap_openings: must be true or false, got {strap_openings!r}")
     cut_boxes = _cut_boxes(desc, scale)
     part_boxes = _part_boxes(desc, scale)
 
@@ -218,7 +223,8 @@ def load_clip(stl_path: Path, description_path: Path | None = None) -> Clip:
     for name, part in parts.items():
         if part.volume() <= _EMPTY_VOLUME_MM3:
             raise ConfigError(f"parts: the box for {name!r} holds no band")
-    return Clip(name=stl_path.stem, band=band, parts=parts, attach=attach, hand_length_mm=float(hand_length) * scale)
+    return Clip(name=stl_path.stem, band=band, parts=parts, attach=attach, hand_length_mm=float(hand_length) * scale,
+                strap_openings=strap_openings)
 
 
 def example_clip() -> Clip:

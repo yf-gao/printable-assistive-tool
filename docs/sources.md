@@ -501,6 +501,10 @@ Palm-clip holder generator (`[holder]`).
 | `holder.warn_overlap_mm` | 3 | definition | Chosen for the method; nothing to look up. | definition |
 | `holder.warn_bridge_mm` | 40 | definition | Chosen for the method; nothing to look up. | definition |
 | `holder.density_g_cm3` | 1.24 | estimate | Solid PLA, a typical datasheet figure; not checked against one. | estimate |
+| `holder.strap_opening_length_mm` | 18 | estimate | Not checked. The size of the strap opening in the owner's toast clip (for a 16 mm strap). | estimate |
+| `holder.strap_opening_width_mm` | 3 | estimate | Not checked. The size of the strap opening in the owner's toast clip (for a 16 mm strap). | estimate |
+| `holder.strap_opening_inset_mm` | 6 | estimate | Not checked. | estimate |
+| `holder.strap_room_mm` | 4 | estimate | Not checked. | estimate |
 
 ### rula
 

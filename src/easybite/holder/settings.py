@@ -31,6 +31,10 @@ class HolderSettings:
     warn_overlap_mm: float
     warn_bridge_mm: float
     density_g_cm3: float
+    strap_opening_length_mm: float
+    strap_opening_width_mm: float
+    strap_opening_inset_mm: float
+    strap_room_mm: float
 
 
 def holder_settings(defaults: dict, overrides: Mapping[str, float] = {}) -> HolderSettings:
