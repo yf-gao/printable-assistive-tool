@@ -247,7 +247,7 @@ with the limits named, and nothing is built.
 **The band's place.** The band sits 35 mm from the palm's centre toward the
 fingers by default (`holder.band_toward_fingers_mm`; at 25 mm the model's
 thumb passes through the example band). Its closed end is on the thumb
-side unless you choose the little-finger side, and is moved off the palm's
+side unless you choose the little-finger side (`--closed-end little-finger` on the command line; `holder.json` spells it `little_finger`), and is moved off the palm's
 edge until it clears the palm.
 
 **The fit line.** The interface draws the band on the model hand as soon as
@@ -269,7 +269,7 @@ band's own warnings appear under the line (below).
 side and the band's position; "edit holder settings" changes the pocket and
 screw numbers (clearance, wall, screw size and the rest, each with its
 source). Score a pose and watch it (a row of the results table), then press
-**Generate holder for your pose**. The holder is built for the run that
+**Generate holder for <the watched pose's label>** ("Generate holder for your pose" for a pose you scored by itself). The holder is built for the run that
 produced the pose you are watching, whatever the setup column says now, and
 the solved bites are replayed with it attached. It is then drawn in place of
 the band, on the hand, in the playback, and the replay's result is written
@@ -297,7 +297,9 @@ third writes the pocket test piece, the screw and the utensil, with no
 pose, to **print first**: if the utensil goes into the test piece and the
 screw holds it against a pull by hand, the pocket's clearance is right; if
 not, change `holder.clearance_mm` (or the thread's) and print again. A
-refused holder writes no file; it prints the reason, and the exit code is 0
+refused holder writes no file; it prints the reason, and the exit code is 0 (an outcome of `error`, a fault in
+easybite and not a property of the pose, exits 1; a mistake in what you gave
+it, such as a scale factor out of range, exits 2)
 (as for "no movement found").
 
 **What is checked.** For the pose, the holder is checked for: the utensil
@@ -318,6 +320,23 @@ and the hand (a handle on the skin), for the screw's room meeting the hand or
 the band on both sides, for no solid path from the band to the pocket, or
 for the bridge being too narrow. Each has its own sentence, listed in
 [docs/holder-validation.md](docs/holder-validation.md).
+
+**Settings that cannot work are refused too**, before anything is built, with
+a message naming the setting: a `holder.screw_diameter_mm` under 8 mm (too
+thin for a printed coarse thread), a `holder.screw_pitch_mm` whose thread
+would be as deep as the screw's radius, a `holder.knob_diameter_mm` not wider
+than the screw and its hole, and a `holder.knob_height_mm` under one thread
+pitch. This applies to `--set holder.KEY=VALUE`, to "edit holder settings"
+in the interface and to `easybite pocket-test`.
+
+**The bridge and the model hand.** The pocket and its bridge keep
+`holder.skin_clearance_mm` from the model hand, with one exception: inside
+the bridge's footprint (a ball `holder.footprint_mm` across on the band,
+where the bridge joins it) the bridge may reach the band even where the band
+itself overlaps the model hand. At scale 1.00 the example band lies inside the
+model hand by 3.5 mm, so within the footprint the bridge's material may lie
+inside the hand by up to the band's overlap; everywhere else the skin
+clearance holds.
 
 **Warnings.** A holder that is built can still carry warnings, in the
 interface, in `README.txt` and in `holder.json`:
@@ -349,12 +368,14 @@ so.
 **What this has and has not been through.** The holder generator has been
 run on 2026-12-19 against the first eight of its acceptance checks, in
 [docs/holder-validation.md](docs/holder-validation.md): that file records
-each outcome, with the failures. A printed holder has not been tried on a
+each outcome, with the failures. Two things were **not** done: the
+check that the replay matches the 3D playback was not made by eye (check 6),
+and the whole flow on screen was not run by hand by a person (check 9); the
+automated interface tests stand in for it. A printed holder has not been tried on a
 person: the print test (does the printed spoon go in and does the screw
 hold it) and the worn test are with the project's owner and are recorded
-there as pending. A holder on a clip of the owner's own, which first ended
-in an error, is built since a fix to how a repaired clip that touches itself
-is written out (see that file).
+there as pending. Holders on the owner's two clips (not shipped) build at
+pose A at every scale tried (see that file).
 
 ## What the measures mean
 
@@ -511,7 +532,7 @@ uv run pytest -m "not slow"
 uv run pytest
 ```
 
-The first runs the quick tests (866 tests, about three minutes); the
+The first runs the quick tests (871 tests, about three minutes); the
 second runs all the usual tests, including ones that solve real bites (897
 tests, 21 minutes here). The holder generator's own test files
 (`tests/test_holder_*.py`, 164 tests) take about a minute and a half. The

@@ -134,24 +134,27 @@ def test_check_1_the_owners_clips_load_lose_their_holder_and_scale(stl_path):
     ratios = {}
     for factor, placed in placements.items():
         extent = np.array(placed.solid.bounding_box()[3:]) - np.array(placed.solid.bounding_box()[:3])
-        ratios[factor] = (extent / base).round(4).tolist()
+        ratios[factor] = (extent / base).tolist()
+        assert np.allclose(extent / base, factor, rtol=1e-6), (factor, extent / base)   # every extent scales by the factor
         assert placed.solid.volume() == pytest.approx(placements[1.0].solid.volume() * factor ** 3, rel=1e-3)
         assert placed.solid.status() == m3.Error.NoError and len(placed.solid.decompose()) == 1
     prefill = prefill_scale(clip, body_dims(cfg.person, run_defaults(cfg)).hand_length)
 
-    # a holder with this clip at pose A, recorded and not asserted: check 1 is about loading, cutting and scaling
+    # a holder with this clip at pose A: recorded, and pinned not to end in an error (it did before Task 13b)
     held = {}
     for factor in (None, 0.8, 1.25, 1.5):
         h = generate_holder(cfg, POSE_A, HolderRequest(clip=str(stl_path), scale=factor))
         held["prefilled" if factor is None else f"{factor:g}"] = {
             "scale": h.band.placement.scale, "outcome": h.outcome, "reason": h.reason, "warnings": list(h.warnings),
             "attaches_to": list(h.attaches_to)}
+        assert h.outcome != "error", (factor, h.reason)
     raw_band = to_trimesh(clip.band)
     record(f"check-1-{stl_path.stem}", {
         "clip": stl_path.name,
         "band_mesh_watertight_as_manifold3d_gives_it": bool(raw_band.is_watertight),
         "band_mesh_watertight_after_canonical": bool(canonical(raw_band).is_watertight),
-        "band_vertices_that_repeat_another": int(len(raw_band.vertices) - len(np.unique(raw_band.vertices, axis=0))), "units": description["units"], "file_volume_mm3": whole.volume(),
+        "band_vertices_that_repeat_another": int(len(raw_band.vertices) - len(np.unique(raw_band.vertices, axis=0))),
+        "units": description["units"], "file_volume_mm3": whole.volume(),
         "band_volume_mm3": clip.band.volume(), "removed_mm3": removed,
         "parts_mm3": {n: p.volume() for n, p in clip.parts.items()},
         "prefilled_scale": prefill, "extent_ratio_by_factor": ratios,
@@ -324,7 +327,7 @@ def test_check_5_a_pose_behind_the_hand_builds_attaches_to_the_arm_and_is_warned
                        "mass_g": held.mass_g, "band_overlap_mm": held.band.fit.overlap_mm,
                        "closed": slicer_ready(held.holder) if held.holder is not None else None})
     assert BACK_OF_HAND.out_of_palm_mm < 0                    # the handle is behind the palm
-    assert held.outcome == "built" and "arm" in held.attaches_to
+    assert held.outcome == "built" and held.attaches_to == ("arm",)
     assert any(w.startswith(ON_THE_ARM) for w in held.warnings)
     assert slicer_ready(held.holder)["ok"]
 

@@ -747,7 +747,10 @@ Every mesh is in millimetres. `holder.stl` is in the palm frame
 [reference export](#the-reference-export)'s `hand.stl`, so the two can be
 opened together: for a left arm the holder is mirrored, as the reference
 export's hand is. `screw.stl` and `pocket-test.stl` are not mirrored for a
-left arm (the screw is the same part for both hands). A holder that was
+left arm (the screw is the same part for both hands). The threaded hole in `holder.stl` runs from the boss's outer face to the
+plane of the handle's pressed face (the face the screw presses on) and stops
+there: it never cuts the wall on the other side, the one the handle is pressed
+against. A holder that was
 refused, or ended in an error, **writes no file at all**: the reason is
 printed (command line) or shown (interface) instead.
 
@@ -755,7 +758,13 @@ printed (command line) or shown (interface) instead.
 utensil (`pocket-test.stl`, `screw.stl`, `utensil.stl`, in millimetres, the
 utensil in its own frame) without any pose, to print and check the fit
 before a holder is built; `--set holder.KEY=VALUE` changes a setting of the
-pocket or the screw (for example `holder.clearance_mm=0.4`).
+pocket or the screw (for example `holder.clearance_mm=0.4`). Settings that
+cannot work are refused with a message naming the setting, before anything is
+built: `holder.screw_diameter_mm` under 8 mm, a `holder.screw_pitch_mm` whose
+thread would be as deep as the screw's radius, a `holder.knob_diameter_mm` not
+wider than the screw and its hole, a `holder.knob_height_mm` under one pitch.
+The same holds for `easybite holder --set holder.KEY=VALUE` and "edit holder
+settings" in the interface.
 
 The files hold no time stamps, and every mesh is put in a fixed order before
 it is written, so the same input gives the same bytes (the zip's entries

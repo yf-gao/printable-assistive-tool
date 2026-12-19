@@ -25,7 +25,7 @@ Checks 9, 10 and 11 need a person. Check 9 was **not** done by hand; checks
 
 | check | outcome | in one line |
 |---|---|---|
-| 1. the owner's clips load, lose their holder, scale and are drawn | passes; a holder built on either clip, which first ended in an error, **builds since the fix of Task 13b** | both files become one closed solid each, lose their utensil holder (3805 and 3400 mm³ removed), scale exactly with the typed factor, and are drawn on the hand in the interface and redrawn when a factor is typed. A holder generated on either clip at pose A first ended in the outcome `error` ("the holder is not one closed solid (… its mesh is not watertight)") at every scale tried; after the fix it is built at every one (see "Owner's clips") |
+| 1. the owner's clips load, lose their holder, scale and are drawn | passes | both files become one closed solid each, lose their utensil holder (3805 and 3400 mm³ removed), scale exactly with the typed factor (every extent equals the factor within 10⁻⁶, asserted), and are drawn on the hand in the interface and redrawn when a factor is typed. A holder generated on either clip at pose A builds at every scale tried (1.00, 0.8, 1.25, 1.5; pinned in the test not to end in an error). It first ended in an error; see "Owner's clips" |
 | 2. a holder is built | passes | pose A builds for the example spoon and the example fork, with no fallback pose: one closed solid that reads back from STL as written (21 010 faces, 27 555 mm³, 34.2 g), the screw and the test piece too |
 | 3. the utensil is at the pose | passes | no overlap (0 mm³); the exact wall's gap is −6·10⁻⁷ mm; the gap on both sides across the handle is 0.300 mm (the clearance); the closed end is an exact stop; drawn straight out 150 mm, never blocked |
 | 4. honest refusal | passes | handle on the skin, utensil through the band, screw unreachable and (added) utensil through the fingers: each refused with its own sentence, no holder, no file and no folder |
@@ -38,8 +38,8 @@ Checks 9, 10 and 11 need a person. Check 9 was **not** done by hand; checks
 | 11. worn test | **pending** | Task 14 |
 
 Run on 2026-12-19: `OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -v`
-(15 tests: 15 passed, 102.8 s, with nothing else running; the same command run earlier the same day, before the rim test and the extra measures of check 1 were added, took 89.7 s). The usual tests, run once at the end:
-`uv run pytest -q` (897 passed, 22 deselected, 20 min 32 s; `uv run pytest -m "not slow"`: 866 passed, 53 deselected, 2 min 56 s; the holder's own test files, `uv run pytest tests/test_holder_*.py`: 164 passed, 96 s).
+(15 tests: 15 passed, 102.6 s, with nothing else running; rerun after the fix round of Task 13b with the same result; the same command run earlier the same day, before the rim test and the extra measures of check 1 were added, took 89.7 s). The usual tests, run once at the end:
+`uv run pytest -q` (897 passed, 22 deselected, 20 min 32 s; `uv run pytest -m "not slow"`: 866 passed, 53 deselected, 2 min 56 s, and 871 passed in 3 min 5 s after the fix round (Task 13b added tests; the full run was not repeated); the holder's own test files, `uv run pytest tests/test_holder_*.py`: 164 passed, 96 s).
 
 ## What was set up for the checks
 
@@ -64,7 +64,7 @@ Run on 2026-12-19: `OMP_NUM_THREADS=1 uv run pytest -m validation -k holder -v`
   by level 1 (its hand clearance is positive) and refused by the holder
   generator only. No setting was changed to get it.
 
-## Check 1: the owner's clips (passes; a holder on them builds since Task 13b)
+## Check 1: the owner's clips (passes)
 
 Run on `models/hand-support-for-fork-and-spoon.stl` and
 `hand-support-for-fork-and-spoon-toast.stl` with the descriptions written for
@@ -83,8 +83,9 @@ by the test when absent). Numbers are from
 | overlap with the model hand at 0.8 / 1.0 / 1.25 | 10.2 / 5.9 / 2.8 mm | 10.2 / 5.9 / 2.8 mm |
 
 - Both are closed solids in one piece (`manifold3d` status `NoError`), and
-  scaling by 0.8, 1.0 and 1.25 scales every extent by exactly the factor
-  and the volume by its cube.
+  scaling by 0.8, 1.0 and 1.25 scales every extent by the factor (the
+  test asserts it within a relative 10⁻⁶) and the volume by its cube
+  (within 0.1%).
 - At scale 1.00 the clips overlap the model hand by about 5.9 mm, so the
   overlap warning appears by default (as it does for the example band, by
   3.5 mm).
@@ -93,13 +94,10 @@ by the test when absent). Numbers are from
   scale factor of 1.2 draws it again, changed. This is the test, not a person
   at a screen.
 
-**Finding, fixed in Task 13b: a holder built on either clip ended in an error.**
-`generate_holder(RunConfig(), POSE_A, HolderRequest(clip=…))` returned the
-outcome `error`, "the holder is not one closed solid (the holder: its mesh is
-not watertight). This is a fault in easybite, not a property of the pose.", for
-both clips and every scale tried (the suggested 1.00, 0.8, 1.25 and 1.5). The
-example band built. The cause and the fix are in "Owner's clips" below; since
-the fix every one of those holders is built.
+**History.** When this check was first run, a holder built on either clip
+ended in the outcome `error` at every scale tried. That was fixed in Task 13b;
+the cause, the fix and the outcome now are in "Owner's clips" below. The test
+now asserts that such a holder does not end in an error.
 
 ## Owner's clips: holders after the fix (Task 13b, 2026-12-19)
 
@@ -252,7 +250,7 @@ All the refusal and error sentences, for reference (`{…}` are numbers):
 
 `BACK_OF_HAND` (40, −45, 0, 70, 0, 0), the utensil behind the palm (out of
 palm −45 mm): **built**, one closed solid (21 756 faces, 34 735 mm³, 43.1 g),
-joined to the band's arm only, with both warnings: the band overlaps the model
+joined to the band's arm only (`attaches_to == ("arm",)`, asserted), with both warnings: the band overlaps the model
 hand by 3.5 mm, and "The pocket is fused to the clip's springy arm: the clip
 will open less easily, and a strap is recommended. The utensil may sit up to
 3.5 mm from the scored pose, because the arm springs open by that much on the
