@@ -11,9 +11,10 @@ they accepted then: it lays them out as ``track-setup`` would
 runs on them. The two source trees are copied (Python writes its caches
 beside them, which must not land in the spike's folders) and checked against
 the digests of their pinned commits; the weights, the body model and the
-detector are linked, not copied, and the detector is checked against its
-pinned SHA-256. Only the dinov3 backbone is assembled. Nothing is written in
-SPIKE_DIR or in the DINOv3 folder.
+detector are linked, not copied, and each of them that ``setup.SOURCES``
+pins (all but the weights' LICENSE) is checked against its SHA-256 first.
+Only the dinov3 backbone is assembled. Nothing is written in SPIKE_DIR or
+in the DINOv3 folder.
 
     uv run --no-sync python tools/video_models_from_spike.py SPIKE_DIR OUT_DIR [--dinov3 DIR]
 
@@ -94,8 +95,12 @@ def main() -> None:
 
     checkpoints = args.spike / "sam-3d-body" / "checkpoints" / f"sam-3d-body-{BACKBONE}"
     weights = f"weights/sam-3d-body-{BACKBONE}"
-    for name in (*setup.SOURCES[f"weights_{BACKBONE}"].files, *setup.SOURCES[f"body_model_{BACKBONE}"].files):
-        _link(checkpoints / name, args.out / weights / name)
+    for source in (setup.SOURCES[f"weights_{BACKBONE}"], setup.SOURCES[f"body_model_{BACKBONE}"]):
+        pinned = dict(source.sha256)
+        for name in source.files:
+            if name in pinned and _sha256(checkpoints / name) != pinned[name]:
+                sys.exit(f"{checkpoints / name} is not the pinned file (SHA-256 {pinned[name]})")
+            _link(checkpoints / name, args.out / weights / name)
 
     yolox = setup.SOURCES["yolox"]
     detector = args.spike / "GEM-X" / "weights" / "yolox_humanart.onnx"

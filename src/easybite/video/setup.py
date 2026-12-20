@@ -6,14 +6,18 @@ asks the user to accept it, checks the Hugging Face login (the weights are
 gated) and fetches every file at a pinned revision into ``models_dir()``
 (``backend.models_dir``: ``models`` in easybite's folder, or
 ``EASYBITE_MODELS_DIR``). Tracking then reads them from there and never
-downloads (``sam3d.py``).
+downloads (``sam3d.py``). ``easybite track`` runs the downloaded tracker
+code and loads a checkpoint that can contain code, with your own user's
+permissions, so fetch them only if you trust their source.
 
-The models folder, for the backbone ``B`` (``dinov3`` or ``vith``)::
+Only the ``dinov3`` backbone is supported in this version; ``vith`` is
+refused before anything else (``backend.check_backbone``). The models
+folder, for the backbone ``B``::
 
     code/sam-3d-body/           LICENSE and the sam_3d_body package, from the GitHub archive of
                                 facebookresearch/sam-3d-body at its pinned commit
     code/dinov3/                the whole of facebookresearch/dinov3 at its pinned commit (hubconf.py at
-                                the top), loaded through torch.hub from this folder; dinov3 only
+                                the top), loaded through torch.hub from this folder
     weights/sam-3d-body-B/      model.ckpt, model_config.yaml, LICENSE and assets/mhr_model.pt, from
                                 the Hugging Face repository facebook/sam-3d-body-B at its pinned revision,
                                 laid out as in that repository
@@ -22,9 +26,10 @@ The models folder, for the backbone ``B`` (``dinov3`` or ``vith``)::
 ``required_files`` lists what ``Sam3dBackend.check_ready`` looks for, and
 ``layout`` where each part is. Each source tree is checked against a digest
 of its pinned commit (``source_digest``), the detector against its SHA-256,
-before it takes its place; Hugging Face checks its own files. A fetch that
-fails leaves the files before it in place, and the files of that source
-unchanged.
+before it takes its place. ``run_setup`` checks the files from Hugging Face
+(``Source.sha256``) after each fetch, and removes one that does not match.
+A fetch that fails leaves the files before it in place, and the files of
+that source unchanged.
 
 ``run_setup`` fetches through ``fetch`` and checks the login through
 ``logged_in``, two small functions that a test replaces. The real ones,
@@ -47,7 +52,7 @@ from pathlib import Path
 from typing import TextIO
 
 from easybite.values import ConfigError
-from easybite.video.backend import BACKBONES, models_dir
+from easybite.video.backend import SUPPORTED_BACKBONES, check_backbone, models_dir
 
 SAM3D_COMMIT = "b5c765a0d89d789985e186d396315e7590887b94"
 DINOV3_COMMIT = "6876159a11b4df116f30f667f8c9888617df0751"
@@ -57,6 +62,9 @@ YOLOX_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_s
 YOLOX_ARCHIVE_SHA256 = "1c6fccc5cd450eb563b1fe4eba13c9bdf9ea8263b6ae1cb3ada765aa4ebea2c7"
 YOLOX_SHA256 = "8e9ea96a176bd48501eaaa77216e49ee30794d2f8ba80c7b9862beca4ea972da"
 YOLOX_MEMBER = "end2end.onnx"
+# What run_setup says before anything else.
+TRUST = ("'easybite track' runs the downloaded tracker code and loads a checkpoint that can contain code, with your "
+         "own user's permissions, so fetch them only if you trust their source.")
 
 _SAM_LICENSE = ("SAM License", f"https://github.com/facebookresearch/sam-3d-body/blob/{SAM3D_COMMIT}/LICENSE")
 _DINOV3_LICENSE = ("DINOv3 License", f"https://github.com/facebookresearch/dinov3/blob/{DINOV3_COMMIT}/LICENSE.md")
@@ -75,16 +83,14 @@ class Source:
     files: tuple[str, ...]         # the files it gives, under ``folder``: what check_ready looks for
     members: tuple[str, ...] | None = None   # "github": the top-level entries kept (None: all)
     digest: str = ""               # "github": source_digest of the unpacked files; "url": the file's SHA-256
-    backbones: tuple[str, ...] = BACKBONES   # the backbones it is needed for
+    sha256: tuple[tuple[str, str], ...] = ()   # (file, SHA-256) that run_setup checks after the fetch
+    backbones: tuple[str, ...] = SUPPORTED_BACKBONES   # the backbones it is needed for
 
 
-def _weights(backbone: str, revision: str) -> tuple[Source, Source]:
-    repository, folder = f"facebook/sam-3d-body-{backbone}", f"weights/sam-3d-body-{backbone}"
-    return (Source(f"the SAM 3D Body weights ({backbone})", "huggingface", repository, revision, *_SAM_LICENSE,
-                   folder, ("model.ckpt", "model_config.yaml", "LICENSE"), backbones=(backbone,)),
-            Source("the MHR body model", "huggingface", repository, revision, *_APACHE, folder,
-                   ("assets/mhr_model.pt",), backbones=(backbone,)))
-
+# The Hugging Face repository of the weights and the body model, its pinned revision, and where it goes.
+_WEIGHTS_REPOSITORY = "facebook/sam-3d-body-dinov3"
+_WEIGHTS_REVISION = "11aaa346c7204874a1cbafe3d39a979080b2c55a"
+_WEIGHTS_FOLDER = "weights/sam-3d-body-dinov3"
 
 # Every download, in the order it is fetched.
 SOURCES: dict[str, Source] = {
@@ -94,21 +100,25 @@ SOURCES: dict[str, Source] = {
                          digest="8da8cc5d1adeb5347d7cb6abcc64bc5aeaa048b67dd875f4ac5f7a0f26946c7c"),
     "dinov3_code": Source("the DINOv3 backbone's code", "github", "facebookresearch/dinov3", DINOV3_COMMIT,
                           *_DINOV3_LICENSE, "code/dinov3", ("LICENSE.md", "hubconf.py"),
-                          digest="0389aafef4614add2090f2907f210698df48f16d3f2b845b6002c4ebb6aea0f8",
-                          backbones=("dinov3",)),
-    **dict(zip(("weights_dinov3", "body_model_dinov3"),
-               _weights("dinov3", "11aaa346c7204874a1cbafe3d39a979080b2c55a"))),
-    **dict(zip(("weights_vith", "body_model_vith"),
-               _weights("vith", "f7f4ba4f67739e297f291639afb7c59041745367"))),
+                          digest="0389aafef4614add2090f2907f210698df48f16d3f2b845b6002c4ebb6aea0f8"),
+    # The SHA-256 of each file at the pinned revision, read from the files the owner downloaded at it.
+    "weights_dinov3": Source(
+        "the SAM 3D Body weights (dinov3)", "huggingface", _WEIGHTS_REPOSITORY, _WEIGHTS_REVISION, *_SAM_LICENSE,
+        _WEIGHTS_FOLDER, ("model.ckpt", "model_config.yaml", "LICENSE"),
+        sha256=(("model.ckpt", "b5a2f9d305dd02626b967aa2e86021fba07065df66ce7a7e00ffb9664f150abf"),
+                ("model_config.yaml", "1012fc3f39cb5e90e3f8fbadf7bded31604bfafdce0321d17a7c1a2d3f08b88d"))),
+    "body_model_dinov3": Source(
+        "the MHR body model", "huggingface", _WEIGHTS_REPOSITORY, _WEIGHTS_REVISION, *_APACHE, _WEIGHTS_FOLDER,
+        ("assets/mhr_model.pt",),
+        sha256=(("assets/mhr_model.pt", "352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc"),)),
     "yolox": Source("the YOLOX-X HumanArt person detector", "url", YOLOX_URL, YOLOX_ARCHIVE_SHA256, *_APACHE,
                     "weights", ("yolox_humanart.onnx",), digest=YOLOX_SHA256),
 }
 
 
 def sources(backbone: str) -> list[Source]:
-    """The downloads ``backbone`` needs, in order."""
-    if backbone not in BACKBONES:
-        raise ConfigError(f"the backbone is one of {', '.join(BACKBONES)}, got {backbone!r}")
+    """The downloads ``backbone`` needs, in order; ``ConfigError`` for a backbone not supported."""
+    check_backbone(backbone)
     return [s for s in SOURCES.values() if backbone in s.backbones]
 
 
@@ -125,11 +135,11 @@ def required_files(backbone: str) -> list[str]:
     return [f"{s.folder}/{name}" for s in sources(backbone) for name in s.files]
 
 
-def layout(folder: Path, backbone: str) -> dict[str, Path | None]:
-    """Where each part is in the models folder: code, dinov3 (None for vith), checkpoint, config, mhr, yolox."""
+def layout(folder: Path, backbone: str) -> dict[str, Path]:
+    """Where each part is in the models folder: code, dinov3, checkpoint, config, mhr, yolox."""
+    check_backbone(backbone)
     weights = folder / "weights" / f"sam-3d-body-{backbone}"
-    return {"code": folder / "code" / "sam-3d-body",
-            "dinov3": folder / "code" / "dinov3" if backbone == "dinov3" else None,
+    return {"code": folder / "code" / "sam-3d-body", "dinov3": folder / "code" / "dinov3",
             "checkpoint": weights / "model.ckpt", "config": weights / "model_config.yaml",
             "mhr": weights / "assets" / "mhr_model.pt", "yolox": folder / "weights" / "yolox_humanart.onnx"}
 
@@ -156,6 +166,17 @@ def _file_sha256(path: Path) -> str:
         for block in iter(lambda: f.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
+
+
+def check_fetched(source: Source, folder: Path) -> None:
+    """Remove each file of ``source.sha256`` under ``folder`` that does not match, with a ``ConfigError`` naming it."""
+    for name, sha256 in source.sha256:
+        path = folder / name
+        if not path.is_file():
+            continue                      # missing_files names it afterwards
+        if _file_sha256(path) != sha256:
+            path.unlink()
+            raise ConfigError(f"The downloaded file {path} does not match its pinned SHA-256, so it was removed.")
 
 
 def unpack_source(archive: Path, dest: Path, members: tuple[str, ...] | None, digest: str) -> None:
@@ -276,10 +297,12 @@ def run_setup(backbone: str, *, ask: Callable[[str], bool] = _ask, out: TextIO =
               logged_in: Callable[[], bool] = hf_logged_in) -> None:
     """Show and ask for each licence, check the login, and fetch ``backbone``'s files into ``models_dir()``.
 
-    A licence refused or the login missing is a ``ConfigError`` saying which,
-    before anything is fetched.
+    A backbone not supported, a licence refused or the login missing is a
+    ``ConfigError`` saying which, before anything is fetched; so is a fetched
+    file whose SHA-256 is not the pinned one (``check_fetched``).
     """
     wanted = sources(backbone)
+    print(TRUST, file=out)
     print("The tracker's files are not part of easybite. They come from Meta and OpenMMLab under these licences; "
           "read each one before you accept it.", file=out)
     for name, url in licences(backbone):
@@ -297,6 +320,7 @@ def run_setup(backbone: str, *, ask: Callable[[str], bool] = _ask, out: TextIO =
     for s in wanted:
         print(f"\nFetching {s.what} from {s.repository} at {s.revision}.", file=out, flush=True)
         fetch(s, folder / s.folder)
+        check_fetched(s, folder / s.folder)
     if missing := missing_files(folder, backbone):
         raise ConfigError(f"After the download these files are still missing from {folder}: {', '.join(missing)}.")
     print(f"\nThe tracker's files are in {folder}.", file=out)

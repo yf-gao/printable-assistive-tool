@@ -20,7 +20,11 @@ from easybite.values import ConfigError, config_folder
 from easybite.video.types import RawTrack
 
 NEEDS_EXTRA = "Video tracking needs the video extra: run 'uv sync --extra video', then 'easybite track-setup'."
+# The backbones the command line takes; only those in SUPPORTED_BACKBONES can be set up and tracked with.
 BACKBONES: tuple[str, ...] = ("dinov3", "vith")
+SUPPORTED_BACKBONES: tuple[str, ...] = ("dinov3",)
+NOT_SUPPORTED = ("The {backbone} backbone is not supported yet: it needs a package the video extra does not "
+                 "install. Use dinov3.")
 MODELS_DIR_ENV = "EASYBITE_MODELS_DIR"
 _EXTRA_MODULES = ("torch", "cv2", "rtmlib")
 
@@ -51,12 +55,19 @@ def extra_installed() -> bool:
     return all(importlib.util.find_spec(name) is not None for name in _EXTRA_MODULES)
 
 
+def check_backbone(backbone: str) -> None:
+    """``ConfigError`` unless ``backbone`` is one of ``SUPPORTED_BACKBONES``."""
+    if backbone not in BACKBONES:
+        raise ConfigError(f"the backbone is one of {', '.join(BACKBONES)}, got {backbone!r}")
+    if backbone not in SUPPORTED_BACKBONES:
+        raise ConfigError(NOT_SUPPORTED.format(backbone=backbone))
+
+
 def get_backend(name: str = "sam3d_body", backbone: str = "dinov3") -> TrackerBackend:
     """The tracker ``name`` with ``backbone``; ``ConfigError(NEEDS_EXTRA)`` without the video extra or its module."""
     if name != "sam3d_body":
         raise ConfigError(f"the tracker is sam3d_body, got {name!r}")
-    if backbone not in BACKBONES:
-        raise ConfigError(f"the backbone is one of {', '.join(BACKBONES)}, got {backbone!r}")
+    check_backbone(backbone)
     if not extra_installed():
         raise ConfigError(NEEDS_EXTRA)
     try:

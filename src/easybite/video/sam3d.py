@@ -28,10 +28,9 @@ is always the ``mhr_model.pt`` of that folder (``MOMENTUM_ENABLED`` is set
 while the tracker is imported, which keeps it from using an installed
 ``mhr`` package instead). After the checkpoint is loaded, the weights
 missing from it must be exactly the body model's, which come from
-``mhr_model.pt``, and three that the tracker's code sets itself
-(``_SET_BY_THE_CODE``); anything else means the files do not belong
-together. The
-peak GPU memory reported counts the tensors PyTorch allocated, not its
+``mhr_model.pt``, apart from three that the tracker's code sets itself
+(``check_checkpoint_keys``); anything else means the files do not belong
+together. The peak GPU memory reported counts the tensors PyTorch allocated, not its
 cache or the CUDA context.
 
 PyTorch, OpenCV, ``rtmlib`` and the tracker's code are imported inside the
@@ -42,20 +41,20 @@ functions that use them, so that importing this module, and
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import logging
 import os
 import sys
 import time
 import warnings
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 
 from easybite.values import ConfigError
 from easybite.video import setup
-from easybite.video.backend import BACKBONES, Cancelled, models_dir
+from easybite.video.backend import Cancelled, check_backbone, models_dir
 from easybite.video.frames import camera_drift, clip_timing, frames_kept, read_frames
 from easybite.video.mhr import MHR_JOINT_COUNT, rawtrack_from_mhr
 from easybite.video.types import RawTrack
@@ -64,9 +63,10 @@ NAME = "sam3d_body"
 # The frames the camera's movement is measured on are shrunk to at most this height (pixels), to keep them in memory.
 _DRIFT_HEIGHT = 480
 _DINOV3_HUB = "facebookresearch/dinov3"
-# Weights that the checkpoint does not hold besides the body model's, which the tracker's code sets itself when
-# it builds the model: DINOv3's mask token (zeros, and at inference only ever added times 0) and the two copies
-# of the hands' original pose components that SAM3DBody keeps (the identity, and never read).
+# Weights that may be missing from the checkpoint besides the body model's, because the tracker's code sets them
+# itself when it builds the model, the same every time: DINOv3's mask token (zeros, and at inference only ever
+# added times 0) and the two copies of the hands' original pose components that SAM3DBody keeps (the identity,
+# and never read). The model has no batch-norm layers, so no ``num_batches_tracked`` counter is allowed for.
 _SET_BY_THE_CODE = frozenset({"backbone.encoder.mask_token", "head_pose.hand_pose_comps_ori",
                               "head_pose_hand.hand_pose_comps_ori"})
 _GIB = 1024 ** 3
@@ -141,9 +141,35 @@ def _momentum_off():
             os.environ["MOMENTUM_ENABLED"] = before
 
 
-def _body_model_keys(model) -> set[str]:
-    """The model's weights that belong to its body models (submodules named ``mhr``), loaded from ``mhr_model.pt``."""
-    return {key for key in model.state_dict() if "mhr" in key.split(".")[:-1]}
+def body_model_keys(keys: Iterable[str]) -> set[str]:
+    """The weight names among ``keys`` that belong to a body model: those under a submodule named ``mhr``."""
+    return {key for key in keys if "mhr" in key.split(".")[:-1]}
+
+
+def check_checkpoint_keys(missing: Iterable[str], unexpected: Iterable[str], body_keys: Iterable[str],
+                          checkpoint: Path) -> None:
+    """``ConfigError`` unless the checkpoint's weights belong with the tracker's code.
+
+    The weights missing from the checkpoint must be exactly the body model's
+    (``body_keys``, which come from ``mhr_model.pt``), apart from the names in
+    ``_SET_BY_THE_CODE``, which may be missing or not. So it refuses:
+
+    - a missing weight that is neither the body model's nor one of those
+      names: the model would run with it left at its starting value;
+    - a body-model weight that is not missing, because the checkpoint holds
+      it: loading it would replace the value from ``mhr_model.pt``;
+    - any weight of the checkpoint the model has no place for (``unexpected``).
+
+    Nothing else is passed over. The sentence names up to three of them.
+    """
+    missing, body = set(missing), set(body_keys)
+    problems = [f"{k} is missing from it" for k in sorted(missing - body - _SET_BY_THE_CODE)]
+    problems += [f"{k} is in it but belongs to the body model" for k in sorted(body - missing)]
+    problems += [f"{k} is in it but not in the tracker" for k in sorted(set(unexpected))]
+    if problems:
+        more = f", and {len(problems) - 3} more" if len(problems) > 3 else ""
+        raise ConfigError(f"The checkpoint {checkpoint} does not fit the tracker's code ({'; '.join(problems[:3])}"
+                          f"{more}): run 'easybite track-setup' again.")
 
 
 class _Model:
@@ -154,9 +180,6 @@ class _Model:
         from rtmlib import YOLOX
 
         paths = setup.layout(folder, backbone)
-        if backbone == "vith" and importlib.util.find_spec("timm") is None:
-            raise ConfigError("The vith backbone needs the timm package, which the video extra does not install; "
-                              "track with the dinov3 backbone.")
         if not torch.cuda.is_available():
             raise ConfigError("Tracking a clip needs an NVIDIA GPU with CUDA, and PyTorch finds none.")
         self.torch, self.cuda = torch, torch.device("cuda")
@@ -178,12 +201,8 @@ class _Model:
             state = checkpoint["state_dict"] if "state_dict" in checkpoint else checkpoint
             result = model.load_state_dict(state, strict=False)
             del checkpoint, state
-        missing = {k for k in result.missing_keys if "num_batches_tracked" not in k} - _SET_BY_THE_CODE
-        expected = _body_model_keys(model)
-        if missing != expected or result.unexpected_keys:
-            odd = sorted((missing ^ expected) | set(result.unexpected_keys))
-            raise ConfigError(f"The checkpoint {paths['checkpoint']} does not fit the tracker's code ({len(odd)} "
-                              f"weights differ, such as {odd[0]}): run 'easybite track-setup' again.")
+        check_checkpoint_keys(result.missing_keys, result.unexpected_keys, body_model_keys(model.state_dict()),
+                              paths["checkpoint"])
         self.model = model.to(self.cuda).eval()
         with _quiet():
             self.estimator = SAM3DBodyEstimator(sam_3d_body_model=self.model, model_cfg=cfg, human_detector=None,
@@ -261,13 +280,12 @@ def _shrunk_grey(frame_bgr: np.ndarray) -> tuple[np.ndarray, float]:
 
 
 class Sam3dBackend:
-    """SAM 3D Body with the backbone ``dinov3`` or ``vith``; a ``TrackerBackend``."""
+    """SAM 3D Body with the backbone ``dinov3`` (``vith`` is refused by ``backend.check_backbone``)."""
 
     name = NAME
 
     def __init__(self, backbone: str = "dinov3") -> None:
-        if backbone not in BACKBONES:
-            raise ConfigError(f"the backbone is one of {', '.join(BACKBONES)}, got {backbone!r}")
+        check_backbone(backbone)
         self.backbone = backbone
 
     def check_ready(self, models_dir: Path) -> None:

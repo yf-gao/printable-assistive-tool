@@ -1,11 +1,14 @@
-"""``easybite track-setup``: the licences, the login, what is fetched at which revision, and the models folder.
+"""``easybite track-setup`` and the checks on the tracker's files.
 
-Nothing is downloaded: the fetching and the Hugging Face login are stand-ins. These tests need neither the video
-extra nor a GPU.
+The licences, the login, what is fetched at which revision and how it is checked, the models folder, the
+refused backbone, and the check of the checkpoint's weights against the tracker's code. Nothing is downloaded:
+the fetching and the Hugging Face login are stand-ins. These tests need neither the video extra nor a GPU.
 """
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import io
 import sys
 import tarfile
@@ -18,20 +21,31 @@ import pytest
 from easybite.cli import main
 from easybite.values import ConfigError
 from easybite.video import backend, setup
-from easybite.video.sam3d import Sam3dBackend
+from easybite.video.sam3d import Sam3dBackend, body_model_keys, check_checkpoint_keys
+
+VITH_REFUSED = ("The vith backbone is not supported yet: it needs a package the video extra does not install. "
+                "Use dinov3.")
+
+
+def stand_in_bytes(name: str) -> bytes:
+    return f"stand-in {name}".encode()
 
 
 class StandInFetch:
-    """Fetches nothing: writes each file a source lists, empty, and records what it was asked for."""
+    """Fetches nothing: writes each file a source lists with ``stand_in_bytes``, and records what it was asked for.
 
-    def __init__(self):
+    ``wrong`` names files written with other bytes instead.
+    """
+
+    def __init__(self, wrong: tuple[str, ...] = ()):
         self.calls: list[tuple[str, str, Path]] = []
+        self.wrong = wrong
 
     def __call__(self, source: setup.Source, folder: Path) -> None:
         self.calls.append((source.repository, source.revision, folder))
         for name in source.files:
             (folder / name).parent.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_bytes(b"")
+            (folder / name).write_bytes(b"wrong bytes" if name in self.wrong else stand_in_bytes(name))
 
 
 class Answers:
@@ -47,9 +61,20 @@ class Answers:
 
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
+    """An empty models folder, and the pinned SHA-256 of each checked file changed to that of its stand-in bytes."""
     path = tmp_path / "models"
     monkeypatch.setenv("EASYBITE_MODELS_DIR", str(path))
+    for key, source in setup.SOURCES.items():
+        if source.sha256:
+            stand_in = tuple((name, hashlib.sha256(stand_in_bytes(name)).hexdigest()) for name, _ in source.sha256)
+            monkeypatch.setitem(setup.SOURCES, key, dataclasses.replace(source, sha256=stand_in))
     return path
+
+
+def test_the_files_from_hugging_face_are_pinned_by_their_sha256():
+    pinned = {name: sha for s in setup.sources("dinov3") for name, sha in s.sha256}
+    assert set(pinned) == {"model.ckpt", "model_config.yaml", "assets/mhr_model.pt"}
+    assert all(len(sha) == 64 for sha in pinned.values())
 
 
 def test_setup_shows_each_licence_asks_once_for_each_and_fetches_every_file(folder):
@@ -70,12 +95,45 @@ def test_setup_shows_each_licence_asks_once_for_each_and_fetches_every_file(fold
     assert str(folder) in text
 
 
-def test_the_vith_backbone_needs_no_dinov3_code(folder):
-    fetch = StandInFetch()
-    setup.run_setup("vith", ask=Answers(True, True), out=io.StringIO(), fetch=fetch, logged_in=lambda: True)
-    assert "facebookresearch/dinov3" not in [repository for repository, _, _ in fetch.calls]
-    assert "facebook/sam-3d-body-vith" in [repository for repository, _, _ in fetch.calls]
-    assert not (folder / "code" / "dinov3").exists()
+def test_setup_says_what_it_trusts_before_anything_else(folder):
+    out = io.StringIO()
+    setup.run_setup("dinov3", ask=Answers(True, True, True), out=out, fetch=StandInFetch(), logged_in=lambda: True)
+    assert out.getvalue().startswith(setup.TRUST)
+    assert ("'easybite track' runs the downloaded tracker code and loads a checkpoint that can contain code, with "
+            "your own user's permissions, so fetch them only if you trust their source.") in out.getvalue()
+
+
+@pytest.mark.parametrize("name", ["model.ckpt", "model_config.yaml", "assets/mhr_model.pt"])
+def test_a_fetched_file_with_other_bytes_is_refused_and_removed(folder, name):
+    with pytest.raises(ConfigError) as e:
+        setup.run_setup("dinov3", ask=Answers(True, True, True), out=io.StringIO(), fetch=StandInFetch(wrong=(name,)),
+                        logged_in=lambda: True)
+    path = folder / "weights" / "sam-3d-body-dinov3" / name
+    assert str(e.value) == f"The downloaded file {path} does not match its pinned SHA-256, so it was removed."
+    assert not path.exists()
+
+
+def test_the_vith_backbone_is_refused_before_anything_else(folder):
+    fetch, ask = StandInFetch(), Answers()
+    with pytest.raises(ConfigError) as e:
+        setup.run_setup("vith", ask=ask, out=io.StringIO(), fetch=fetch, logged_in=lambda: True)
+    assert str(e.value) == VITH_REFUSED and ask.asked == [] and fetch.calls == []
+    assert not any("vith" in s.repository or "vith" in s.folder for s in setup.SOURCES.values())
+
+
+def test_the_vith_backbone_has_no_backend_even_without_the_extra(monkeypatch):
+    monkeypatch.setattr("easybite.video.backend.extra_installed", lambda: False)
+    with pytest.raises(ConfigError) as e:
+        backend.get_backend(backbone="vith")
+    assert str(e.value) == VITH_REFUSED
+
+
+@pytest.mark.parametrize("command", [["track-setup", "--backbone", "vith"],
+                                     ["track", "clip.mp4", "--height", "170", "--backbone", "vith", "--out", "t.json"]])
+def test_the_command_line_takes_vith_and_refuses_it(monkeypatch, capsys, command):
+    monkeypatch.setattr("easybite.video.backend.extra_installed", lambda: False)
+    assert main(command) == 2
+    assert VITH_REFUSED in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("refused", [0, 1, 2])
@@ -101,7 +159,7 @@ def test_the_command_runs_setup(folder, monkeypatch, capsys):
     monkeypatch.setattr("easybite.video.backend.extra_installed", lambda: True)
     seen = []
     monkeypatch.setattr("easybite.video.setup.run_setup", lambda backbone: seen.append(backbone))
-    assert main(["track-setup", "--backbone", "vith"]) == 0 and seen == ["vith"]
+    assert main(["track-setup", "--backbone", "dinov3"]) == 0 and seen == ["dinov3"]
 
 
 # --- the models folder -------------------------------------------------------------------------------------
@@ -132,7 +190,8 @@ def test_the_layout_puts_each_source_in_its_folder():
     assert paths["mhr"] == Path("/m/weights/sam-3d-body-dinov3/assets/mhr_model.pt")
     assert paths["code"] == Path("/m/code/sam-3d-body") and paths["dinov3"] == Path("/m/code/dinov3")
     assert paths["yolox"] == Path("/m/weights/yolox_humanart.onnx")
-    assert setup.layout(Path("/m"), "vith")["dinov3"] is None
+    with pytest.raises(ConfigError, match="not supported"):
+        setup.layout(Path("/m"), "vith")
 
 
 def test_with_the_extra_but_no_models_track_names_track_setup(tmp_path, monkeypatch, capsys):
@@ -220,3 +279,51 @@ def test_importing_the_backend_modules_loads_no_heavy_library():
             "print(sorted(m for m in heavy if m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
+
+
+# --- the checkpoint's weights against the tracker's code -----------------------------------------------------
+
+BODY = {"head_pose.mhr.character_torch.blend_shape.base_shape", "head_pose_hand.mhr.character_torch.skeleton.offsets"}
+SET_BY_THE_CODE = {"backbone.encoder.mask_token", "head_pose.hand_pose_comps_ori", "head_pose_hand.hand_pose_comps_ori"}
+CHECKPOINT = Path("/m/weights/sam-3d-body-dinov3/model.ckpt")
+
+
+def test_the_body_model_s_weights_are_those_under_an_mhr_submodule():
+    keys = [*BODY, "head_pose.scale_mean", "backbone.encoder.blocks.0.mhr_like.weight", "head_pose.mhr"]
+    assert body_model_keys(keys) == BODY
+
+
+def test_the_body_model_s_weights_and_the_three_set_by_the_code_may_be_missing():
+    check_checkpoint_keys(BODY | SET_BY_THE_CODE, [], BODY, CHECKPOINT)
+    check_checkpoint_keys(BODY, [], BODY, CHECKPOINT)           # the three may also be in the checkpoint
+
+
+def test_another_missing_weight_is_refused_and_named():
+    with pytest.raises(ConfigError) as e:
+        check_checkpoint_keys(BODY | SET_BY_THE_CODE | {"decoder.layers.0.attn.qkv.weight"}, [], BODY, CHECKPOINT)
+    assert str(e.value) == (f"The checkpoint {CHECKPOINT} does not fit the tracker's code (decoder.layers.0.attn.qkv."
+                            f"weight is missing from it): run 'easybite track-setup' again.")
+
+
+def test_a_batch_norm_counter_is_not_passed_over():
+    with pytest.raises(ConfigError, match="decoder.norm.num_batches_tracked is missing from it"):
+        check_checkpoint_keys(BODY | {"decoder.norm.num_batches_tracked"}, [], BODY, CHECKPOINT)
+
+
+def test_a_body_model_weight_held_by_the_checkpoint_is_refused():
+    # The rule is that the missing weights are exactly the body model's: one the checkpoint holds would replace
+    # the value from mhr_model.pt, so it is refused.
+    held = "head_pose_hand.mhr.character_torch.skeleton.offsets"
+    with pytest.raises(ConfigError, match=f"{held} is in it but belongs to the body model"):
+        check_checkpoint_keys(BODY - {held}, [], BODY, CHECKPOINT)
+
+
+def test_an_unexpected_weight_is_refused_and_named():
+    with pytest.raises(ConfigError, match="head_extra.weight is in it but not in the tracker"):
+        check_checkpoint_keys(BODY, ["head_extra.weight"], BODY, CHECKPOINT)
+
+
+def test_many_problems_are_counted_after_the_first_three():
+    with pytest.raises(ConfigError) as e:
+        check_checkpoint_keys(set(), ["a.w", "b.w", "c.w"], BODY, CHECKPOINT)
+    assert ", and 2 more): run 'easybite track-setup' again." in str(e.value)

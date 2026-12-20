@@ -142,6 +142,7 @@ def track(args: argparse.Namespace) -> int:
 
 
 def track_setup(args: argparse.Namespace) -> int:
+    backend.check_backbone(args.backbone)
     if not backend.extra_installed():
         raise ConfigError(backend.NEEDS_EXTRA)
     try:
