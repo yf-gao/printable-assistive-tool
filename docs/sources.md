@@ -621,6 +621,8 @@ then stage 2's, from the motion spike's `geometry_score`, refinement and
 | `video.cost.tube_cone_weight` | 6 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.tube_table_weight` | 30 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.tube_key_step` | 3 | benchmark | Not looked up: the motion spike's step between the instants stage 2 solves at, chosen for run time. | verified |
+| `video.cost.tube_tolerance` | 0.0001 | estimate | Not checked; the motion spike's `ftol` and `xtol` of stage 2's least squares. | estimate |
+| `video.cost.tube_max_evaluations` | 60 | estimate | Not checked; the motion spike's `max_nfev` of stage 2's least squares. | estimate |
 
 ### person
 

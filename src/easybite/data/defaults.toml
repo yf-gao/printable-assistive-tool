@@ -445,7 +445,9 @@ first_frame_previous_weight = { value = 0.02, source = "estimate" }
 # refinement takes at most refine_max_iterations iterations. Stage 2 (the
 # spike's tracked_tube_verification) weighs staying on the tracked movement,
 # reaching the mouth and the scoop, keeping the utensil level, inside its cone
-# and above the table, and solves at every tube_key_step-th instant.
+# and above the table, and solves at every tube_key_step-th instant; each
+# solve stops when its cost or its step changes by less than tube_tolerance
+# (relative) or after tube_max_evaluations evaluations.
 [video.cost]
 mouth_gap_scale_mm    = { value = 15, source = "estimate" }
 scoop_gap_scale_mm    = { value = 15, source = "estimate" }
@@ -480,3 +482,5 @@ tube_level_weight     = { value = 8, source = "estimate" }
 tube_cone_weight      = { value = 6, source = "estimate" }
 tube_table_weight     = { value = 30, source = "estimate" }
 tube_key_step         = { value = 3, source = "benchmark" }
+tube_tolerance        = { value = 1e-4, source = "estimate" }
+tube_max_evaluations  = { value = 60, source = "estimate" }

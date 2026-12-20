@@ -154,7 +154,7 @@ def _angle_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.degrees(np.arccos(np.clip(np.sum(a * b, axis=-1), -1.0, 1.0)))
 
 
-def _bounds(sim: SimModel) -> tuple[np.ndarray, np.ndarray]:
+def fit_bounds(sim: SimModel) -> tuple[np.ndarray, np.ndarray]:
     """The healthy ranges widened by ``RANGE_ALLOWANCE_DEG`` and held within ±``ANGLE_LIMIT_DEG``, radians."""
     allowance, limit = math.radians(RANGE_ALLOWANCE_DEG), math.radians(ANGLE_LIMIT_DEG)
     return np.maximum(sim.lo - allowance, -limit), np.minimum(sim.hi + allowance, limit)
@@ -324,7 +324,7 @@ def retarget(raw: RawTrack, R: np.ndarray, sim: SimModel, height_m: float, defau
     frames = np.flatnonzero(detected)
     C = model_palm_correction(sim)
     targets = _targets(raw, R, C, float(height_m) / float(raw.stature_m))
-    lo, hi = _bounds(sim)
+    lo, hi = fit_bounds(sim)
     kin = _Kinematics(sim)
     max_evaluations = int(number(defaults, "video", "ik_max_evaluations", least="positive"))
     Q_fit = _fit(kin, targets, frames, lo, hi, _fit_weights(defaults), max_evaluations)
