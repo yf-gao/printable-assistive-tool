@@ -76,9 +76,9 @@ HITS_NEAR = "The utensil comes within {d:.2f} mm of the {part} at {t:.2f} s; the
 HITS_INTO = "The utensil goes {d:.2f} mm into the {part} at {t:.2f} s."
 TABLE_NEAR = "The utensil comes within {d:.2f} mm of the estimated table at {t:.2f} s."
 TABLE_INTO = "The utensil comes {d:.2f} mm into the estimated table at {t:.2f} s."
-STILL_TILTS = "After the adjustment the {utensil} still tilts up to {d:.0f} degrees while carrying; the limit is {t:g}."
-STILL_OFF_AXIS = ("After the adjustment the working end still approaches the mouth {d:.0f} degrees off the face's "
-                  "forward direction; the limit is {t:g}.")
+STILL_TILTS = "After the adjustment the {utensil} still tilts up to {d:.1f} degrees while carrying; the limit is {t:.1f}."
+STILL_OFF_AXIS = ("After the adjustment the working end still approaches the mouth {d:.1f} degrees off the face's "
+                  "forward direction; the limit is {t:.1f}.")
 # Shown to this many decimals, rounded down (``down``): a clearance a verdict compares with a limit.
 SHOWN_DECIMALS = 2
 _SHOWN = Decimal(1).scaleb(-SHOWN_DECIMALS)
@@ -485,8 +485,8 @@ def _table_warnings(found: list[tuple[float, int]], times: np.ndarray, margin_mm
 def _spill_warnings(plan: Plan, adjusted: PathMetrics, utensil: str) -> tuple[str, ...]:
     """A sentence for each limit the adjusted movement still breaks: the carry's tilt, the approach to the mouth.
 
-    Warnings only: the status does not read them. The angle is rounded as the
-    pose's lines show it.
+    Warnings only: the status does not read them. The angle and the limit are
+    given to a tenth, so a value just over the limit never reads as equal to it.
     """
     out = []
     if adjusted.carry_max_tilt_deg > plan.level_tol_deg:

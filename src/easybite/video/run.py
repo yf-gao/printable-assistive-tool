@@ -38,7 +38,7 @@ BODY_REFUSED = ("body proportions are part of the track: run 'easybite track' ag
 HAND_POSTURE_REFUSED = "with --track, choose the hand with --hand-posture clip or --hand-posture default"
 JOINT_REFUSED = "joint settings cannot be given with --track: the clip is the condition"
 TRACK_SHAPED_REFUSED = ("{key} cannot be given with --track: it shaped the movement 'easybite track' worked out from "
-                        "the clip, so it would take effect only by running 'easybite track' again")
+                        "the clip, and this version of easybite cannot change it for a track")
 # The settings easybite track used before the bite was found: the tracker's frame rate and its camera-drift
 # measure, the jump rule, the coverage and gap rules, the proportions' limits, the movement's grid and smoothing,
 # and the retargeting fit (its weights and its evaluations). A track keeps only their result, so they cannot take

@@ -1071,6 +1071,6 @@ be used." and "4 frames were left out because the hand jumped between them
   "scoop_gap_mm": 16.322202
  },
  "status": "feasible",
- "warnings": ["After the adjustment the spoon still tilts up to 19 degrees while carrying; the limit is 15."]
+ "warnings": ["After the adjustment the spoon still tilts up to 19.4 degrees while carrying; the limit is 15.0."]
 }
 ```

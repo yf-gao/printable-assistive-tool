@@ -425,7 +425,7 @@ A: toward fingers -27.0 mm, out of palm 18.7 mm, toward thumb 50.9 mm, swing tow
   recorded: mouth gap 16.32 mm, scoop gap 16.32 mm, mouth cone 29 deg, tilt at the mouth 22 deg, carry tilt RMS 27 deg, carry tilt largest 42 deg, trunk clearance 2.14 mm, head clearance 25.16 mm, table clearance 45.40 mm
   adjusted: mouth gap 0.00 mm, scoop gap 0.01 mm, mouth cone 29 deg, tilt at the mouth 15 deg, carry tilt RMS 15 deg, carry tilt largest 19 deg, trunk clearance 2.14 mm, head clearance 25.16 mm, table clearance 45.40 mm
   change to the movement: RMS 1.4 deg, largest 7.9 deg (shoulder lift at 1.9 s)
-  - After the adjustment the spoon still tilts up to 19 degrees while carrying; the limit is 15.
+  - After the adjustment the spoon still tilts up to 19.4 degrees while carrying; the limit is 15.0.
 
 B: ...
   The utensil comes within 1.50 mm of the trunk at 0.13 s; the margin is 2 mm.
@@ -509,8 +509,8 @@ food more than its limit while carrying (`bite.spoon_level_tolerance_deg`,
 15°, for a spoon; `bite.fork_carry_tolerance_deg` for a fork), or still brings
 the working end into the mouth more than 60° off straight ahead
 (`bite.mouth_cone_half_angle_deg`), the pose
-carries a warning ("After the adjustment the spoon still tilts up to 19
-degrees while carrying; the limit is 15."), whatever its status. On the test
+carries a warning ("After the adjustment the spoon still tilts up to 19.4
+degrees while carrying; the limit is 15.0."), whatever its status. On the test
 clip every listed pose has the tilt warning.
 
 While the working end is in the mouth, the head is not counted (a spoon in

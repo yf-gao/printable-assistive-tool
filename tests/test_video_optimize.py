@@ -279,7 +279,10 @@ def test_limits_the_adjustment_leaves_broken_are_warnings(synthetic_track):
     tilt = STILL_TILTS.format(utensil="spoon", d=r.adjusted.carry_max_tilt_deg, t=0.0)
     cone = STILL_OFF_AXIS.format(d=r.adjusted.mouth_cone_deg, t=0.0)
     assert tilt in r.warnings and cone in r.warnings
-    assert tilt.startswith("After the adjustment the spoon still tilts up to ") and tilt.endswith("; the limit is 0.")
+    assert tilt.startswith("After the adjustment the spoon still tilts up to ") and tilt.endswith("; the limit is 0.0.")
     assert cone.startswith("After the adjustment the working end still approaches the mouth ")
+    assert cone.endswith(" degrees off the face's forward direction; the limit is 0.0.")
+    assert STILL_TILTS.format(utensil="spoon", d=15.3, t=15.0) == ("After the adjustment the spoon still tilts up to "
+                                                                   "15.3 degrees while carrying; the limit is 15.0.")
     plain = score_pose(prepare(synthetic_track, tracked_config(synthetic_track)), KNOWN_POSE)
     assert not any(w.startswith("After the adjustment") for w in plain.warnings)

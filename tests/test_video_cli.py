@@ -448,7 +448,7 @@ def test_settings_that_shaped_the_track_are_refused_with_track(track_file, capsy
     code, _, err = cli(capsys, "score", "--track", track_file, "--pose", POSE, "--set", setting)
     key = setting.split("=")[0]
     assert code == 2 and (f"{key} cannot be given with --track: it shaped the movement 'easybite track' worked out "
-                          f"from the clip, so it would take effect only by running 'easybite track' again") in err
+                          f"from the clip, and this version of easybite cannot change it for a track") in err
 
 
 @pytest.fixture(scope="module")
