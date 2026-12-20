@@ -30,6 +30,27 @@ dependencies = [
     "nicegui>=4.2,<5",
 ]
 
+# `uv sync --extra video`: Meta's SAM 3D Body tracker, for following a person eating in a phone clip.
+# torch and torchvision come from PyTorch's CUDA 12.8 index (below). The tracker's own source is not a
+# package; these are what it needs to import and run without rendering, detectron2 or pyrender.
+[project.optional-dependencies]
+video = [
+    "torch>=2.11,<3",
+    "torchvision>=0.26,<1",
+    "rtmlib<1",
+    "onnxruntime<2",
+    "opencv-python-headless<6",
+    "huggingface_hub<3",
+    # The tracker's own imports, and termcolor for the DINOv3 source its backbone is built from.
+    "braceexpand<1",
+    "einops<1",
+    "omegaconf<3",
+    "pytorch-lightning<3",
+    "roma<2",
+    "yacs<1",
+    "termcolor<4",
+]
+
 [project.scripts]
 easybite = "easybite.cli:main"
 
@@ -42,6 +63,15 @@ dev = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128", extra = "video" }
+torchvision = { index = "pytorch-cu128", extra = "video" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/easybite"]
@@ -57,4 +87,5 @@ main_file = "tests/gui_main.py"
 markers = [
     "slow: solves whole bites (minutes each)",
     "validation: compares the model with published eating data (about 5.5 hours); run only with -m validation",
+    "gpu: needs the video extra, the models and a GPU; run only with -m gpu",
 ]
