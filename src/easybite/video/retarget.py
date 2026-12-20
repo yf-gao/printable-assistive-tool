@@ -14,6 +14,14 @@ centred on its palm's x axis, so the same construction on the model's hand
 gives a constant rotation ``C`` and the model's palm frame is
 ``landmark_frame @ C.T``.
 
+Before the fit, a tracking fault is left out: between consecutive usable
+frames, a speed of the wrist relative to the mouth (at the person's scale)
+above ``[video] max_hand_speed_m_s`` is a jump, the jumps cut the usable
+frames into runs, and every run shorter than ``[video] min_run_s`` is
+treated as not detected, unless no run is that long. Those frames are then
+trimmed at the clip's ends or are a gap inside it, count against the
+coverage, and have no finger angles.
+
 Each detected frame is fitted by bounded least squares from the previous
 frame's answer, to the palm's orientation, the wrist's position relative to
 the mouth, the trunk's orientation and the head's nod, the upper arm's and
@@ -176,6 +184,31 @@ def _checked_span(times: np.ndarray, detected: np.ndarray, defaults: dict) -> tu
     return int(seen[0]), int(seen[-1])
 
 
+def _jumps(raw: RawTrack, usable: np.ndarray, times: np.ndarray, height_m: float, defaults: dict) -> np.ndarray:
+    """(T,) bool: the usable frames left out because the hand jumped, relative to the mouth, between frames.
+
+    A speed of ``wrist − mouth`` (at the person's scale) above
+    ``max_hand_speed_m_s`` between consecutive usable frames cuts them into
+    runs; a run shorter than ``min_run_s`` (its span plus one frame interval)
+    is left out, unless no run is that long.
+    """
+    fastest = number(defaults, "video", "max_hand_speed_m_s", least="positive")
+    shortest = number(defaults, "video", "min_run_s", least="zero")
+    left_out = np.zeros(len(times), dtype=bool)
+    seen = np.flatnonzero(usable)
+    if len(seen) < 2:
+        return left_out
+    hand = (np.asarray(raw.joints["wrist_right"], dtype=float) - np.asarray(raw.joints["mouth"], dtype=float))[seen]
+    speed = np.linalg.norm(np.diff(hand, axis=0), axis=1) * (height_m / float(raw.stature_m)) / np.diff(times[seen])
+    runs = np.split(seen, np.flatnonzero(speed > fastest) + 1)
+    step = float(np.median(np.diff(times)))
+    short = [run for run in runs if times[run[-1]] - times[run[0]] + step < shortest]
+    if len(short) < len(runs):
+        for run in short:
+            left_out[run] = True
+    return left_out
+
+
 def _fit_weights(defaults: dict) -> dict[str, float]:
     keys = ("palm_weight", "wrist_mouth_weight", "trunk_weight", "nod_weight", "arm_direction_weight",
             "previous_weight", "first_frame_previous_weight")
@@ -280,10 +313,13 @@ def retarget(raw: RawTrack, R: np.ndarray, sim: SimModel, height_m: float, defau
     clip's proportions and the healthy condition (its posture is changed);
     ``height_m`` is the person's typed height. Frames before the first and
     after the last detected frame are dropped; too little coverage or a long
-    gap inside is a ``ConfigError``.
+    gap inside is a ``ConfigError``. Frames where the hand jumps are left
+    out first (``_jumps``) and counted in ``jump_frames``.
     """
     times = np.asarray(raw.times_s, dtype=float)
     detected = _detected(raw)
+    jumped = _jumps(raw, detected, times, float(height_m), defaults)
+    detected &= ~jumped
     first, last = _checked_span(times, detected, defaults)
     frames = np.flatnonzero(detected)
     C = model_palm_correction(sim)
@@ -304,7 +340,11 @@ def retarget(raw: RawTrack, R: np.ndarray, sim: SimModel, height_m: float, defau
     for key in ("upper_arm", "forearm"):
         on_grid[key] = _unit(on_grid[key])
     degrees = np.degrees(Q)
-    return Retarget(times_s=grid, Q=Q, finger_deg=finger_angles(raw, R, C), error_series=_errors(kin, Q, on_grid),
+    fingers = finger_angles(raw, R, C)
+    for angles in fingers.values():
+        angles[jumped] = np.nan
+    return Retarget(times_s=grid, Q=Q, finger_deg=fingers, error_series=_errors(kin, Q, on_grid),
                     observed_range_deg={name: (float(degrees[:, j].min()), float(degrees[:, j].max()))
                                         for j, name in enumerate(JOINTS)},
-                    trimmed_s=(float(times[first] - times[0]), float(times[-1] - times[last])))
+                    trimmed_s=(float(times[first] - times[0]), float(times[-1] - times[last])),
+                    jump_frames=int(np.count_nonzero(jumped)))

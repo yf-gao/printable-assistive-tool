@@ -538,6 +538,8 @@ the repository); its values were tried there on the test clip
 | `video.retarget_fps` | 30 | definition | Chosen for the method; nothing to look up. | definition |
 | `video.min_detection_coverage` | 0.8 | estimate | Not checked. | estimate |
 | `video.max_gap_s` | 0.5 | estimate | Not checked. | estimate |
+| `video.max_hand_speed_m_s` | 4 | estimate | Not checked. | estimate |
+| `video.min_run_s` | 0.2 | estimate | Not checked. | estimate |
 | `video.savgol_window_s` | 0.37 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.proportion_max_change` | 0.35 | estimate | Not checked. | estimate |
 | `video.mouth_max_shift` | 0.06 | estimate | Not checked. | estimate |

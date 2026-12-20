@@ -341,5 +341,6 @@ def parts_of_resting_arm(sim: SimModel) -> tuple[Retarget, RawTrack]:
     errors = {key: np.zeros(len(times)) for key in ("palm_orientation_deg", "wrist_to_mouth_mm", "trunk_deg",
                                                     "upper_arm_deg", "forearm_deg")}
     moved = Retarget(times_s=times.copy(), Q=Q, finger_deg=fingers, error_series=errors,
-                     observed_range_deg={name: (0.0, 0.0) for name in JOINTS}, trimmed_s=(0.0, 0.0))
+                     observed_range_deg={name: (0.0, 0.0) for name in JOINTS}, trimmed_s=(0.0, 0.0),
+                     jump_frames=0)
     return moved, raw

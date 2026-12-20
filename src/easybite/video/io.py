@@ -130,6 +130,13 @@ def _landmarks(raw: RawTrack) -> dict:
             "joints": {name: _array(raw.joints[name]) for name in LANDMARKS}}
 
 
+def _count(x, where: str) -> int:
+    """``x`` as a whole number of at least 0; anything else is a ``ValueError`` naming ``where``."""
+    if isinstance(x, bool) or not isinstance(x, (int, np.integer)) or x < 0:
+        raise ValueError(f"{where} must be a whole number of at least 0, got {x!r}")
+    return int(x)
+
+
 def _maybe(x: float) -> float | None:
     return None if math.isnan(x) else _round(x)
 
@@ -199,6 +206,7 @@ def _track_dict(track: Track) -> dict:
             "error_series": {k: _listed(series[k]) for k in ERROR_SERIES},
             "observed_range_deg": {j: [_scalar(x, j) for x in ret.observed_range_deg[j]] for j in JOINTS},
             "trimmed_s": [_scalar(x, "trimmed_s") for x in ret.trimmed_s],
+            "jump_frames": _count(ret.jump_frames, "jump_frames"),
             "finger_deg": {k: _array(ret.finger_deg[k]) for k in _FINGER_COLUMNS},
         },
         "bite": {
@@ -308,6 +316,12 @@ class _File:
             self.fail(f"{'.'.join(keys)} should be a number")
         return float(x)
 
+    def count(self, *keys: str) -> int:
+        x = self.at(*keys)
+        if isinstance(x, bool) or not isinstance(x, int) or x < 0:
+            self.fail(f"{'.'.join(keys)} should be a whole number of at least 0")
+        return x
+
     def text(self, *keys: str, allowed: tuple[str, ...] | None = None) -> str:
         x = self.at(*keys)
         if not isinstance(x, str) or (allowed is not None and x not in allowed):
@@ -390,6 +404,7 @@ def _read_retarget(f: _File, T: int) -> Retarget:
         error_series={k: f.floats("retarget", "error_series", k, shape=(N,)) for k in ERROR_SERIES},
         observed_range_deg={j: f.pair("retarget", "observed_range_deg", j) for j in JOINTS},
         trimmed_s=f.pair("retarget", "trimmed_s"),
+        jump_frames=f.count("retarget", "jump_frames"),
     )
 
 

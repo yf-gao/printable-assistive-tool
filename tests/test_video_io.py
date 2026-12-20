@@ -39,7 +39,7 @@ def small_track() -> Track:
     retarget = Retarget(times_s=times, Q=rng.uniform(-1, 1, size=(N, len(JOINTS))), finger_deg=finger_deg,
                         error_series={k: rng.uniform(0, 10, size=N) for k in ERRORS},
                         observed_range_deg={j: (-10.0 - i, 20.5 + i) for i, j in enumerate(JOINTS)},
-                        trimmed_s=(0.0, 0.033333))
+                        trimmed_s=(0.0, 0.033333), jump_frames=2)
     bite = Bite(mouth_time_s=0.075, load_time_s=0.025, mouth_window_s=(0.05, 0.1), load_window_s=(0.0, 0.04),
                 phases=("load", "load", "carry", "mouth", "return"),
                 food_point_palm_m=np.array([0.12, -0.03, 0.04]), scoop_point_m=np.array([0.35, -0.1, 0.81]),
@@ -184,3 +184,23 @@ def test_a_camera_drift_not_measured_reads_back_as_none(tmp_path, small_track):
 def test_the_sha256_is_the_file_s(tmp_path, small_track):
     write_track(tmp_path / "t.json", small_track)
     assert track_sha256(tmp_path / "t.json") == hashlib.sha256((tmp_path / "t.json").read_bytes()).hexdigest()
+
+
+def test_the_frames_left_out_as_jumps_survive(tmp_path, small_track):
+    write_track(tmp_path / "t.json", small_track)
+    assert json.loads((tmp_path / "t.json").read_text())["retarget"]["jump_frames"] == 2
+    assert read_track(tmp_path / "t.json").retarget.jump_frames == 2
+
+
+@pytest.mark.parametrize("change, words", [
+    (lambda r: r.pop("jump_frames"), r"it has no retarget\.jump_frames\.$"),
+    (lambda r: r.update(jump_frames=-1), r"retarget\.jump_frames should be a whole number of at least 0\.$"),
+    (lambda r: r.update(jump_frames=1.5), r"retarget\.jump_frames should be a whole number of at least 0\.$"),
+], ids=["missing", "negative", "not whole"])
+def test_bad_jump_frames_are_refused(tmp_path, small_track, change, words):
+    write_track(tmp_path / "t.json", small_track)
+    d = json.loads((tmp_path / "t.json").read_text())
+    change(d["retarget"])
+    (tmp_path / "t.json").write_text(json.dumps(d))
+    with pytest.raises(ConfigError, match=words):
+        read_track(tmp_path / "t.json")

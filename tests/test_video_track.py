@@ -126,7 +126,19 @@ def test_fallbacks_and_trimmed_ends_are_named(synthetic_track):
     assert any(line.startswith("Body mouth_forward: ") and line.endswith(" (fell back to the default).")
                for line in lines)
     assert any(line.startswith("Body forearm: ") and line.endswith(" (typed).") for line in lines)
-    assert "Trimmed: 0.20 s at the start and 0.00 s at the end, where no person was found." in lines
+    assert "Trimmed: 0.20 s at the start and 0.00 s at the end of the clip, which could not be used." in lines
+
+
+@pytest.mark.parametrize("n, line", [
+    (1, "1 frame was left out because the hand jumped (a tracking fault)."),
+    (4, "4 frames were left out because the hand jumped between them (a tracking fault)."),
+])
+def test_frames_left_out_as_jumps_are_said(synthetic_track, n, line):
+    t = dataclasses.replace(synthetic_track, retarget=dataclasses.replace(synthetic_track.retarget,
+                                                                          trimmed_s=(0.13, 0.0), jump_frames=n))
+    lines = track_lines(t)
+    assert lines[lines.index(line) - 1].startswith("Trimmed: 0.13 s at the start")
+    assert not any("jumped" in x for x in track_lines(synthetic_track))
 
 
 def test_a_turning_camera_is_a_warning_after_the_facts(synthetic_track):
@@ -152,3 +164,11 @@ def test_the_test_clips_bite_is_found_at_the_raised_hand(test_clip_track):
     assert 4.4 <= b.mouth_time_s <= 5.0 and b.load_time_s <= b.mouth_time_s - 1.0
     assert CARRY_TOO_SHORT not in b.warnings                                 # the fingers come from the carry
     assert set(b.phases) == {"load", "carry", "mouth", "return"}
+
+
+def test_the_test_clips_first_frames_are_left_out_as_a_jump(test_clip_track):
+    """The tracker's hand jumps 21 cm toward the mouth after the fourth frame: those four frames are left out."""
+    t = test_clip_track
+    assert t.retarget.jump_frames >= 4 and t.retarget.trimmed_s[0] > 0.1
+    assert t.bite.load_time_s >= t.raw.times_s[0] + 1.0 and 4.4 <= t.bite.mouth_time_s <= 5.0
+    assert any("jumped" in line for line in track_lines(t))

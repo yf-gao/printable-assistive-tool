@@ -34,6 +34,8 @@ from easybite.video.types import SIDES, RawTrack, Track
 
 PITCH_FROM_PERSON = "A lean toward or away from the camera is measured from the person's most upright moment."
 CAMERA_TURNED = "Warning: the camera turned {d:.0f} degrees during the clip; the spill check is less sure."
+JUMPED = "{n} frames were left out because the hand jumped between them (a tracking fault)."
+JUMPED_ONE = "1 frame was left out because the hand jumped (a tracking fault)."
 # The drift directions that matter for the spill check, which leans on "up".
 _DRIFT_WARNED = ("roll", "tilt")
 # What each error series measures, and its unit, in the order of the fit's targets.
@@ -152,5 +154,10 @@ def track_lines(track: Track) -> list[str]:
               f"Table plane: {(bite.table_height_m - _hips_m(track)) * _CM_PER_M:.1f} cm above the hips."]
     before, after = moved.trimmed_s
     if before > 0 or after > 0:
-        lines.append(f"Trimmed: {before:.2f} s at the start and {after:.2f} s at the end, where no person was found.")
+        lines.append(f"Trimmed: {before:.2f} s at the start and {after:.2f} s at the end of the clip, which could "
+                     f"not be used.")
+    if moved.jump_frames == 1:
+        lines.append(JUMPED_ONE)
+    elif moved.jump_frames > 1:
+        lines.append(JUMPED.format(n=moved.jump_frames))
     return lines + warnings + list(bite.warnings)

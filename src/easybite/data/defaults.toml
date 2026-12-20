@@ -362,7 +362,10 @@ strap_room_mm           = { value = 4, source = "estimate" }
 # frames per second and its joint angles are put on an even grid at
 # retarget_fps. A clip is refused when the tracker finds the person in fewer
 # than min_detection_coverage of its frames or loses them for longer than
-# max_gap_s. The angles are smoothed over savgol_window_s. A segment length
+# max_gap_s. Frames between which the wrist moves, relative to the mouth,
+# faster than max_hand_speed_m_s are a tracking fault: they cut the frames
+# into runs, and a run shorter than min_run_s is left out as not detected.
+# The angles are smoothed over savgol_window_s. A segment length
 # measured in the clip that differs from the height-based one by more than
 # proportion_max_change (a fraction of it) falls back to the height-based one;
 # the mouth's position falls back when it is more than mouth_max_shift (a
@@ -391,6 +394,8 @@ sample_fps               = { value = 30.0, source = "benchmark" }
 retarget_fps             = { value = 30.0, source = "definition" }
 min_detection_coverage   = { value = 0.80, source = "estimate" }
 max_gap_s                = { value = 0.50, source = "estimate" }
+max_hand_speed_m_s       = { value = 4.0, source = "estimate" }
+min_run_s                = { value = 0.2, source = "estimate" }
 savgol_window_s          = { value = 0.37, source = "estimate" }
 proportion_max_change    = { value = 0.35, source = "estimate" }
 mouth_max_shift          = { value = 0.06, source = "estimate" }

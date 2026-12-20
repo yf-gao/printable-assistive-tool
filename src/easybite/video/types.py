@@ -53,6 +53,7 @@ class Retarget:
     error_series: dict[str, np.ndarray] # (N,) each: "palm_orientation_deg", "wrist_to_mouth_mm", "trunk_deg", "upper_arm_deg", "forearm_deg"
     observed_range_deg: dict[str, tuple[float, float]]   # JOINTS -> (min, max)
     trimmed_s: tuple[float, float] # time dropped before the first and after the last detected frame
+    jump_frames: int               # frames left out because the hand jumped between them (a tracking fault)
 
 
 @dataclass(frozen=True, eq=False)

@@ -1041,57 +1041,67 @@ The committed landmarks of `Eating-test.mp4` (`tests/data/video/eating_test_land
 track by `video.track.make_track` at 115 cm, right arm, with the packaged
 defaults and the `[video.fit]` weights as first set (palm 3, wrist to mouth
 60, trunk 2, nod 2, arm directions 1, previous frame 0.12, first frame 0.02).
-The tests are `test_the_test_clip_meets_the_retargeting_gate` and
-`test_the_test_clips_bite_is_found_at_the_raised_hand` in
-`tests/test_video_track.py`; making the track takes about 1.2 s. Measured
+The tests are `test_the_test_clip_meets_the_retargeting_gate`,
+`test_the_test_clips_bite_is_found_at_the_raised_hand` and
+`test_the_test_clips_first_frames_are_left_out_as_a_jump` in
+`tests/test_video_track.py`; making the track takes about 1.1 s. Measured
 2026-12-20.
 
 The first run found the mouth instant at 0.23 s, not at the bite: the child
 starts bent over the bowl with the wrist as near the mouth as at the bite,
 and a palm above the 40th percentile of its height counted as raised; it
 also refused the clip's mouth position (`mouth_forward` 0.035 of stature,
-59% from the default, beyond the 35% kept for every proportion). So a
+59% from the default, beyond the 35% then kept for every proportion). So a
 raised hand is now one above half of the palm's height range
 (`[video] raised_palm_fraction`), and the mouth's position falls back only
 when it is more than 0.06 of stature from the default
-(`[video] mouth_max_shift`). The numbers below are after both changes.
+(`[video] mouth_max_shift`).
+
+The tracker's first four frames (to 0.10 s) are a tracking fault: one frame
+later the wrist is 21 cm nearer the mouth, 7.6 m/s (the next fastest in
+the clip is 2.5 m/s, at 5.87 s). Retargeting now
+leaves out runs of frames shorter than `[video] min_run_s` (0.2 s) that such
+a jump (above `max_hand_speed_m_s`, 4 m/s, of the wrist relative to the
+mouth) cuts off, and says so: here 4 frames, so 0.13 s is trimmed at the
+start. Before this the load instant was found in those frames, at 0.00 s.
+The numbers below are after all three changes.
 
 **The retargeting gate (spec 7.2.2): passes, with no weight changed.**
 
 | measure | allowed | measured |
 |---|---|---|
-| wrist to mouth, median | 10 mm | 2.1 mm |
-| wrist to mouth, at the mouth instant | 15 mm | 8.1 mm |
+| wrist to mouth, median | 10 mm | 2.0 mm |
+| wrist to mouth, at the mouth instant | 15 mm | 8.2 mm |
 | palm orientation, median | 3° | 1.1° |
 
-Every fit error, median and 95th percentile over the 222 instants, and at the
-mouth instant (4.77 s):
+Every fit error, median and 95th percentile over the 218 instants of the
+retargeted movement (0.13 s to 7.37 s), and at the mouth instant (4.77 s):
 
 | target | median | 95th percentile | at 4.77 s |
 |---|---|---|---|
-| palm orientation | 1.1° | 4.4° | 1.1° |
-| wrist to mouth | 2.1 mm | 19.8 mm | 8.1 mm |
-| trunk orientation | 1.1° | 2.9° | 1.0° |
-| upper arm direction | 4.8° | 10.3° | 5.3° |
-| forearm direction | 6.4° | 11.7° | 3.4° |
+| palm orientation | 1.1° | 3.6° | 1.1° |
+| wrist to mouth | 2.0 mm | 13.8 mm | 8.2 mm |
+| trunk orientation | 1.1° | 2.7° | 1.0° |
+| upper arm direction | 4.7° | 10.0° | 5.3° |
+| forearm direction | 6.4° | 11.5° | 3.4° |
 
-What gives way is what spec 5.6 expects, the limb directions, and less than
-in the first run (upper arm 12.9° and forearm 9.8° median then, with the
-default mouth position): the clip's own mouth position agrees with the rest
-of the clip. The largest errors are in the first frames, where the fit
-starts. No joint comes within 1° of its bound at any instant:
+What gives way is what spec 5.6 expects, the limb directions: upper arm and
+forearm about 5° to 6° (at most 15° and 13°), against 12.9° and 9.8° median
+in the first run, with the default mouth position. The largest errors are
+at 5.87 s (wrist to mouth 35 mm, palm 11°), on the way back down. No joint
+comes within 1° of its bound at any instant:
 
 | joint | observed | bounds of the fit |
 |---|---|---|
-| trunk_lean_forward | −7° to 33° | −55° to 90° |
+| trunk_lean_forward | −6° to 33° | −55° to 90° |
 | trunk_lean_side | −6° to 1° | −65° to 65° |
 | trunk_twist | −8° to 31° | −75° to 75° |
 | neck_bend | 8° to 44° | −75° to 75° |
 | shoulder_plane | −40° to 65° | −60° to 160° |
 | shoulder_lift | 15° to 77° | −30° to 180° |
 | shoulder_rotation | −49° to 32° | −120° to 100° |
-| elbow_bend | 69° to 130° | −30° to 180° |
-| forearm_rotation | −19° to 31° | −110° to 110° |
+| elbow_bend | 77° to 126° | −30° to 180° |
+| forearm_rotation | −19° to 25° | −110° to 110° |
 | wrist_bend | −31° to 13° | −100° to 110° |
 | wrist_side | −8° to 23° | −50° to 60° |
 
@@ -1110,21 +1120,9 @@ clip, none fell back:
 **Camera pitch:** 12.5° down, measured from the person (the camera's drift
 was not measured for this file).
 
-**Instants:** mouth 4.77 s; load 0.00 s, the clip's first instant, where the
-food point carried with the palm is lowest (2.5 cm below its next low, at
-1.4 s). The finger posture is taken over the carry between them.
+**Instants:** load 1.27 s, mouth 4.77 s; the finger posture is taken over
+the carry between them.
 
-**Table plane:** 20.2 cm above the hips (the hips 50.2 cm above the floor,
-the plane 70.4 cm); the table edge is pushed out to 27.3 cm in front of the
+**Table plane:** 22.6 cm above the hips (the hips 50.2 cm above the floor,
+the plane 72.8 cm); the table edge is pushed out to 28.3 cm in front of the
 trunk.
-
-**The load instant is very likely an artefact of the clip's first four
-frames.** Up to 0.10 s the tracker puts the wrist 38 cm from the mouth; at
-0.13 s, one frame later, it is 17 cm away, 9 cm further forward and 5 cm
-higher, a jump no hand makes in a thirtieth of a second. The fit's largest
-errors are there (wrist to mouth 107 mm and palm 30° at 0.13 s), and the
-lowest food point at 0.00 s comes from those frames. With them left out
-(marked undetected, so trimmed), the instants are 1.27 s and 4.77 s, the
-table plane is 22.7 cm above the hips, the edge 28.3 cm, and the gate's
-numbers barely move (2.0 mm, 8.2 mm at the mouth, 1.1°). Nothing in the
-pipeline drops such a jump yet; `--start 0.14` would.

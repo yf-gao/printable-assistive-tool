@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import numpy as np
 import pytest
 from scipy.interpolate import CubicSpline
 
 from easybite.condition import JOINTS
+from easybite.hand import FINGERS
 from easybite.values import ConfigError
 from easybite.video.camera import world_rotation
 from easybite.video.retarget import finger_angles, mirrored, model_palm_correction, retarget
@@ -54,3 +57,41 @@ def test_a_long_gap_inside_the_clip_is_refused(sim, clip, defaults):
     clip.detected[60:81] = False                            # 21 frames: 0.7 s from 2.0 s
     with pytest.raises(ConfigError, match=r"^The person is lost for 0\.7 s at 2\.0 s; trim the clip"):
         retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
+
+
+# The right wrist and every point of the right hand: moved together, they keep the palm's frame.
+_HAND = ("wrist_right", *[f"{f}_{p}_right" for f in FINGERS for p in ("mcp", "pip", "dip", "tip")],
+         *[f"thumb_{p}_right" for p in ("cmc", "mcp", "ip", "tip")])
+# The standard clip's Q as retargeting gave it before frames could be left out as jumps (sha256 of its bytes).
+_Q_BEFORE_JUMPS = "3990fdc2989c94da94b33e9dedaea1816b6803f73939b91cfde4e5c1c1b7cf42"
+
+
+def _hand_moved(clip, frames, by_m: float):
+    """``clip`` with the right hand moved ``by_m`` (at the person's scale, 1.70 m) toward the mouth at ``frames``."""
+    scale = clip.stature_m / 1.70
+    toward = clip.joints["mouth"][frames] - clip.joints["wrist_right"][frames]
+    shift = by_m * scale * toward / np.linalg.norm(toward, axis=1, keepdims=True)
+    for name in _HAND:
+        clip.joints[name][frames] += shift
+    return clip
+
+
+def test_a_jump_at_the_start_is_left_out_and_trimmed(sim, times, Q, clip, defaults):
+    clip = _hand_moved(clip, slice(0, 4), 0.2)
+    got = retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
+    assert got.jump_frames == 4 and got.trimmed_s[0] == pytest.approx(4 / 30, abs=1e-9)
+    assert np.all(np.isnan(got.finger_deg["ring"][:4])) and np.all(np.isfinite(got.finger_deg["ring"][4:]))
+    assert np.degrees(np.abs(got.Q - CubicSpline(times, Q)(got.times_s))).max() < 2.0
+
+
+def test_a_glitch_inside_the_clip_is_left_out_and_filled(sim, times, Q, clip, defaults):
+    clip = _hand_moved(clip, slice(60, 63), 0.2)                # three frames displaced, then back
+    got = retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
+    assert got.jump_frames == 3 and got.trimmed_s == (0.0, 0.0)
+    assert np.degrees(np.abs(got.Q - CubicSpline(times, Q)(got.times_s))).max() < 2.0
+
+
+def test_a_clip_without_jumps_is_retargeted_as_before(sim, clip, defaults):
+    got = retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
+    assert got.jump_frames == 0
+    assert hashlib.sha256(got.Q.tobytes()).hexdigest() == _Q_BEFORE_JUMPS
