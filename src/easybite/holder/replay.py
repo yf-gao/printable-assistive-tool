@@ -3,8 +3,10 @@
 Level 1 solved its movements with the utensil alone. Here the holder, as a set of convex pieces that contain it
 (``convex_pieces``), is added to the level 1 model (``evaluate.build(cfg, holder_pieces)``) and, at every instant of
 every solved bite, its distance to the dish rim, the dish floor, the table, the trunk, the head, the upper arm and
-the forearm is measured. A hit is a distance below the run's collision margin (``symbolic.params_of``), as level 1
-uses. Nothing is solved here. The pieces are slightly larger than the holder, so a hit is a warning to look at.
+the forearm is measured. A movement without a dish (``dish`` ``None``: one taken from a clip, on a scene with
+``no_dish``) is measured against all but the rim and the dish floor. A hit is a distance below the run's collision
+margin (``symbolic.collision_margin_m``), as level 1 uses. Nothing is solved here. The pieces are slightly larger
+than the holder, so a hit is a warning to look at.
 """
 
 from __future__ import annotations
@@ -21,22 +23,26 @@ from easybite.condition import JOINTS
 from easybite.evaluate import PoseResult, RunConfig, build, run_defaults
 from easybite.holder.assemble import Holder
 from easybite.solver import phase_at
-from easybite.symbolic import params_of
+from easybite.symbolic import collision_margin_m
 
 REPLAY_STEP_S = 0.01
 AGAINST: tuple[str, ...] = ("rim", "dish_floor", "table", "trunk", "head", "upper_arm", "forearm")
 CLEAR = "The holder clears the dish, table and body through every replayed bite."
 NO_MOVEMENT = "The replay was not done: no movement was found for this pose."
 NOT_BUILT = "The replay was not done: the holder was not built."
+_DISH_GROUPS = ("rim", "dish_floor")    # measured only when the movement has a dish
 _GRID_EPS_S = 1e-9
 _MIN_PIECE_MM3 = 1e-3          # a part smaller than this has no volume worth a piece
 
 
 @dataclass(frozen=True)
 class Movement:
-    """One solved bite at one food position, sampled every ``REPLAY_STEP_S``: postures in radians, a phase per instant."""
+    """One solved bite at one food position, sampled every ``REPLAY_STEP_S``: postures in radians, a phase per instant.
 
-    dish: str
+    ``dish`` is ``None`` for a movement without a dish; its ``from_edge_m`` and ``sideways_m`` are then 0.0 and unused.
+    """
+
+    dish: str | None
     from_edge_m: float
     sideways_m: float
     times: np.ndarray            # (n,) seconds
@@ -47,7 +53,7 @@ class Movement:
 @dataclass(frozen=True)
 class Hit:
     against: str
-    dish: str
+    dish: str | None             # None: the movement had no dish
     from_edge_cm: float
     sideways_cm: float
     phase: str
@@ -154,7 +160,8 @@ def replay(cfg: RunConfig, holder: Holder, movements: Sequence[Movement]) -> Rep
     """Replay ``movements`` with ``holder`` attached to the hand and report what it hits.
 
     ``not_done`` when the holder was not built or there is no movement. Otherwise ``clear``, or ``hits`` with a
-    hit per food position and thing hit (the deepest instant of it), deepest first.
+    hit per food position and thing hit (the deepest instant of it), deepest first. A movement whose ``dish`` is
+    ``None`` places no dish and is not measured against the rim or the dish floor; its hits are counted per movement.
     """
     if holder.outcome != "built" or holder.right_solid is None:
         return Replay("not_done", (), NOT_BUILT)
@@ -163,23 +170,36 @@ def replay(cfg: RunConfig, holder: Holder, movements: Sequence[Movement]) -> Rep
     defaults = run_defaults(cfg)
     sim = build(cfg, convex_pieces(holder.right_solid))
     sim.set_pose(holder.pose)
-    margin = params_of(sim, defaults).collision_margin_m
-    pairs = [("holder", a) for a in AGAINST]
+    margin = collision_margin_m(defaults)
     hits: list[Hit] = []
+    undished: list[set[str]] = []        # per movement without a dish, what it hits
     for m in movements:
-        sim.set_dish(m.dish, m.from_edge_m, m.sideways_m)
+        if m.dish is None:
+            against = tuple(a for a in AGAINST if a not in _DISH_GROUPS)
+        else:
+            against = AGAINST
+            sim.set_dish(m.dish, m.from_edge_m, m.sideways_m)
+        pairs = [("holder", a) for a in against]
         deepest: dict[str, tuple[float, int]] = {}
         for i, q in enumerate(m.Q):
-            for a, d in zip(AGAINST, sim.distances(q, pairs)):
+            for a, d in zip(against, sim.distances(q, pairs)):
                 if d < margin and margin - d > deepest.get(a, (0.0, 0))[0]:
                     deepest[a] = (margin - d, i)
         hits += [Hit(a, m.dish, 100.0 * m.from_edge_m, 100.0 * m.sideways_m, m.phases[i], float(m.times[i]),
                      1000.0 * depth) for a, (depth, i) in deepest.items()]
+        if m.dish is None:
+            undished.append(set(deepest))
     if not hits:
         return Replay("clear", (), CLEAR)
     hits.sort(key=lambda h: -h.depth_mm)
     worst = hits[0]
-    n = len({(h.dish, h.from_edge_cm, h.sideways_cm) for h in hits if h.against == worst.against})
-    reason = (f"The holder hits {worst.against} at {n} of {len(movements)} food positions; "
+    if worst.dish is None:
+        n = sum(worst.against in hit for hit in undished)
+        where = f"in {n} of {len(movements)} replayed movements"
+    else:
+        n = len({(h.dish, h.from_edge_cm, h.sideways_cm) for h in hits
+                 if h.against == worst.against and h.dish is not None})
+        where = f"at {n} of {len(movements)} food positions"
+    reason = (f"The holder hits {worst.against} {where}; "
               f"the deepest is {worst.depth_mm:.1f} mm, in the {worst.phase} phase.")
     return Replay("hits", tuple(hits), reason)

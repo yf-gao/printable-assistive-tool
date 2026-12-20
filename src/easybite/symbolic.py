@@ -120,6 +120,11 @@ def _non_negative(defaults: dict, section: str, key: str) -> float:
     return value
 
 
+def collision_margin_m(defaults: dict) -> float:
+    """The run's collision margin (``bite.collision_margin_mm``), in metres; it needs no dish."""
+    return _non_negative(defaults, "bite", "collision_margin_mm") / 1000.0
+
+
 def params_of(sim: SimModel, defaults: dict) -> Params:
     """The parameters for the pose and dish currently set on ``sim``, and the bite numbers of ``defaults``."""
     shape = sim.dish_shape()
@@ -133,7 +138,7 @@ def params_of(sim: SimModel, defaults: dict) -> Params:
         inner_radius=shape.inner_radius_m,
         floor_top_z=table_z + shape.floor_thickness_m,
         food_mass_kg=_non_negative(defaults, "bite", "food_mass_g") / 1000.0,
-        collision_margin_m=_non_negative(defaults, "bite", "collision_margin_mm") / 1000.0,
+        collision_margin_m=collision_margin_m(defaults),
     )
 
 

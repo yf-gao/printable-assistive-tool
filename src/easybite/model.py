@@ -13,6 +13,8 @@ the first ``/``. A geom that MuJoCo could not collide (``contype`` and
 ``conaffinity`` both 0) is drawn only and takes no part in distances; a geom
 in MuJoCo geom group ``scene.COLLISION_ONLY_GROUP`` takes part in distances
 and is not drawn (the table is drawn as a 3 cm top but is solid below it).
+A scene with ``no_dish`` has no active dish: both dishes stay parked, are
+not drawn, and asking for a dish's distance or shape is a ``ValueError``.
 """
 
 from __future__ import annotations
@@ -42,6 +44,7 @@ GROUPS: tuple[str, ...] = ("utensil", "hand", "forearm", "upper_arm", "trunk", "
 SITES: tuple[str, ...] = ("shoulder", "elbow", "wrist", "palm", "mouth", "working_point")
 # Groups whose geoms belong to one dish; only the active dish's count.
 _DISH_GROUPS = ("rim", "dish_floor")
+NO_DISH = "this scene has no dish"
 # mj_geomDistance reports this distance for geoms farther apart than it.
 DISTMAX_M = 1.0
 _STEEL = (0.75, 0.77, 0.80, 1.0)
@@ -82,6 +85,7 @@ class SimModel:
     Per joint, in ``JOINTS`` order: ``lo``/``hi`` bounds and ``neutral``
     (radians), ``cap_pos``/``cap_neg`` strength limits (N·m), ``weight``,
     and ``free`` (False for a locked joint, whose ``lo == hi``).
+    ``active_dish`` is the placed dish, or ``None`` when the scene has no dish (``SceneSetup.no_dish``).
     """
 
     def __init__(self, model: mujoco.MjModel, settings: Settings, utensil: Utensil, dims: BodyDims,
@@ -122,7 +126,7 @@ class SimModel:
         self._visual: list[VisualGeom] | None = None
         # Objects derived from this model and built once, such as its symbolic copy (``symbolic.sym_of``).
         self.derived: dict = {}
-        self.active_dish = setup.dishes[0]
+        self.active_dish: str | None = None if setup.no_dish else setup.dishes[0]
         self.pose = _ZERO_POSE
         self.set_pose(_ZERO_POSE)
         self.set_q(self.neutral_q())
@@ -195,8 +199,19 @@ class SimModel:
         self.model.body_quat[self._utensil_body] = quat
         self.pose = pose
 
+    def _active(self) -> str:
+        """The active dish, or ``ValueError`` when the scene has no dish."""
+        if self.active_dish is None:
+            raise ValueError(NO_DISH)
+        return self.active_dish
+
     def set_dish(self, kind: str, from_edge_m: float, sideways_m: float) -> None:
-        """Make ``kind`` the active dish at ``(from_edge, sideways)``; park the other. Takes effect at the next ``set_q``."""
+        """Make ``kind`` the active dish at ``(from_edge, sideways)``; park the other. Takes effect at the next ``set_q``.
+
+        A scene with no dish has none to place: ``ValueError``.
+        """
+        if self.setup.no_dish:
+            raise ValueError(NO_DISH)
         if kind not in DISHES:
             raise ConfigError(f"unknown dish {kind!r}; dishes are {', '.join(DISHES)}")
         for body in self._dish_body.values():
@@ -206,21 +221,22 @@ class SimModel:
 
     def dish_centre(self) -> np.ndarray:
         """World position of the active dish's centre, at the height of the food's surface."""
-        centre = self.model.body_pos[self._dish_body[self.active_dish]].copy()
-        centre[2] += self._dishes[self.active_dish].food_surface_m
+        kind = self._active()
+        centre = self.model.body_pos[self._dish_body[kind]].copy()
+        centre[2] += self._dishes[kind].food_surface_m
         return centre
 
     def dish_shape(self) -> Dish:
         """The active dish's shape."""
-        return self._dishes[self.active_dish]
+        return self._dishes[self._active()]
 
     def dish_inner_radius(self) -> float:
-        return self._dishes[self.active_dish].inner_radius_m
+        return self._dishes[self._active()].inner_radius_m
 
     def rim_height_z(self) -> float:
         """World z of the top of the active dish's rim."""
-        return float(self.model.body_pos[self._dish_body[self.active_dish]][2]
-                     + self._dishes[self.active_dish].rim_height_m)
+        kind = self._active()
+        return float(self.model.body_pos[self._dish_body[kind]][2] + self._dishes[kind].rim_height_m)
 
     # --- loads --------------------------------------------------------------------
 
@@ -267,7 +283,7 @@ class SimModel:
 
     def _group_geoms(self, group: str) -> list[int]:
         if group in _DISH_GROUPS:
-            return self._dish_geoms[(group, self.active_dish)]
+            return self._dish_geoms[(group, self._active())]
         if group not in self._geoms:
             raise ValueError(f"unknown geom group {group!r}; groups are {', '.join(GROUPS)}")
         return self._geoms[group]
@@ -276,7 +292,10 @@ class SimModel:
         return min(mujoco.mj_geomDistance(self.model, self.data, i, j, DISTMAX_M, None) for i in a for j in b)
 
     def distances(self, q, pairs: Sequence[tuple[str, str]]) -> np.ndarray:
-        """Smallest signed distance (m) between the geoms of each pair of groups; at most ``DISTMAX_M``."""
+        """Smallest signed distance (m) between the geoms of each pair of groups; at most ``DISTMAX_M``.
+
+        A pair naming ``rim`` or ``dish_floor`` in a scene with no dish is a ``ValueError``.
+        """
         self.set_q(q)
         return np.array([self._smallest_distance(self._group_geoms(a), self._group_geoms(b)) for a, b in pairs])
 
@@ -288,14 +307,14 @@ class SimModel:
     # --- drawing ------------------------------------------------------------------
 
     def _drawn(self) -> list[int]:
-        """Every geom except those of the parked dish and those used for distances only."""
+        """Every geom except those of the parked dishes and those used for distances only."""
         parked = {i for (_, kind), ids in self._dish_geoms.items() if kind != self.active_dish for i in ids}
         return [i for i in range(self.model.ngeom)
                 if i not in parked and self.model.geom_group[i] != COLLISION_ONLY_GROUP]
 
     def visual_geoms(self) -> list[VisualGeom]:
-        """Every geom to draw (the parked dish and the table's solid part left out), with what is needed to draw it
-        in the frame ``frame`` gives."""
+        """Every geom to draw (the parked dishes, both in a scene with no dish, and the table's solid part left out),
+        with what is needed to draw it in the frame ``frame`` gives."""
         if self._visual is None:
             self._visual = [self._visual_geom(i) for i in range(self.model.ngeom)]
         return [self._visual[i] for i in self._drawn()]

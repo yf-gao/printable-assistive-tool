@@ -240,3 +240,22 @@ def test_a_piece_sits_in_the_palm_frame():
     sim.set_q(sim.neutral_q())
     g = sim.model.geom("holder/piece0").id
     assert np.allclose(sim.data.geom_xpos[g], sim.site_pos("palm"), atol=1e-6)
+
+
+def test_a_scene_without_a_dish_has_no_dish_to_hit():
+    from easybite.evaluate import RunConfig, build as build_run
+    from easybite.scene import SceneSetup
+    sim = build_run(RunConfig(scene=SceneSetup(no_dish=True)))
+    assert sim.active_dish is None
+    assert not any(g.name.startswith(("rim/", "dish_floor/")) for g in sim.visual_geoms())
+    assert not any(name.startswith(("rim/", "dish_floor/")) for name in sim.frame(sim.neutral_q()))
+    sim.distances(sim.neutral_q(), [("utensil", "table"), ("utensil", "trunk")])        # still measured
+    with pytest.raises(ValueError, match="no dish"):
+        sim.distances(sim.neutral_q(), [("utensil", "rim")])
+    with pytest.raises(ValueError, match="no dish"):
+        sim.distances(sim.neutral_q(), [("dish_floor", "hand")])
+    for ask in (sim.dish_centre, sim.dish_shape, sim.dish_inner_radius, sim.rim_height_z,
+                lambda: sim.set_dish("plate", 0.20, 0.05)):
+        with pytest.raises(ValueError, match="this scene has no dish"):
+            ask()
+    assert all(sim.model.body(kind).pos[2] == -10.0 for kind in ("plate", "bowl"))   # both parked

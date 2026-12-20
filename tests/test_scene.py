@@ -121,3 +121,14 @@ def test_negative_edge_distance():
 def test_non_finite_default_rejected():
     with pytest.raises(ConfigError, match="table_depth_cm"):
         validate_scene(SceneSetup(), with_overrides(D, {"scene.table_depth_cm": math.inf}))
+
+
+def test_no_dish_skips_the_dish_on_table_check():
+    validate_scene(SceneSetup(from_edge_cm=500.0, no_dish=True), D)     # would be off the table with a dish
+    with pytest.raises(ConfigError, match="off the table"):
+        validate_scene(SceneSetup(from_edge_cm=500.0), D)
+
+
+def test_no_dish_must_be_true_or_false():
+    with pytest.raises(ConfigError, match="no_dish"):
+        validate_scene(SceneSetup(no_dish="yes"), D)

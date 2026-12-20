@@ -41,6 +41,7 @@ FOOD_SAFE = ("Printed plastic is not food-safe by default: the printed spoon is 
 NO_MOVEMENT_GIVEN = "The replay was not done: no solved movement was given."
 DEPTH_NOTE = ("A hit's depth is how far inside the collision margin (bite.collision_margin_mm) the holder's convex "
               "stand-in came, not how far the holder goes into the thing hit.")
+TABLE_ESTIMATED = "The table's height was estimated from the clip, not measured."
 _SIDE = 1                      # the screw presses from the utensil's up side
 
 
@@ -95,7 +96,9 @@ def _clip_name(clip: str) -> str:
 def holder_report(holder: Holder, replay: Replay | None) -> dict:
     """Everything ``holder.json`` holds, as plain data (numbers rounded to 6 decimals).
 
-    ``replay`` is ``None`` when no replay was run (a pose typed by hand).
+    ``replay`` is ``None`` when no replay was run (a pose typed by hand). A holder whose run has no dish (its
+    table placed from a clip, ``SceneSetup.no_dish``) adds ``"table_estimated": True``; any other report has no such
+    key.
     """
     defaults = run_defaults(holder.cfg)
     overridden = dict(holder.request.overrides)
@@ -106,6 +109,7 @@ def holder_report(holder: Holder, replay: Replay | None) -> dict:
     placement = holder.band.placement
     mass_note = (None if holder.mass_g is None
                  else f"The movement was solved without the holder's weight ({holder.mass_g:.0f} g).")
+    estimated = {"table_estimated": True} if holder.cfg.scene.no_dish else {}
     return _clean({
         "outcome": holder.outcome, "reason": holder.reason, "warnings": list(holder.warnings),
         "pose": holder.pose, "config": saved_config(holder.cfg),
@@ -116,24 +120,31 @@ def holder_report(holder: Holder, replay: Replay | None) -> dict:
         "mass_g": holder.mass_g, "mass_note": mass_note, "band_to_seat_mm": holder.band_to_seat_mm,
         "attaches_to": list(holder.attaches_to), "screw_side": holder.screw_side,
         "strap_openings": holder.strap_openings,
-        "replay": _replay_dict(replay), "notices": notices, "mirrored": holder.cfg.person.arm == "left"})
+        "replay": _replay_dict(replay), "notices": notices, "mirrored": holder.cfg.person.arm == "left",
+        **estimated})
 
 
 def _readme(report: dict) -> str:
-    """``report`` in plain sentences; the replay's hits, when there are any, come first."""
+    """``report`` in plain sentences; the replay's hits, when there are any, come first.
+
+    A hit of a movement without a dish names no dish; a report with ``table_estimated`` says so after the replay.
+    """
     replay, fit = report["replay"], report["band_fit"]
     lines = ["EASYBITE HOLDER", "", report["reason"], ""]
     if replay is not None and replay["hits"]:
         lines += ["Look at these first: " + replay["reason"], ""]
         for h in replay["hits"]:
+            where = ("" if h["dish"] is None else f", with the {h['dish']} {h['from_edge_cm']:.1f} cm from the edge "
+                                                  f"and {h['sideways_cm']:.1f} cm sideways")
             lines.append(f"- It hits {h['against']}, {h['depth_mm']:.1f} mm deep, in the {h['phase']} phase at "
-                         f"{h['time_s']:.2f} s, with the {h['dish']} {h['from_edge_cm']:.1f} cm from the edge and "
-                         f"{h['sideways_cm']:.1f} cm sideways.")
+                         f"{h['time_s']:.2f} s{where}.")
         lines += [DEPTH_NOTE, ""]
     if report["warnings"]:
         lines += ["Warnings:"] + [f"- {w}" for w in report["warnings"]] + [""]
     lines.append(NO_MOVEMENT_GIVEN if replay is None else replay["reason"] if not replay["hits"] else
                  "The replay used the movements saved with the result; its hits are listed above.")
+    if report.get("table_estimated"):
+        lines.append(TABLE_ESTIMATED)
     pose = Pose(**report["pose"])
     request = report["request"]
     lines += ["", f"The pose: {pose_words(pose)}.", f"To score it again: easybite score {pose_option(pose)}",

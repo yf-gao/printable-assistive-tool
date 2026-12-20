@@ -257,6 +257,16 @@ def test_config_round_trip():
     assert config_to_dict(full)["utensil"] == "fork" and config_to_dict(full)["overrides"]["hand_posture"] == "flat"
 
 
+def test_a_saved_level_1_config_is_unchanged():
+    assert "no_dish" not in config_to_dict(RunConfig())["scene"]
+    assert config_to_dict(RunConfig())["scene"] == {"dishes": ["plate"], "from_edge_cm": 20.0, "sideways_cm": 5.0,
+                                                    "radius_cm": 5.0, "seat_height_cm": 45.0,
+                                                    "table_height_cm": 74.0, "edge_distance_cm": 10.0}
+    cfg = RunConfig(scene=SceneSetup(no_dish=True))
+    assert config_to_dict(cfg)["scene"]["no_dish"] is True
+    assert config_from_dict(config_to_dict(cfg)) == cfg
+
+
 def test_config_from_dict_fills_defaults_and_refuses_unknown_keys():
     assert config_from_dict({}) == RunConfig()
     with pytest.raises(ConfigError, match="colour"):

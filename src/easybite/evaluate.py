@@ -346,9 +346,14 @@ _CONFIG_FIELDS = tuple(f.name for f in fields(RunConfig))
 
 
 def config_to_dict(cfg: RunConfig) -> dict:
-    """``cfg`` as plain data: lists for tuples, the overrides as a table ``{dotted key: value}``."""
+    """``cfg`` as plain data: lists for tuples, the overrides as a table ``{dotted key: value}``.
+
+    The scene's ``no_dish`` is written only when it is true, so a level 1 config keeps the keys it always had.
+    """
     _check(cfg)
     d = _plain(cfg)
+    if not cfg.scene.no_dish:
+        del d["scene"]["no_dish"]
     d["overrides"] = {k: _plain(v) for k, v in cfg.overrides}
     return d
 
@@ -372,6 +377,8 @@ def _strings(data: object, where: str) -> tuple[str, ...]:
 
 def config_from_dict(d: Mapping) -> RunConfig:
     """The ``RunConfig`` that ``config_to_dict`` gave ``d`` for; a missing field takes its default.
+
+    The scene's ``no_dish`` is read when it is present and is false when it is not.
 
     Raises ``ConfigError`` for an unknown field or a field of the wrong shape.
     """

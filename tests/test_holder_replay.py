@@ -132,3 +132,37 @@ def test_file_and_memory_agree(found_bite, tmp_path):
     entry = json.loads((tmp_path / "r.json").read_text())["poses"][0]
     a, b = movements_from_result(found_bite.result)[0], movements_from_file(entry)[0]
     assert np.max(np.abs(a.Q - b.Q)) < np.radians(1.0)
+
+
+@pytest.fixture(scope="module")
+def built_without_a_dish():
+    """The ``built`` holder's pose, built on a scene with a table and no dish."""
+    cfg = RunConfig(scene=SceneSetup(no_dish=True))
+    holder = generate_holder(cfg, BUILDS)
+    assert holder.outcome == "built", holder.reason
+    return cfg, holder
+
+
+def _undished(m: Movement) -> Movement:
+    return Movement(None, 0.0, 0.0, m.times, m.Q, m.phases)
+
+
+def test_a_movement_without_a_dish_is_replayed_without_the_dish(built_without_a_dish):
+    from standins import played_pose
+    cfg, holder = built_without_a_dish
+    movement = _undished(movements_from_result(played_pose())[0])
+    r = replay(cfg, holder, [movement])
+    assert r.outcome in ("clear", "hits") and r.reason
+    assert not any(h.against in ("rim", "dish_floor") for h in r.hits)
+    assert all(h.dish is None for h in r.hits)
+
+
+def test_hits_without_a_dish_are_counted_per_replayed_movement(built_without_a_dish):
+    from standins import played_pose
+    cfg, holder = built_without_a_dish
+    movement = _undished(movements_from_result(played_pose())[0])
+    big = holder_with_extra_block(holder)       # reaches where the dish would lie while loading
+    r = replay(cfg, big, [movement, movement])
+    assert r.outcome == "hits" and not any(h.against in ("rim", "dish_floor") for h in r.hits)
+    assert f"The holder hits {r.hits[0].against} in 2 of 2 replayed movements; " in r.reason
+    assert "food positions" not in r.reason

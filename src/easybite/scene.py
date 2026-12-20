@@ -14,6 +14,8 @@ under the hips). The table top's near edge is ``trunk_half_depth`` plus
 ``edge_distance`` in front of the hips; a dish at ``sideways`` sits at
 world y = −sideways, because the eating arm is on the −y side. Both dishes
 are always in the model; the one not in use is parked far below the floor.
+A setup with ``no_dish`` has a table and no dish (a movement taken from a
+clip): both dishes stay parked, and nothing checks where a dish would lie.
 """
 
 from __future__ import annotations
@@ -66,6 +68,7 @@ class SceneSetup:
     seat_height_cm: float = 45.0
     table_height_cm: float = 74.0
     edge_distance_cm: float = 10.0
+    no_dish: bool = False     # a table and no dish: no dish is placed, drawn or measured
 
 
 def _is_finite_number(x: object) -> bool:
@@ -174,6 +177,8 @@ def _check_setup(setup: SceneSetup) -> None:
             raise ConfigError(f"{field} must be greater than 0, got {getattr(setup, field):g}")
     if setup.edge_distance_cm < 0:
         raise ConfigError(f"edge_distance_cm must not be negative, got {setup.edge_distance_cm:g}")
+    if not isinstance(setup.no_dish, bool):
+        raise ConfigError(f"no_dish must be true or false, got {setup.no_dish!r}")
 
 
 def _on_table(point: tuple[float, float], rim_m: float, depth_m: float, half_width_m: float) -> bool:
@@ -188,7 +193,8 @@ def validate_scene(setup: SceneSetup, defaults: dict) -> None:
 
     At least one known dish must be ticked, every number must be finite and
     in range, and for every ticked dish at every tested point the whole rim
-    circle must lie within the table top.
+    circle must lie within the table top. With ``no_dish`` no dish is placed,
+    so where it would lie is not checked.
     """
     _check_setup(setup)
     scene = _scene(defaults)
@@ -198,6 +204,8 @@ def validate_scene(setup: SceneSetup, defaults: dict) -> None:
         if value <= 0:
             raise ConfigError(f"scene.{field} must be greater than 0, got {value:g}")
     depth_m, half_width_m = depth_cm / 100.0, width_cm / 200.0
+    if setup.no_dish:
+        return
     table = f"the {depth_cm:g} cm deep, {width_cm:g} cm wide table top"
     centre, *ring = dish_points(setup, defaults)
     dishes = [dish(kind, defaults) for kind in setup.dishes]
@@ -240,6 +248,7 @@ def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: 
     ``dish_floor``). Each dish is a body named after its kind, its origin at
     the dish centre on the table top. The first dish of ``setup.dishes``
     is placed at the setup's position; the other is parked at z = −10 m.
+    With ``setup.no_dish`` both are parked.
     """
     _check_setup(setup)
     scene = _scene(defaults)
@@ -276,5 +285,7 @@ def add_scene(spec: mujoco.MjSpec, setup: SceneSetup, dims: BodyDims, defaults: 
                           fromto=[*ring[k], *ring[(k + 1) % RIM_SEGMENTS]])
         body.add_geom(name=f"dish_floor/{kind}", type=cylinder, rgba=_CHINA,
                       size=[d.inner_radius_m, d.floor_thickness_m / 2, 0], pos=[0, 0, d.floor_thickness_m / 2])
+    if setup.no_dish:
+        return
     spec.body(setup.dishes[0]).pos = list(dish_origin(setup, dims, setup.from_edge_cm / 100.0,
                                                       setup.sideways_cm / 100.0))

@@ -14,8 +14,8 @@ from easybite.condition import load_condition, save_condition, save_user_conditi
 from easybite.evaluate import RunConfig, run_settings, saved_config
 from easybite.gui.state import GuiState, condition_to_save
 from easybite.holder.assemble import HolderRequest, generate_holder
-from easybite.holder.output import (DEPTH_NOTE, HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, _readme, holder_report,
-                                    holder_zip, pose_from_result_file, write_holder)
+from easybite.holder.output import (DEPTH_NOTE, HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, TABLE_ESTIMATED,
+                                    _readme, holder_report, holder_zip, pose_from_result_file, write_holder)
 from easybite.holder.replay import Hit, Replay
 from easybite.person import Person
 from easybite.report import write_result_json
@@ -285,3 +285,28 @@ def test_readme_says_none_without_openings(tmp_path, built):
 def test_readme_of_a_holder_not_built_says_nothing_of_openings(refused):
     # no README.txt is written for it (write_holder writes nothing), but its sentences must not say "none" as if decided
     assert refused.outcome == "refused" and "Strap openings" not in _readme(holder_report(refused, None))
+
+
+def test_a_hit_without_a_dish_names_no_dish_and_the_estimated_table_is_said(built):
+    hit = Hit("table", None, 0.0, 0.0, "load", 1.25, 3.4)
+    replay = Replay("hits", (hit,), "The holder hits table in 1 of 1 replayed movements; the deepest is 3.4 mm, "
+                                     "in the load phase.")
+    plain = holder_report(built, replay)
+    assert "table_estimated" not in plain and TABLE_ESTIMATED not in _readme(plain)
+    no_dish = replace(built, cfg=replace(built.cfg, scene=SceneSetup(no_dish=True)))
+    report = holder_report(no_dish, replay)
+    assert report["table_estimated"] is True and report["config"]["scene"]["no_dish"] is True
+    text = _readme(report)
+    line = next(line for line in text.splitlines() if line.startswith("- It hits table"))
+    assert line == "- It hits table, 3.4 mm deep, in the load phase at 1.25 s."
+    assert "plate" not in line and "bowl" not in line
+    assert TABLE_ESTIMATED == "The table's height was estimated from the clip, not measured."
+    assert TABLE_ESTIMATED in text
+    assert TABLE_ESTIMATED in _readme(holder_report(no_dish, None))
+
+
+def test_a_level_1_holder_report_keeps_its_keys(built):
+    assert sorted(holder_report(built, None)) == [
+        "attaches_to", "band_fit", "band_to_seat_mm", "config", "mass_g", "mass_note", "mirrored", "notices",
+        "outcome", "pose", "reason", "replay", "request", "screw_side", "settings", "strap_openings", "warnings"]
+    assert "no_dish" not in holder_report(built, None)["config"]["scene"]
