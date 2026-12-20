@@ -544,6 +544,7 @@ the repository); its values were tried there on the test clip
 | `video.proportion_max_change` | 0.35 | estimate | Not checked. | estimate |
 | `video.mouth_max_shift` | 0.06 | estimate | Not checked. | estimate |
 | `video.camera_drift_warn_deg` | 5 | estimate | Not checked. | estimate |
+| `video.drift_focal_factor` | 0.72 | estimate | Not checked. The camera's focal length as a fraction of the frame's height, for the rough camera movement (a phone's main camera in portrait). | estimate |
 | `video.finger_iqr_warn_deg` | 35 | estimate | Not checked. | estimate |
 | `video.mouth_window_s` | 0.15 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.load_window_s` | 0.3 | estimate | Not checked; the motion spike's value. | estimate |

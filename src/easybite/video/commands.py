@@ -146,7 +146,9 @@ def track_setup(args: argparse.Namespace) -> int:
         raise ConfigError(backend.NEEDS_EXTRA)
     try:
         from easybite.video.setup import run_setup
-    except ImportError:
+    except ModuleNotFoundError as e:         # only the module itself missing; any other import error is itself
+        if e.name != "easybite.video.setup":
+            raise
         raise ConfigError(backend.NEEDS_EXTRA) from None
     run_setup(args.backbone)
     return 0

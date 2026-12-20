@@ -371,7 +371,9 @@ strap_room_mm           = { value = 4, source = "estimate" }
 # the mouth's position falls back when it is more than mouth_max_shift (a
 # fraction of stature) from the height-based one. A camera that turned more
 # than camera_drift_warn_deg, or finger angles whose spread over the carry is
-# wider than finger_iqr_warn_deg, gives a warning.
+# wider than finger_iqr_warn_deg, gives a warning; the camera's turn is
+# measured roughly with a focal length of drift_focal_factor times the
+# frame's height.
 # The mouth window is mouth_window_s each side of the mouth instant and the
 # load window load_window_s each side of the load instant; there is no bite
 # when the wrist never comes closer to the mouth than bite_max_wrist_mouth
@@ -404,6 +406,7 @@ savgol_window_s          = { value = 0.37, source = "estimate" }
 proportion_max_change    = { value = 0.35, source = "estimate" }
 mouth_max_shift          = { value = 0.06, source = "estimate" }
 camera_drift_warn_deg    = { value = 5.0, source = "estimate" }
+drift_focal_factor       = { value = 0.72, source = "estimate" }
 finger_iqr_warn_deg      = { value = 35.0, source = "estimate" }
 mouth_window_s           = { value = 0.15, source = "estimate" }
 load_window_s            = { value = 0.30, source = "estimate" }

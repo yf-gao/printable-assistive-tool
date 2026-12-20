@@ -61,6 +61,8 @@ def get_backend(name: str = "sam3d_body", backbone: str = "dinov3") -> TrackerBa
         raise ConfigError(NEEDS_EXTRA)
     try:
         from easybite.video.sam3d import Sam3dBackend
-    except ImportError:
+    except ModuleNotFoundError as e:         # only the module itself missing; any other import error is itself
+        if e.name != "easybite.video.sam3d":
+            raise
         raise ConfigError(NEEDS_EXTRA) from None
     return Sam3dBackend(backbone)

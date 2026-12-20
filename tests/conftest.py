@@ -49,11 +49,13 @@ def _temporary_user_folder(tmp_path_factory):
 
 
 def pytest_collection_modifyitems(config, items):
-    """Leave the validation tests (about 5.5 hours) out unless the -m expression names them."""
-    if "validation" in (config.getoption("markexpr") or ""):
+    """Leave the validation tests (about 5.5 hours) and the gpu tests out unless the -m expression names them."""
+    expression = config.getoption("markexpr") or ""
+    unnamed = [marker for marker in ("validation", "gpu") if marker not in expression]
+    if not unnamed:
         return
-    kept = [item for item in items if item.get_closest_marker("validation") is None]
-    left_out = [item for item in items if item.get_closest_marker("validation") is not None]
+    kept = [item for item in items if not any(item.get_closest_marker(m) is not None for m in unnamed)]
+    left_out = [item for item in items if any(item.get_closest_marker(m) is not None for m in unnamed)]
     if left_out:
         config.hook.pytest_deselected(items=left_out)
         items[:] = kept
