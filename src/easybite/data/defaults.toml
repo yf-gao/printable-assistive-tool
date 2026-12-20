@@ -389,7 +389,8 @@ strap_room_mm           = { value = 4, source = "estimate" }
 # and bridge_thumb_target_mm toward the thumb. Stage 2 lets the joints move
 # at most tube_rom_margin_deg beyond the healthy ranges, tube_max_rms_deg
 # RMS and tube_max_joint_deg at any joint, and the hand tube_max_reach_mm
-# from where it should be.
+# from where it should be. A working end within mouth_zone_mm of the mouth
+# is at the mouth: the utensil's distance to the head does not count there.
 [video]
 sample_fps               = { value = 30.0, source = "benchmark" }
 retarget_fps             = { value = 30.0, source = "definition" }
@@ -416,6 +417,7 @@ tube_rom_margin_deg      = { value = 10.0, source = "estimate" }
 tube_max_rms_deg         = { value = 8.0, source = "estimate" }
 tube_max_joint_deg       = { value = 20.0, source = "estimate" }
 tube_max_reach_mm        = { value = 5.0, source = "estimate" }
+mouth_zone_mm            = { value = 80, source = "estimate" }
 bite_max_wrist_mouth     = { value = 0.30, source = "estimate" }
 raised_palm_fraction     = { value = 0.5, source = "estimate" }
 min_carry_frames         = { value = 3, source = "estimate" }
@@ -476,8 +478,8 @@ body_scale_mm         = { value = 4, source = "estimate" }
 bounds_weight         = { value = 50, source = "estimate" }
 refine_max_iterations = { value = 60, source = "benchmark" }
 tube_track_weight     = { value = 2.0, source = "estimate" }
-tube_mouth_weight     = { value = 40, source = "estimate" }
-tube_scoop_weight     = { value = 25, source = "estimate" }
+tube_mouth_weight     = { value = 400, source = "estimate" }
+tube_scoop_weight     = { value = 250, source = "estimate" }
 tube_level_weight     = { value = 8, source = "estimate" }
 tube_cone_weight      = { value = 6, source = "estimate" }
 tube_table_weight     = { value = 30, source = "estimate" }

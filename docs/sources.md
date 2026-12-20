@@ -559,6 +559,7 @@ the repository); its values were tried there on the test clip
 | `video.tube_max_rms_deg` | 8 | estimate | Not checked. | estimate |
 | `video.tube_max_joint_deg` | 20 | estimate | Not checked. | estimate |
 | `video.tube_max_reach_mm` | 5 | estimate | Not checked. | estimate |
+| `video.mouth_zone_mm` | 80 | estimate | Not checked. | estimate |
 | `video.bite_max_wrist_mouth` | 0.3 | estimate | Not checked. | estimate |
 | `video.raised_palm_fraction` | 0.5 | estimate | Not checked. | estimate |
 | `video.min_carry_frames` | 3 | estimate | Not checked. | estimate |
@@ -615,8 +616,8 @@ then stage 2's, from the motion spike's `geometry_score`, refinement and
 | `video.cost.bounds_weight` | 50 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.refine_max_iterations` | 60 | benchmark | Not looked up: the motion spike's Powell `maxiter`, chosen for run time. | verified |
 | `video.cost.tube_track_weight` | 2 | estimate | Not checked; the motion spike's value. | estimate |
-| `video.cost.tube_mouth_weight` | 40 | estimate | Not checked; the motion spike's value. | estimate |
-| `video.cost.tube_scoop_weight` | 25 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.tube_mouth_weight` | 400 | estimate | Not checked; ten times the motion spike's value, so that stage 2 reaches its target unless a joint's bound stops it. | estimate |
+| `video.cost.tube_scoop_weight` | 250 | estimate | Not checked; ten times the motion spike's value, so that stage 2 reaches its target unless a joint's bound stops it. | estimate |
 | `video.cost.tube_level_weight` | 8 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.tube_cone_weight` | 6 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.tube_table_weight` | 30 | estimate | Not checked; the motion spike's value. | estimate |

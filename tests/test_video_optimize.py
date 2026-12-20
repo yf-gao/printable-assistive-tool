@@ -10,7 +10,7 @@ import pytest
 from easybite.condition import JOINTS
 from easybite.pose import POSE_FIELDS, Pose, shifted
 from easybite.values import load_defaults
-from easybite.video.optimize import FEASIBLE, path_cost, prepare, score_pose
+from easybite.video.optimize import FEASIBLE, head_counts, path_cost, prepare, score_pose
 from easybite.video.run import tracked_config
 from easybite.video.track import make_track
 from video_standins import KNOWN_POSE, standard_raw
@@ -97,3 +97,40 @@ def test_the_cost_is_lowest_near_the_known_pose(prepared):
     far = np.array([getattr(shifted(KNOWN_POSE, "toward_thumb_mm", 25.0), f) for f in POSE_FIELDS])
     assert path_cost(prepared, x) < path_cost(prepared, far)
     assert score_pose(prepared, KNOWN_POSE).cost == path_cost(prepared, x)
+
+
+def _with_postures(track, start_s, end_s, q):
+    """``track`` with the posture ``q`` held over the instants from ``start_s`` to ``end_s``; the bite unchanged.
+
+    The observed ranges are those of the new movement, as the retargeting would give them.
+    """
+    times = track.retarget.times_s
+    Q = track.retarget.Q.copy()
+    Q[(times >= start_s - 1e-9) & (times <= end_s + 1e-9)] = q
+    degrees = np.degrees(Q)
+    observed = {name: (float(degrees[:, j].min()), float(degrees[:, j].max())) for j, name in enumerate(JOINTS)}
+    return dataclasses.replace(track, retarget=dataclasses.replace(track.retarget, Q=Q, observed_range_deg=observed))
+
+
+def test_a_hand_held_at_the_mouth_is_not_a_head_hit(synthetic_track):
+    mouth = int(np.argmin(np.abs(synthetic_track.retarget.times_s - synthetic_track.bite.mouth_time_s)))
+    track = _with_postures(synthetic_track, 2.7, 3.3, synthetic_track.retarget.Q[mouth])
+    p = prepare(track, tracked_config(track))
+    held = (track.retarget.times_s >= 2.7 - 1e-9) & (track.retarget.times_s <= 3.3 + 1e-9)
+    assert not head_counts(p, KNOWN_POSE)[held].any()
+    assert head_counts(p, KNOWN_POSE)[~held].any()
+    r = score_pose(p, KNOWN_POSE)
+    assert r.status == "feasible" and r.reason == FEASIBLE
+
+
+def test_a_utensil_through_the_head_away_from_the_mouth_is_a_hit(synthetic_track):
+    # At the mouth instant's posture turned 20 degrees in shoulder rotation, the working end is about 10 cm
+    # from the mouth and the spoon's handle passes through the head; held there during the return.
+    mouth = int(np.argmin(np.abs(synthetic_track.retarget.times_s - synthetic_track.bite.mouth_time_s)))
+    q = synthetic_track.retarget.Q[mouth].copy()
+    q[JOINTS.index("shoulder_rotation")] -= np.radians(20.0)
+    track = _with_postures(synthetic_track, 3.6, 3.7, q)
+    p = prepare(track, tracked_config(track))
+    r = score_pose(p, KNOWN_POSE)
+    assert r.status == "infeasible" and r.reason == "The utensil hits the head at 3.6 s."
+    assert r.recorded.clearance_mm["head"] < 0.0 and r.adjusted.clearance_mm["head"] < 0.0

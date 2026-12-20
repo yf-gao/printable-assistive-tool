@@ -23,7 +23,10 @@ and degrees, as their names say.
   the last instant. Nothing steers away from the body: that is only measured.
 - **Status** (``score_pose``): the exact clearances (``SimModel.distances``)
   at every instant, on the recorded and on the adjusted movement, and one
-  sentence. The recorded numbers and the adjusted numbers are both kept and
+  sentence. A spoon in the mouth is inside the head for as long as it stays
+  there, so the head counts only where ``head_counts`` says: outside the
+  mouth window and with the working end farther than ``[video]
+  mouth_zone_mm`` from the mouth at that instant. The recorded numbers and the adjusted numbers are both kept and
   never replace each other. The table plane is a stand-in for a table nobody
   measured: coming near it is a warning, never a status.
 """
@@ -82,7 +85,7 @@ class PathMetrics:
     mouth_tilt_deg: float          # the up side's angle from world up at that instant
     carry_max_tilt_deg: float      # over the carry and the mouth window
     carry_rms_tilt_deg: float
-    clearance_mm: dict[str, float]            # "hand", "trunk", "head", "table"; head outside the mouth window only
+    clearance_mm: dict[str, float]            # "hand", "trunk", "head", "table"; head where head_counts, else DISTMAX_M
 
 
 @dataclass(frozen=True)
@@ -149,6 +152,7 @@ class _Plan:
     load_tol_deg: float            # a spoon's up side from world up, or a fork's press direction from down
     bridge_out_mm: float
     bridge_thumb_mm: float
+    mouth_zone_m: float            # within this of the mouth, the working end is at the mouth: the head does not count
 
 
 def _kinematics(sim: SimModel, Q: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -199,7 +203,8 @@ class Prepared:
             load_tol_deg=number(d, "video", "load_tilt_max_deg", least="zero") if kind == "spoon"
             else number(d, "bite", "fork_press_tolerance_deg", least="zero"),
             bridge_out_mm=number(d, "video", "bridge_out_target_mm", least="zero"),
-            bridge_thumb_mm=number(d, "video", "bridge_thumb_target_mm", least="zero"))
+            bridge_thumb_mm=number(d, "video", "bridge_thumb_target_mm", least="zero"),
+            mouth_zone_m=number(d, "video", "mouth_zone_mm", least="zero") / _MM_PER_M)
 
 
 def prepare(track: Track, cfg: RunConfig) -> Prepared:
@@ -320,17 +325,39 @@ def _adjusted(prepared: Prepared) -> np.ndarray:
 
 # --- measuring and the status -------------------------------------------------------------------------------------
 
-def _clearances(prepared: Prepared, Q: np.ndarray, known: dict[bytes, np.ndarray]) -> dict[str, tuple[float, int]]:
+def _head_counts_at(prepared: Prepared, pose: Pose, kinematics: tuple) -> np.ndarray:
+    p_palm, R_palm, p_mouth, _ = kinematics
+    p, _, _ = _working_end(prepared.sim, pose, p_palm, R_palm)
+    plan = prepared._plan
+    return ~plan.mouth_window & (np.linalg.norm(p - p_mouth, axis=1) > plan.mouth_zone_m)
+
+
+def head_counts(prepared: Prepared, pose: Pose, Q: np.ndarray | None = None) -> np.ndarray:
+    """(N,) bool: the instants at which the utensil's distance to the head counts, for ``pose`` along ``Q``.
+
+    It counts outside the mouth window wherever the working end is farther
+    than ``[video] mouth_zone_mm`` from the mouth site at that instant. ``Q``
+    is a movement on the track's grid; ``None`` is the recorded movement,
+    whose kinematics ``prepare`` computed (no MuJoCo call). Another ``Q`` is
+    played on ``prepared.sim``.
+    """
+    kinematics = ((prepared.p_palm, prepared.R_palm, prepared.p_mouth, prepared.f_mouth) if Q is None
+                  else _kinematics(prepared.sim, np.asarray(Q, dtype=float)))
+    return _head_counts_at(prepared, pose, kinematics)
+
+
+def _clearances(prepared: Prepared, Q: np.ndarray, head: np.ndarray, known: dict[bytes, np.ndarray]
+                ) -> dict[str, tuple[float, int]]:
     """The smallest exact distance (mm) of the utensil to the trunk, the table and the head, and its instant.
 
-    The head is measured outside the mouth window only. ``known`` holds the
+    The head is measured only at the instants where ``head`` (``head_counts``)
+    is true; with none, its distance is ``DISTMAX_M``. ``known`` holds the
     distances of postures already measured at this pose, by their bytes.
     """
-    plan = prepared._plan
     out: dict[str, tuple[float, int]] = {"trunk": (math.inf, 0), "head": (_MM_PER_M * DISTMAX_M, 0),
                                          "table": (math.inf, 0)}
     for i, q in enumerate(Q):
-        pairs = _BODY_PAIRS if plan.mouth_window[i] else _BODY_PAIRS + _HEAD_PAIR
+        pairs = _BODY_PAIRS + _HEAD_PAIR if head[i] else _BODY_PAIRS
         key = q.tobytes() + bytes([len(pairs)])
         if key not in known:
             known[key] = _MM_PER_M * prepared.sim.distances(q, pairs)
@@ -403,12 +430,13 @@ def score_pose(prepared: Prepared, pose: Pose) -> TrackedPoseResult:
                                  None, times, phases, Q, None)
     cost = path_cost(prepared, np.array([getattr(pose, f) for f in POSE_FIELDS], dtype=float))
     known: dict[bytes, np.ndarray] = {}
-    recorded_clear = _clearances(prepared, Q, known)
-    recorded = _metrics(prepared, pose, (prepared.p_palm, prepared.R_palm, prepared.p_mouth, prepared.f_mouth),
-                        hand_mm, recorded_clear)
+    recorded_kin = (prepared.p_palm, prepared.R_palm, prepared.p_mouth, prepared.f_mouth)
+    recorded_clear = _clearances(prepared, Q, _head_counts_at(prepared, pose, recorded_kin), known)
+    recorded = _metrics(prepared, pose, recorded_kin, hand_mm, recorded_clear)
     Q_adjusted = _adjusted(prepared)
-    adjusted_clear = _clearances(prepared, Q_adjusted, known)
-    adjusted = _metrics(prepared, pose, _kinematics(sim, Q_adjusted), hand_mm, adjusted_clear)
+    adjusted_kin = _kinematics(sim, Q_adjusted)
+    adjusted_clear = _clearances(prepared, Q_adjusted, _head_counts_at(prepared, pose, adjusted_kin), known)
+    adjusted = _metrics(prepared, pose, adjusted_kin, hand_mm, adjusted_clear)
     change = _change(times, Q, Q_adjusted)
     margin_mm = _MM_PER_M * collision_margin_m(d)
     status, reason = _status(prepared, adjusted, change, adjusted_clear, times, margin_mm)
