@@ -142,3 +142,32 @@ def test_utensil_from_a_file(tmp_path):
     assert d["utensil"] == {"name": "spoon", "kind": "spoon"}
     ut = trimesh.load(tmp_path / "out" / "utensil.stl")
     assert 170 < length(ut) < 190
+
+
+# Per-finger postures: pose.json gives each finger's angles; a named posture's file is as before.
+
+PER = {"index": [38.8, 37.1, 13.2], "middle": [41.9, 60.7, 19.8], "ring": [25.9, 67.9, 23.9],
+       "little": [4.0, 56.7, 31.5], "thumb": [14.1, 27.4, -3.8, 7.2]}
+
+
+def test_pose_json_per_finger_posture(tmp_path):
+    export_reference(tmp_path, RunConfig(overrides=(("hand_posture", PER),)), TEST_POSE)
+    d = json.loads((tmp_path / "pose.json").read_text())
+    assert d["hand_posture"] == {"name": None, "index_deg": [38.8, 37.1, 13.2], "middle_deg": [41.9, 60.7, 19.8],
+                                 "ring_deg": [25.9, 67.9, 23.9], "little_deg": [4.0, 56.7, 31.5],
+                                 "thumb_deg": [14.1, 27.4, -3.8, 7.2]}
+    assert "fingers_deg" not in d["hand_posture"]
+
+
+def test_pose_json_named_posture_is_unchanged(tmp_path):
+    export_reference(tmp_path, RunConfig(overrides=(("hand_posture", "gripping"),)), TEST_POSE)
+    today = {"arm": "right", "conditions": ["healthy"], "frame": "palm",
+             "hand_posture": {"fingers_deg": [70.0, 80.0, 40.0], "name": "gripping",
+                              "thumb_deg": [40.0, 30.0, 30.0, 30.0]},
+             "label": "pose", "mirrored": False, "notes": [], "notice": NOTICE,
+             "person": {"arm": "right", "height_cm": 170.0, "weight_kg": 65.0},
+             "pose": {"out_of_palm_mm": 15, "roll_deg": 0, "swing_toward_fingers_deg": 20, "tilt_up_deg": 0,
+                      "toward_fingers_mm": 0, "toward_thumb_mm": 20},
+             "units": "mm", "utensil": {"kind": "spoon", "name": "spoon"}}
+    text = json.dumps(today, sort_keys=True, indent=1, ensure_ascii=False) + "\n"
+    assert (tmp_path / "pose.json").read_bytes() == text.encode("utf-8")

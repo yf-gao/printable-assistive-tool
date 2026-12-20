@@ -25,9 +25,12 @@ flexion, then the MCP and IP angles, bend it toward +y (across the palm).
 x, at mid-thickness; it does not change with the posture.
 
 A posture is a name from ``[hand.postures]`` in the defaults, or a mapping
-with ``fingers`` (MCP, PIP, DIP in degrees, the same for all four fingers)
-and ``thumb`` (abduction, flexion, MCP, IP in degrees), each a list of
-numbers or a ``Sourced`` holding a tuple.
+in one of two forms. The shared form has ``fingers`` (MCP, PIP, DIP in
+degrees, the same for all four fingers) and ``thumb`` (abduction, flexion,
+MCP, IP in degrees). The per-finger form has ``index``, ``middle``, ``ring``
+and ``little`` (each MCP, PIP, DIP in degrees, from −45 to 135) and
+``thumb``. Each entry is a list of numbers or a ``Sourced`` holding a tuple.
+A table with four equal fingers gives the same hand as the shared form.
 """
 
 from __future__ import annotations
@@ -45,7 +48,9 @@ from easybite.values import ConfigError, Sourced
 FINGERS: tuple[str, ...] = ("index", "middle", "ring", "little")
 FINGER_SEGMENTS: tuple[str, ...] = ("proximal", "middle", "distal")
 THUMB_SEGMENTS: tuple[str, ...] = ("metacarpal", "proximal", "distal")
-_POSTURE_LENGTHS = {"fingers": 3, "thumb": 4}
+_POSTURE_LENGTHS = {"fingers": 3, "thumb": 4, **{finger: 3 for finger in FINGERS}}
+# The range of each finger angle in the per-finger form, in degrees; the shared form and the thumb have none.
+FINGER_ANGLE_RANGE_DEG = (-45.0, 135.0)
 
 # Mesh resolution: points around a sphere's equator (a multiple of 4 so the
 # hull reaches the slab's faces exactly) and capsule sections.
@@ -93,8 +98,23 @@ def _angles(raw: object, key: str) -> tuple[float, ...]:
     return tuple(out)
 
 
-def _posture(posture: object, defaults: Mapping) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """(finger MCP, PIP, DIP; thumb abduction, flexion, MCP, IP), in degrees."""
+def is_per_finger(table: Mapping) -> bool:
+    """Whether a posture table names the fingers one by one (any of ``FINGERS`` as a key)."""
+    return any(finger in table for finger in FINGERS)
+
+
+def _finger_angles(raw: object, finger: str) -> tuple[float, float, float]:
+    angles = _angles(raw, finger)
+    lo, hi = FINGER_ANGLE_RANGE_DEG
+    for x in angles:
+        if not lo <= x <= hi:
+            raise ConfigError(f"hand_posture.{finger}: each angle must be from {lo:g} to {hi:g} degrees, got {x:g}")
+    return angles
+
+
+def _posture(posture: object, defaults: Mapping) -> tuple[dict[str, tuple[float, float, float]],
+                                                          tuple[float, float, float, float]]:
+    """({finger: (MCP, PIP, DIP)} over ``FINGERS``; thumb abduction, flexion, MCP, IP), in degrees."""
     if isinstance(posture, str):
         named = defaults["hand"]["postures"]
         if posture not in named:
@@ -104,13 +124,25 @@ def _posture(posture: object, defaults: Mapping) -> tuple[tuple[float, ...], tup
         table = posture
     else:
         raise ConfigError(f"hand_posture: must be a posture name or a table, got {posture!r}")
-    extra = set(table) - set(_POSTURE_LENGTHS)
+    if not is_per_finger(table):
+        extra = set(table) - {"fingers", "thumb"}
+        if extra:
+            raise ConfigError(f"hand_posture: unknown keys {sorted(extra)}; expected fingers and thumb, "
+                              f"or {', '.join(FINGERS)} and thumb")
+        for key in ("fingers", "thumb"):
+            if key not in table:
+                raise ConfigError(f"hand_posture: missing {key}")
+        shared = _angles(table["fingers"], "fingers")
+        return {finger: shared for finger in FINGERS}, _angles(table["thumb"], "thumb")
+    if "fingers" in table:
+        raise ConfigError("hand_posture: give either fingers or the four fingers by name, not both")
+    extra = set(table) - {*FINGERS, "thumb"}
     if extra:
-        raise ConfigError(f"hand_posture: unknown keys {sorted(extra)}; expected fingers and thumb")
-    for key in _POSTURE_LENGTHS:
+        raise ConfigError(f"hand_posture: unknown keys {sorted(extra)}; expected {', '.join(FINGERS)} and thumb")
+    for key in (*FINGERS, "thumb"):
         if key not in table:
-            raise ConfigError(f"hand_posture: missing {key}")
-    return _angles(table["fingers"], "fingers"), _angles(table["thumb"], "thumb")
+            raise ConfigError(f"hand_posture.{key}: missing")
+    return {finger: _finger_angles(table[finger], finger) for finger in FINGERS}, _angles(table["thumb"], "thumb")
 
 
 def _chain(prefix: str, names, start: np.ndarray, axis: np.ndarray, lengths, bends, radius: float):
@@ -132,7 +164,7 @@ def hand_shape(hand_length_m: float, posture: str | Mapping, defaults: dict) -> 
     if (isinstance(hand_length_m, bool) or not isinstance(hand_length_m, numbers.Real)
             or not math.isfinite(hand_length_m) or hand_length_m <= 0):
         raise ConfigError(f"hand length must be a positive number of metres, got {hand_length_m!r}")
-    fingers, thumb = _posture(posture, defaults)
+    per_finger, thumb = _posture(posture, defaults)
     h = defaults["hand"]
     HL = float(hand_length_m)
     length = h["palm_length"].value * HL
@@ -150,7 +182,7 @@ def hand_shape(hand_length_m: float, posture: str | Mapping, defaults: dict) -> 
     for i, finger in enumerate(FINGERS):
         base = np.array([length / 2, mid, (1.5 - i) * spacing])
         lengths = [f * HL for f in h[finger].value]
-        capsules += _chain(finger, FINGER_SEGMENTS, base, x_axis, lengths, fingers, radius)
+        capsules += _chain(finger, FINGER_SEGMENTS, base, x_axis, lengths, per_finger[finger], radius)
 
     abduction, flexion, mcp, ip = thumb
     a = math.radians(abduction)

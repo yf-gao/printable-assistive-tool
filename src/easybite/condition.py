@@ -5,8 +5,9 @@ layered onto the healthy body. Per ``[joint.<name>]`` it may set
 ``range_min``, ``range_max`` and ``locked_at`` (degrees), ``strength_scale``
 (fraction of the healthy strength limit, both directions) and ``weight``.
 At the top level it has ``name``, ``description`` and an optional
-``hand_posture`` (a posture name or a table). Every number is written
-``{ value = ..., source = "..." }``.
+``hand_posture`` (a posture name, or a table: ``fingers`` and ``thumb``, or
+``index``, ``middle``, ``ring``, ``little`` and ``thumb``; see ``hand.py``).
+Every number is written ``{ value = ..., source = "..." }``.
 
 Conditions combine in order: a field set by a later condition replaces the
 same field set by an earlier one. Overrides such as

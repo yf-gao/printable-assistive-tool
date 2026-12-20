@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from easybite.hand import hand_mesh, hand_shape, palm_mesh
+from easybite.hand import FINGERS, hand_mesh, hand_shape, palm_mesh
 from easybite.values import ConfigError, Sourced, load_defaults
 
 D = load_defaults(); HL = 0.108 * 1.70
@@ -104,3 +104,38 @@ def test_thumb_abduction_swings_away_from_the_fingers_and_flexion_across_the_pal
     flexed = _capsule(hand_shape(HL, {"fingers": [0, 0, 0], "thumb": [0, 45, 0, 0]}, D), "thumb_distal").p1
     assert abducted[2] > base[2] and abducted[1] == pytest.approx(base[1])
     assert flexed[1] > base[1] and flexed[2] == pytest.approx(base[2])
+
+
+# Per-finger postures (the video feature measures each finger on its own).
+
+PER = {"index": [38.8, 37.1, 13.2], "middle": [41.9, 60.7, 19.8], "ring": [25.9, 67.9, 23.9],
+       "little": [4.0, 56.7, 31.5], "thumb": [14.1, 27.4, -3.8, 7.2]}
+
+
+def test_four_equal_fingers_equal_the_shared_form():
+    shared = {"fingers": [30, 40, 20], "thumb": [30, 10, 15, 10]}
+    per = {**{f: [30, 40, 20] for f in FINGERS}, "thumb": [30, 10, 15, 10]}
+    a, b = hand_shape(0.18, shared, D), hand_shape(0.18, per, D)
+    assert all(np.array_equal(x.p1, y.p1) and x.name == y.name for x, y in zip(a.capsules, b.capsules))
+    assert hand_mesh(a).vertices.tobytes() == hand_mesh(b).vertices.tobytes()
+
+
+def test_each_finger_takes_its_own_angles():
+    shape = hand_shape(0.18, PER, D)
+    tips = {c.name: c.p1 for c in shape.capsules}
+    assert tips["little_proximal"][1] < tips["index_proximal"][1]     # 4 deg of MCP bend against 38.8
+    assert hand_mesh(shape).is_watertight
+
+
+@pytest.mark.parametrize("table, words", [
+    ({**PER, "fingers": [30, 40, 20]}, "fingers"),                    # both forms
+    ({k: v for k, v in PER.items() if k != "ring"}, "ring"),          # a finger missing
+    ({**PER, "index": [140, 0, 0]}, "135"),                           # out of range
+])
+def test_bad_per_finger_tables_are_refused(table, words):
+    with pytest.raises(ConfigError, match=words):
+        hand_shape(0.18, table, D)
+
+
+def test_the_shared_form_has_no_new_range_check():
+    hand_shape(0.18, {"fingers": [150, 0, 0], "thumb": [0, 0, 0, 0]}, D)   # accepted today, so still accepted

@@ -8,6 +8,7 @@ from easybite.condition import (
     JOINTS,
     Condition,
     apply_conditions,
+    condition_text,
     list_presets,
     load_condition,
     save_condition,
@@ -253,3 +254,23 @@ def test_a_condition_file_with_a_value_outside_the_bound_is_refused(tmp_path):
     p.write_text('name="x"\ndescription=""\n[joint.wrist_bend]\nlocked_at={value=-500, source="user"}\n')
     with pytest.raises(ConfigError, match=r"joint\.wrist_bend\.locked_at must be between"):
         apply_conditions(load_defaults(), [load_condition(str(p))])
+
+
+# Per-finger postures: a table with each finger by name travels like the shared one.
+
+PER = {"index": [38.8, 37.1, 13.2], "middle": [41.9, 60.7, 19.8], "ring": [25.9, 67.9, 23.9],
+       "little": [4.0, 56.7, 31.5], "thumb": [14.1, 27.4, -3.8, 7.2]}
+
+
+def test_a_per_finger_posture_round_trips(tmp_path):
+    c = Condition(name="Measured", description="from a clip", joint={},
+                  hand_posture={k: Sourced(tuple(v), "video") for k, v in PER.items()})
+    p = tmp_path / "c.toml"; p.write_text(condition_text(c))
+    assert load_condition(p) == c
+    assert apply_conditions(D, [c]).hand_posture == c.hand_posture
+
+
+def test_a_per_finger_posture_override_is_marked_user():
+    s = apply_conditions(D, [], {"hand_posture": PER})
+    assert set(s.hand_posture) == {"index", "middle", "ring", "little", "thumb"}
+    assert s.hand_posture["ring"] == Sourced((25.9, 67.9, 23.9), "user")

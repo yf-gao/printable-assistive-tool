@@ -33,7 +33,7 @@ import numpy as np
 import trimesh
 
 from easybite.evaluate import RunConfig, _utensil, run_defaults, run_files, run_settings, saved_name
-from easybite.hand import hand_mesh, hand_shape
+from easybite.hand import FINGERS, hand_mesh, hand_shape, is_per_finger
 from easybite.person import body_dims
 from easybite.pose import Pose, pose_matrix
 from easybite.values import NOTICE, TABLE_REST_NOTE, Sourced
@@ -53,10 +53,18 @@ def _plain_angles(x: object) -> list[float]:
 
 
 def _posture_dict(posture: str | Mapping, defaults: dict) -> dict:
-    """The hand posture as its name (``None`` for a table) and its angles in degrees."""
+    """The hand posture as its name (``None`` for a table) and its angles in degrees.
+
+    The fingers are ``fingers_deg`` for the shared form, or ``index_deg``,
+    ``middle_deg``, ``ring_deg`` and ``little_deg`` for the per-finger form.
+    """
     table = defaults["hand"]["postures"][posture] if isinstance(posture, str) else posture
-    return {"name": posture if isinstance(posture, str) else None,
-            "fingers_deg": _plain_angles(table["fingers"]), "thumb_deg": _plain_angles(table["thumb"])}
+    if is_per_finger(table):
+        fingers = {f"{finger}_deg": _plain_angles(table[finger]) for finger in FINGERS}
+    else:
+        fingers = {"fingers_deg": _plain_angles(table["fingers"])}
+    return {"name": posture if isinstance(posture, str) else None, **fingers,
+            "thumb_deg": _plain_angles(table["thumb"])}
 
 
 def _in_file_frame(mesh: trimesh.Trimesh, left: bool) -> trimesh.Trimesh:
