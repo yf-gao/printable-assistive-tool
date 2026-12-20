@@ -293,7 +293,8 @@ def pose_from_result_file(path: Path, label: str, folder: Path) -> tuple[RunConf
     looked up by its file name in the user's uploaded utensils folder, and must be the one the result was run
     with: the same STL (by its SHA-256) and description. Raises ``ConfigError`` when the file cannot be read, is
     not a result file, has no such label, names a condition it does not keep, names a utensil that is not in the
-    folder or not the same, or has a found movement that cannot be read.
+    folder or not the same, or has a found movement that cannot be read or that names a dish when the run has
+    none.
     """
     path = Path(path)
     try:
@@ -318,7 +319,10 @@ def pose_from_result_file(path: Path, label: str, folder: Path) -> tuple[RunConf
     except (KeyError, TypeError, ValueError):
         raise ConfigError(f"{path}: the pose labelled {label!r} has no readable six pose numbers") from None
     try:
-        movements_from_file(entry)
+        movements = movements_from_file(entry)
     except ValueError as e:
         raise ConfigError(f"{path}: the pose labelled {label!r} has a movement that cannot be read: {e}") from None
+    if cfg.scene.no_dish and any(m.dish is not None for m in movements):
+        raise ConfigError(f"{path}: the saved run has no dish, but its poses were solved with one; it cannot be "
+                          f"replayed")
     return cfg, pose, entry

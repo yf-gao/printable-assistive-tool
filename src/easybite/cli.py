@@ -1,5 +1,5 @@
 """The ``easybite`` command: score one pose, search poses, look at the model, start the interface, list presets,
-write a holder's pocket test, build a holder.
+write a holder's pocket test, build a holder, track a clip of the person eating.
 
 ``easybite score --pose TF,OP,TT,SW,TU,RO`` scores one pose over every
 ticked dish and tested dish position and prints the results table;
@@ -10,6 +10,12 @@ centimetres, ``--weight`` in kilograms, ``--arm``), the conditions, any
 dishes and the scene (every distance in centimetres). The six pose numbers
 are millimetres and degrees, in the order of ``pose.POSE_FIELDS``.
 ``--out DIR`` writes ``result.json`` and ``report.html`` there.
+
+``easybite track`` turns a phone clip of the person eating, or a track
+file, into a track file; ``--track FILE`` on ``score``, ``search`` and
+``holder`` judges poses against the movement it recorded. These video
+commands are in ``video.commands``, imported only when one is run; without
+``--track`` the other commands are as they were.
 
 Exit codes: 0 when the run finished (a pose with no movement found is a
 result); 2 for a mistake in what was asked (a ``ConfigError``: the message
@@ -71,6 +77,7 @@ from easybite.values import ConfigError
 SCOOP_STYLES = ("pitch", "roll")
 RESULT_FILE = "result.json"
 REPORT_FILE = "report.html"
+_BACKBONES = ("dinov3", "vith")             # video.backend.BACKBONES, not imported here
 POSE_OPTIONS = ("--pose", "--baseline")     # options whose value is six numbers, the first possibly negative
 _STARTS_LIKE_A_NUMBER = re.compile(r"\s*[-+]?\.?\d")
 # The scene options: (option, SceneSetup field), every value in centimetres.
@@ -197,13 +204,16 @@ class _ProgressLine:
     """The search's progress as one line on ``stream``: rewritten in place on a terminal, else one line each."""
 
     def __init__(self, stream: TextIO) -> None:
-        self.stream, self.in_place, self.written = stream, stream.isatty(), False
+        self.stream, self.in_place, self.written, self.width = stream, stream.isatty(), False, 0
 
     def __call__(self, p: SearchProgress) -> None:
-        text = f"Scored {p.done} of {p.total} poses"
-        self.stream.write(f"\r{text}" if self.in_place else f"{text}\n")
+        self.show(f"Scored {p.done} of {p.total} poses")
+
+    def show(self, text: str) -> None:
+        """``text`` as the line, padded on a terminal to cover a longer line before it."""
+        self.stream.write(f"\r{text.ljust(self.width)}" if self.in_place else f"{text}\n")
         self.stream.flush()
-        self.written = True
+        self.written, self.width = True, max(self.width, len(text))
 
     def end(self) -> None:
         if self.in_place and self.written:
@@ -212,6 +222,25 @@ class _ProgressLine:
 
 
 # --- the commands ----------------------------------------------------------------------------------
+
+_TRACK_ONLY = (("--hand-posture", "hand_posture"), ("--mouth-time", "mouth_time"), ("--load-time", "load_time"))
+
+
+def _without_track(args: argparse.Namespace) -> None:
+    """Refuse the options that go with ``--track`` when it is not given."""
+    if given := sorted(option for option, dest in _TRACK_ONLY if getattr(args, dest) is not None):
+        raise ConfigError(f"{', '.join(given)} goes with --track")
+
+
+def _track(args: argparse.Namespace) -> int:
+    from easybite.video import commands         # imported here: the other commands do not need the video modules
+    return commands.track(args)
+
+
+def _track_setup(args: argparse.Namespace) -> int:
+    from easybite.video import commands
+    return commands.track_setup(args)
+
 
 def _presets(args: argparse.Namespace) -> int:
     """Every condition with its description; one that cannot be read says why on its own line.
@@ -237,6 +266,10 @@ def _presets(args: argparse.Namespace) -> int:
 
 
 def _score(args: argparse.Namespace) -> int:
+    if args.track is not None:
+        from easybite.video import commands
+        return commands.score(args)
+    _without_track(args)
     cfg = _config(args)
     pose = _pose(args.pose, "--pose")
     sim = _checked_model(cfg)
@@ -270,6 +303,10 @@ def _search_lines(result: SearchResult, labeled: Sequence[tuple[str, PoseResult,
 
 
 def _search(args: argparse.Namespace) -> int:
+    if args.track is not None:
+        from easybite.video import commands
+        return commands.search(args)
+    _without_track(args)
     cfg = _config(args)
     baseline = None if args.baseline is None else _pose(args.baseline, "--baseline")
     settings = search_settings(run_defaults(cfg))
@@ -356,6 +393,12 @@ def _holder(args: argparse.Namespace) -> int:
     run_sets = [text for text, key in overrides if not key.startswith("holder.")]
     if (args.pose is None) == (args.result is None):
         raise ConfigError("give either --pose or --result with --label")
+    if args.track is not None or args.result is not None:
+        from easybite.video.report import is_video_result
+        if args.track is not None or is_video_result(Path(args.result)):
+            from easybite.video import commands
+            return commands.holder(args)
+    _without_track(args)
     with tempfile.TemporaryDirectory(prefix="easybite-holder-") as scratch:
         if args.pose is not None:
             if args.label is not None:
@@ -422,15 +465,34 @@ def _common() -> argparse.ArgumentParser:
     return p
 
 
+def _tracked() -> argparse.ArgumentParser:
+    """The options of a run taken from a track file, shared by ``score``, ``search`` and ``holder``."""
+    p = argparse.ArgumentParser(add_help=False)
+    video = p.add_argument_group("a recorded movement (see 'easybite track')")
+    video.add_argument("--track", metavar="FILE",
+                       help="a track file: judge poses against the movement it recorded; the person, the table and "
+                            "the condition come from the clip")
+    video.add_argument("--hand-posture", choices=("clip", "default"),
+                       help="with --track, the hand: the fingers' posture while carrying in the clip, or the default "
+                            "posture (default: clip)")
+    video.add_argument("--mouth-time", metavar="S",
+                       help="with --track, the instant the food reaches the mouth, in seconds from the clip's start "
+                            "(default: found in the clip)")
+    video.add_argument("--load-time", metavar="S",
+                       help="with --track, the instant the food is taken up, in seconds from the clip's start "
+                            "(default: found in the clip)")
+    return p
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="easybite", description="Simulate a seated person eating with a utensil fixed to the palm, "
                                      "and score utensil poses.")
     commands = parser.add_subparsers(title="commands", metavar="COMMAND", required=True)
-    common = _common()
+    common, tracked = _common(), _tracked()
     pose_help = f"the six pose numbers separated by commas: {_POSE_HELP}"
 
-    score = commands.add_parser("score", parents=[common], help="score one pose",
+    score = commands.add_parser("score", parents=[common, tracked], help="score one pose",
                                 description="Score one pose over every ticked dish and tested dish position.")
     score.add_argument("--pose", required=True, metavar="TF,OP,TT,SW,TU,RO", help=pose_help)
     score.add_argument("--out", metavar="DIR", help=f"write {RESULT_FILE} and {REPORT_FILE} into DIR")
@@ -439,7 +501,7 @@ def _parser() -> argparse.ArgumentParser:
                             "into DIR")
     score.set_defaults(run=_score)
 
-    found = commands.add_parser("search", parents=[common], help="search poses for a short list",
+    found = commands.add_parser("search", parents=[common, tracked], help="search poses for a short list",
                                 description="Search utensil poses and print a short list, each pose checked "
                                             "for pose errors.")
     found.add_argument("--baseline", metavar="TF,OP,TT,SW,TU,RO", help=f"your own pose, scored beside the "
@@ -469,10 +531,11 @@ def _parser() -> argparse.ArgumentParser:
     test.set_defaults(run=_pocket_test)
 
     holder = commands.add_parser(
-        "holder", parents=[common], help="write a printable palm-clip holder for a pose",
-        description="Build the holder for a level 1 pose: a typed one (--pose, with the common options), or one "
-                    "from a saved result (--result and --label), whose solved movements are replayed with the "
-                    "holder attached. A refused holder writes no files and prints why.")
+        "holder", parents=[common, tracked], help="write a printable palm-clip holder for a pose",
+        description="Build the holder for a pose: a typed one (--pose, with the common options or with --track), or "
+                    "one from a saved result (--result and --label), whose solved movements are replayed with the "
+                    "holder attached (for a track, the recorded bite adjusted to the pose). A refused holder writes "
+                    "no files and prints why.")
     holder.add_argument("--pose", metavar="TF,OP,TT,SW,TU,RO", help=pose_help)
     holder.add_argument("--result", metavar="FILE", help="a saved result.json to take the run and the pose from")
     holder.add_argument("--label", help="the label of the pose in --result")
@@ -490,6 +553,36 @@ def _parser() -> argparse.ArgumentParser:
     holder.add_argument("--out", required=True, metavar="DIR",
                         help="write holder.stl, screw.stl, pocket-test.stl, holder.json and README.txt into DIR")
     holder.set_defaults(run=_holder)
+
+    track = commands.add_parser(
+        "track", help="follow the person eating in a clip and write a track file",
+        description="Follow the person eating in a phone clip (needs the video extra and a GPU) and write the track "
+                    "file that --track takes. A track or landmarks file (.json) is tracked again from its landmarks, "
+                    "on the CPU, with any new height, arm, camera pitch or body proportion.")
+    track.add_argument("source", metavar="CLIP_OR_TRACK", help="a video clip, or a track or landmarks file (.json)")
+    track.add_argument("--out", required=True, metavar="FILE", help="the track file to write")
+    track.add_argument("--height", metavar="CM", help="the person's height in centimetres (needed for a clip; "
+                                                      "default for a track file: the file's)")
+    track.add_argument("--arm", choices=ARMS, help="the eating arm (default: the track file's, else right)")
+    track.add_argument("--camera-pitch", metavar="DEG", help="how far the camera looks down, in degrees "
+                                                             "(default: measured from the person)")
+    track.add_argument("--start", metavar="S", help="clip only: where to start, in seconds (default: the clip's start)")
+    track.add_argument("--end", metavar="S", help="clip only: where to stop, in seconds (default: the clip's end)")
+    track.add_argument("--sample-fps", metavar="N", help="clip only: frames tracked per second "
+                                                         "(default: video.sample_fps of the defaults)")
+    track.add_argument("--backbone", choices=_BACKBONES, help=f"clip only: the tracker's backbone "
+                                                              f"(default: {_BACKBONES[0]})")
+    track.add_argument("--set", action="append", default=[], metavar="body.KEY=VALUE",
+                       help="type one body proportion as a fraction of the height instead of the clip's, such as "
+                            "body.forearm=0.16; repeatable")
+    track.set_defaults(run=_track)
+
+    setup = commands.add_parser("track-setup", help="download the tracker's files, once",
+                                description="Show the tracker's licences, ask to accept each, and download the "
+                                            "tracker's files (needs the video extra and a Hugging Face login).")
+    setup.add_argument("--backbone", choices=_BACKBONES, default=_BACKBONES[0],
+                       help="the tracker's backbone (default: %(default)s)")
+    setup.set_defaults(run=_track_setup)
 
     gui = commands.add_parser("gui", help="start the graphical interface in the browser")
     gui.add_argument("--port", type=int, default=8080, help="(default: %(default)s)")
