@@ -8,7 +8,7 @@ import pytest
 from easybite.values import ConfigError
 from easybite.video.camera import world_rotation
 from easybite.video.proportions import BODY_KEYS, body_fractions, head_frames, trunk_frames
-from video_fixtures import clip, defaults, sim  # noqa: F401  (fixtures)
+from video_fixtures import Q, clip, defaults, sim  # noqa: F401  (fixtures)
 from video_standins import clip_of, synthetic_config
 
 
@@ -59,11 +59,14 @@ def test_a_typed_fraction_must_be_a_positive_number(defaults, clip, value):
         body_fractions(clip, world_rotation(clip)[0], defaults, typed={"forearm": value})
 
 
-def test_the_trunk_and_head_frames_are_the_models(sim, clip):
-    """The stand-in's trunk is upright and faces forward; its head is the model's head body."""
+def test_the_trunk_and_head_frames_are_the_models(sim, Q, clip):
+    """The trunk frames are the model's trunk body as it leans and twists; the head frame holds the mouth still."""
     R, _ = world_rotation(clip)
     trunk = trunk_frames(clip, R)
-    np.testing.assert_allclose(trunk, np.broadcast_to(np.eye(3), trunk.shape), atol=1e-6)
+    body = sim.model.body("trunk").id
+    for i, q in enumerate(Q):
+        sim.set_q(q)
+        np.testing.assert_allclose(trunk[i], sim.data.xmat[body].reshape(3, 3), atol=1e-6)
     head = head_frames(clip, R)
     np.testing.assert_allclose(np.einsum("tji,tjk->tik", head, head), np.broadcast_to(np.eye(3), head.shape),
                                atol=1e-9)

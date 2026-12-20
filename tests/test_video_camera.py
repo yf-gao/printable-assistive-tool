@@ -23,7 +23,7 @@ def test_a_known_camera_pitch_comes_back(sim, clip):
 
 
 def test_the_rotation_is_the_cameras(clip):
-    """The stand-in person sits upright and faces the camera, so R undoes the camera's own rotation."""
+    """The stand-in is upright and faces the camera for more than a quarter of the clip: R undoes the camera."""
     R, _ = world_rotation(clip)
     np.testing.assert_allclose(R, camera_rotation(15.0).T, atol=1e-6)
 

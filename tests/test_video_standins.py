@@ -5,10 +5,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from easybite.condition import JOINTS
 from easybite.evaluate import build
 from easybite.hand import FINGERS
 from video_fixtures import Q, clip, defaults, facts, sim, times  # noqa: F401  (fixtures)
-from video_standins import KNOWN_POSE, camera_rotation, synthetic_config, synthetic_movement, synthetic_raw
+from video_standins import (KNOWN_POSE, TRUNK_JOINTS, camera_rotation, prescribed_trunk, synthetic_config,
+                            synthetic_movement, synthetic_raw)
 
 FPS = 30.0
 
@@ -58,8 +60,17 @@ def test_every_posture_is_within_the_models_bounds(sim, Q):
     assert np.all(Q >= sim.lo) and np.all(Q <= sim.hi)
 
 
-def test_the_person_sits_upright(Q):
-    np.testing.assert_array_equal(Q[:, :3], 0.0)
+def test_the_trunk_follows_its_prescription(times, Q):
+    """Lean forward and twist rise from 0 at 1.8 s to 10 and 5 degrees at the mouth and fall to 0 at 4.2 s."""
+    trunk = np.degrees(Q[:, [JOINTS.index(name) for name in TRUNK_JOINTS]])
+    bump = np.where((times <= 1.8) | (times >= 4.2), 0.0,
+                    np.where(times <= 3.0, 0.5 * (1 - np.cos(np.pi * (times - 1.8) / 1.2)),
+                             0.5 * (1 + np.cos(np.pi * (times - 3.0) / 1.2))))
+    np.testing.assert_allclose(trunk, bump[:, None] * [10.0, 0.0, 5.0], atol=1e-9)
+    np.testing.assert_allclose(np.degrees(prescribed_trunk(times)), trunk, atol=1e-9)
+    assert trunk[_index(times, 3.0)].tolist() == pytest.approx([10.0, 0.0, 5.0])
+    upright = np.all(trunk == 0.0, axis=1)
+    assert upright.mean() > 0.25 and np.all(upright[(times <= 1.8) | (times >= 4.2)])
 
 
 def test_the_landmarks_reproduce_the_model(sim, times, Q, clip):
@@ -74,12 +85,17 @@ def test_the_landmarks_reproduce_the_model(sim, times, Q, clip):
     assert clip.detected.all() and len(clip.times_s) == len(times)
 
 
-def test_the_left_side_is_the_right_mirrored(sim, clip):
+def test_the_left_side_is_the_right_mirrored(sim, Q, clip):
     C = camera_rotation(15.0)
     width = np.linalg.norm(clip.joints["shoulder_left"] - clip.joints["shoulder_right"], axis=1) / 1.25
     np.testing.assert_allclose(width, 2 * sim.dims.shoulder_half_width, atol=1e-9)
-    left, right = (clip.joints[f"thumb_tip_{side}"] / 1.25 @ C for side in ("left", "right"))
-    np.testing.assert_allclose(left * [1, -1, 1], right, atol=1e-9)    # the upright trunk's mirror is world y
+    world = {name: clip.joints[name] / 1.25 @ C for name in ("spine_base", "thumb_tip_left", "thumb_tip_right")}
+    trunk = sim.model.body("trunk").id
+    for i in (0, 70, 90, 110):                       # upright, then leaning and twisted
+        sim.set_q(Q[i])
+        Rt = sim.data.xmat[trunk].reshape(3, 3)
+        left, right = (Rt.T @ (world[f"thumb_tip_{side}"][i] - world["spine_base"][i]) for side in ("left", "right"))
+        np.testing.assert_allclose(left * [1, -1, 1], right, atol=1e-9)          # mirrored in the trunk's x-z plane
 
 
 def test_the_finger_points_follow_the_hand(sim, clip, defaults):

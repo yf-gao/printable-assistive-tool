@@ -2,7 +2,8 @@
 
 ``synthetic_movement`` solves a known eating movement on a model: the
 working end held above a scoop point, down to it, along a straight line to
-the mouth and back, the spoon kept level. ``synthetic_raw`` turns a
+the mouth and back, the spoon kept level, while the trunk leans forward and
+twists a little toward the mouth on a prescribed curve. ``synthetic_raw`` turns a
 movement into the landmarks a tracker would report from a phone in front of
 the person, in the camera's frame (x right, y down, z away from the camera)
 and at a tracker's scale that is not the person's. ``synthetic_config`` is
@@ -56,10 +57,14 @@ SCOOP_FORWARD_M, SCOOP_SIDEWAYS_M, SCOOP_HEIGHT_M = 0.25, -0.12, 0.80
 # Least-squares weights: per metre of the working end's position, per radian of its up axis off world z,
 # per radian of each joint away from the previous waypoint's posture.
 POSITION_WEIGHT, UP_WEIGHT, STAY_WEIGHT = 100.0, 5.0, 0.05
-# The person sits upright and still: these joints stay at their neutral angles (0) and the others are solved.
-# Left free, the least-squares solve leans the trunk back by up to 25 degrees and sideways by 35 (both at
-# their bounds); no quarter of that clip is upright, and the pitch spec 5.5 measures from it is 7.7 degrees, not 15.
-STILL_JOINTS = ("trunk_lean_forward", "trunk_lean_side", "trunk_twist")
+# The trunk is prescribed, not solved (left free, the solve parks it at its bounds): each of these joints
+# follows a raised-cosine bump, 0 until TRUNK_RISE_S, its peak (degrees) at MOUTH_S, 0 again from TRUNK_FALL_S.
+# The frames outside the bump are exactly upright, more than a quarter of the clip, as spec 5.5 needs.
+TRUNK_PEAK_DEG = {"trunk_lean_forward": 10.0, "trunk_lean_side": 0.0, "trunk_twist": 5.0}
+TRUNK_RISE_S, TRUNK_FALL_S = 1.8, 4.2
+TRUNK_JOINTS = tuple(TRUNK_PEAK_DEG)
+_TRUNK = np.isin(JOINTS, TRUNK_JOINTS)
+_TRUNK_COLUMNS = [JOINTS.index(name) for name in TRUNK_JOINTS]
 
 # The phone: where it is in the world (in front of the person, at chest height), metres. A tracker's
 # camera-frame positions are relative to the camera, so the pipeline may use only differences of landmarks.
@@ -93,12 +98,29 @@ def _waypoint(k: int, scoop: np.ndarray, above: np.ndarray):
     return "mouth", above, (k - mouth) / (end - mouth)
 
 
-def _solve(sim: SimModel, q_prev: np.ndarray, a, b, s: float) -> np.ndarray:
-    free = (sim.lo < sim.hi) & ~np.isin(JOINTS, STILL_JOINTS)
+def _bump(t) -> np.ndarray:
+    """The trunk's raised-cosine bump at ``t`` (s): 0 outside TRUNK_RISE_S..TRUNK_FALL_S, 1 at MOUTH_S."""
+    t = np.asarray(t, dtype=float)
+    rise = 0.5 * (1.0 - np.cos(np.pi * (t - TRUNK_RISE_S) / (MOUTH_S - TRUNK_RISE_S)))
+    fall = 0.5 * (1.0 + np.cos(np.pi * (t - MOUTH_S) / (TRUNK_FALL_S - MOUTH_S)))
+    return np.where((t <= TRUNK_RISE_S) | (t >= TRUNK_FALL_S), 0.0, np.where(t <= MOUTH_S, rise, fall))
+
+
+def prescribed_trunk(t) -> np.ndarray:
+    """The trunk's joint angles at the times ``t``: (len(t), 3) radians, in ``TRUNK_JOINTS`` order."""
+    peaks = np.radians([TRUNK_PEAK_DEG[name] for name in TRUNK_JOINTS])
+    return _bump(np.atleast_1d(t))[:, None] * peaks
+
+
+def _solve(sim: SimModel, q_prev: np.ndarray, trunk: np.ndarray, a, b, s: float) -> np.ndarray:
+    """The posture at one waypoint: the trunk at ``trunk``, the other joints solved from ``q_prev``."""
+    free = (sim.lo < sim.hi) & ~_TRUNK
     lo, hi = sim.lo[free], sim.hi[free]
+    start = q_prev.copy()
+    start[_TRUNK_COLUMNS] = trunk
 
     def residual(x):
-        q = q_prev.copy()
+        q = start.copy()
         q[free] = x
         end, axes = sim.working_point(q)
         mouth = sim.site_pos("mouth")
@@ -110,7 +132,7 @@ def _solve(sim: SimModel, q_prev: np.ndarray, a, b, s: float) -> np.ndarray:
 
     fit = least_squares(residual, np.clip(q_prev[free], lo, hi), bounds=(lo, hi), xtol=1e-12, ftol=1e-12,
                         gtol=1e-12)
-    q = q_prev.copy()
+    q = start.copy()
     q[free] = fit.x
     return q
 
@@ -119,10 +141,10 @@ def synthetic_movement(sim: SimModel, pose: Pose = KNOWN_POSE,
                        fps: float = 30.0) -> tuple[np.ndarray, np.ndarray, dict]:
     """A known eating movement on ``sim`` with the utensil at ``pose``: times (N,) s, postures Q (N, 11) rad, facts.
 
-    One posture is solved per waypoint, each from the previous one (the
-    first from the neutral posture), with the trunk held upright
-    (``STILL_JOINTS``), and the postures are interpolated with
-    a cubic spline to ``fps``. The facts are ``load_time_s`` (the working end
+    The trunk follows ``prescribed_trunk``; at each waypoint the other eight
+    joints are solved, each from the previous posture (the first from the
+    neutral posture). Those eight are interpolated with a cubic spline to
+    ``fps`` and the trunk is written from its formula. The facts are ``load_time_s`` (the working end
     at the scoop, its lowest point), ``mouth_time_s`` (the working end at the
     mouth) and ``scoop_point_m`` (world).
     """
@@ -130,14 +152,18 @@ def synthetic_movement(sim: SimModel, pose: Pose = KNOWN_POSE,
     scoop = scoop_point(sim)
     above = scoop + np.array([0.0, 0.0, ABOVE_SCOOP_M])
     n_knots = round(END_S / WAYPOINT_STEP_S) + 1
+    knot_times = np.arange(n_knots) * WAYPOINT_STEP_S
+    knot_trunk = prescribed_trunk(knot_times)
     q = sim.neutral_q()
     knots = []
     for k in range(n_knots):
-        q = _solve(sim, q, *_waypoint(k, scoop, above))
+        q = _solve(sim, q, knot_trunk[k], *_waypoint(k, scoop, above))
         knots.append(q)
-    spline = CubicSpline(np.arange(n_knots) * WAYPOINT_STEP_S, np.array(knots), axis=0)
     times = np.arange(round(END_S * fps) + 1) / fps
-    return times, spline(times), {"load_time_s": LOAD_S, "mouth_time_s": MOUTH_S, "scoop_point_m": scoop}
+    Q = np.empty((len(times), len(JOINTS)))
+    Q[:, ~_TRUNK] = CubicSpline(knot_times, np.array(knots)[:, ~_TRUNK], axis=0)(times)
+    Q[:, _TRUNK_COLUMNS] = prescribed_trunk(times)
+    return times, Q, {"load_time_s": LOAD_S, "mouth_time_s": MOUTH_S, "scoop_point_m": scoop}
 
 
 # --- the landmarks ----------------------------------------------------------------------------------------
