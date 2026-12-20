@@ -65,7 +65,7 @@ class Bite:
     phases: tuple[str, ...]        # (N,): "load" up to the end of the load window, then "carry", "mouth", "return"
     food_point_palm_m: np.ndarray  # (3,) palm frame
     scoop_point_m: np.ndarray      # (3,) world
-    table_height_m: float          # world z of the table plane: just under the lowest the food, palm or forearm went
+    table_height_m: float          # world z of the table plane, under the lowest point over the table
     edge_distance_m: float         # the table edge's distance in front of the trunk: level 1's default
     hand_posture: dict[str, list[float]]     # per-finger table from the carry, degrees
     posture_spread_deg: dict[str, list[float]]   # the spread of each of those angles over the carry

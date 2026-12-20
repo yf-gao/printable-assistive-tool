@@ -379,8 +379,8 @@ strap_room_mm           = { value = 4, source = "estimate" }
 # raised_palm_fraction of the way from its lowest height to its highest. The
 # finger posture is taken over the carry when it holds at least
 # min_carry_frames detected frames, otherwise over the whole clip. The table
-# plane lies table_below_scoop_mm under the lowest point of the food, the
-# palm and the forearm over the whole movement; at the load the
+# plane lies table_below_scoop_mm under the lowest point over the table of
+# the food, the palm and the forearm over the whole movement; at the load the
 # utensil may tilt at most load_tilt_max_deg. The search draws n_sobol poses, checks the
 # hand on the best n_hand_screen and refines from the best n_refine_starts,
 # testing collisions at collision_sample_frames instants; each pose's
