@@ -407,6 +407,20 @@ tube_max_reach_mm        = { value = 5.0, source = "estimate" }
 bite_max_wrist_mouth     = { value = 0.30, source = "estimate" }
 ik_max_evaluations       = { value = 60, source = "benchmark" }
 
+# The retargeting fit's weights (spec 5.6), in its order of importance: the
+# palm's orientation (per radian), the wrist's position relative to the mouth
+# (per metre), the trunk's orientation and the head's nod (per radian), the
+# upper arm's and the forearm's directions (per unit vector), and the pull
+# toward the previous frame's posture (per radian; the first frame's own).
+[video.fit]
+palm_weight                 = { value = 3.0, source = "estimate" }
+wrist_mouth_weight          = { value = 60, source = "estimate" }
+trunk_weight                = { value = 2.0, source = "estimate" }
+nod_weight                  = { value = 2.0, source = "estimate" }
+arm_direction_weight        = { value = 1.0, source = "estimate" }
+previous_weight             = { value = 0.12, source = "estimate" }
+first_frame_previous_weight = { value = 0.02, source = "estimate" }
+
 # The video search's cost. Stage 1 (the motion spike's geometry_score and its
 # refinement) scores a pose by each term's weight times its value over its
 # scale: the gaps at the mouth and the scoop, the cone the utensil may lean

@@ -559,6 +559,22 @@ the repository); its values were tried there on the test clip
 | `video.bite_max_wrist_mouth` | 0.3 | estimate | Not checked. | estimate |
 | `video.ik_max_evaluations` | 60 | benchmark | Not looked up: the motion spike's `max_nfev` for its least-squares fits, chosen for run time. | verified |
 
+### video.fit
+
+The retargeting fit's weights (`[video.fit]`), in the order of importance
+of spec 5.6. The motion spike fitted limb directions first; these put the
+palm and the wrist's position relative to the mouth first instead.
+
+| key | value | source | where in the source | status |
+|---|---|---|---|---|
+| `video.fit.palm_weight` | 3 | estimate | Not checked. | estimate |
+| `video.fit.wrist_mouth_weight` | 60 | estimate | Not checked. | estimate |
+| `video.fit.trunk_weight` | 2 | estimate | Not checked. | estimate |
+| `video.fit.nod_weight` | 2 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.fit.arm_direction_weight` | 1 | estimate | Not checked. | estimate |
+| `video.fit.previous_weight` | 0.12 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.fit.first_frame_previous_weight` | 0.02 | estimate | Not checked; the motion spike's value. | estimate |
+
 ### video.cost
 
 The video search's cost (`[video.cost]`): stage 1's weights and scales,
