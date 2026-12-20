@@ -8,3 +8,5 @@ results/
 models/
 # Written by MuJoCo when it draws off-screen
 MUJOCO_LOG.TXT
+# Local third-party repos, model checkpoints, and benchmark spikes
+external/
