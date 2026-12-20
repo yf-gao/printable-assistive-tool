@@ -2,13 +2,14 @@
 
 ``synthetic_movement`` solves a known eating movement on a model: the
 working end held above a scoop point, down to it, along a straight line to
-the mouth and back, the spoon kept level, while the trunk leans forward and
-twists a little toward the mouth on a prescribed curve. ``synthetic_raw`` turns a
-movement into the landmarks a tracker would report from a phone in front of
-the person, in the camera's frame (x right, y down, z away from the camera)
-and at a tracker's scale that is not the person's. ``synthetic_config`` is
-the run such a clip is made on: a table and no dish, with the per-finger
-posture ``PER`` and any ``[body]`` fractions given.
+the mouth and back, each leg slowing to rest at its end, the spoon kept
+level, while the trunk leans forward and twists a little toward the mouth on
+a prescribed curve. ``synthetic_raw`` turns a movement into the landmarks a
+tracker would report from a phone in front of the person, in the camera's
+frame (x right, y down, z away from the camera) and at a tracker's scale
+that is not the person's. ``synthetic_config`` is the run such a clip is
+made on: a table and no dish, with the per-finger posture ``PER`` and any
+``[body]`` fractions given.
 
 The video tests assert that the pipeline recovers what these put in, so
 everything here is fixed: same model, same movement, same landmarks, byte
@@ -18,7 +19,9 @@ landmarks.
 
 The helpers at the end (``standard_sim``, ``standard_movement``,
 ``standard_raw``, ``clip_of``) build the stand-in clip once per test run;
-``tests/video_fixtures.py`` gives them to tests as fixtures.
+``tests/video_fixtures.py`` gives them to tests as fixtures. ``parts_of``
+retargets a clip of the standard model, ``standard_parts`` is the standard
+clip retargeted once, and ``parts_of_resting_arm`` is a clip without a bite.
 """
 
 from __future__ import annotations
@@ -28,7 +31,7 @@ import functools
 from collections.abc import Mapping
 
 import numpy as np
-from scipy.interpolate import CubicSpline
+from scipy.interpolate import PchipInterpolator
 from scipy.optimize import least_squares
 
 from easybite.condition import JOINTS
@@ -39,7 +42,9 @@ from easybite.person import Person
 from easybite.pose import Pose
 from easybite.scene import SceneSetup
 from easybite.values import load_defaults
-from easybite.video.types import ARM_LANDMARKS, LANDMARKS, RawTrack
+from easybite.video.camera import world_rotation
+from easybite.video.retarget import finger_angles, model_palm_correction, retarget
+from easybite.video.types import ARM_LANDMARKS, LANDMARKS, RawTrack, Retarget
 
 KNOWN_POSE = Pose(10.0, 20.0, 15.0, 20.0, -10.0, 15.0)
 # The clip's per-finger hand posture, degrees: fingers MCP, PIP, DIP; thumb abduction, flexion, MCP, IP.
@@ -48,8 +53,10 @@ PER = {"index": [38.8, 37.1, 13.2], "middle": [41.9, 60.7, 19.8], "ring": [25.9,
 
 # The movement: waypoints every WAYPOINT_STEP_S. Held ABOVE_SCOOP_M above the scoop until HOLD_S, down to the
 # scoop at LOAD_S (the lowest point), a straight line to the mouth reached at MOUTH_S, straight back to above
-# the scoop by END_S. The scoop is SCOOP_FORWARD_M in front of the trunk's front, SCOOP_SIDEWAYS_M to the left
-# of the midline (negative: toward the eating arm) and SCOOP_HEIGHT_M above the floor.
+# the scoop by END_S. Each leg is travelled with a minimum-jerk profile (``minimum_jerk``): it starts and ends
+# at rest, as a person slows into the scoop and the mouth, so the path has no kink for smoothing to round off.
+# The scoop is SCOOP_FORWARD_M in front of the trunk's front, SCOOP_SIDEWAYS_M to the left of the midline
+# (negative: toward the eating arm) and SCOOP_HEIGHT_M above the floor.
 WAYPOINT_STEP_S = 0.1
 HOLD_S, LOAD_S, MOUTH_S, END_S = 0.5, 1.0, 3.0, 4.5
 ABOVE_SCOOP_M = 0.06
@@ -86,16 +93,21 @@ def scoop_point(sim: SimModel) -> np.ndarray:
     return np.array([sim.dims.trunk_half_depth + SCOOP_FORWARD_M, SCOOP_SIDEWAYS_M, SCOOP_HEIGHT_M])
 
 
+def minimum_jerk(tau: float) -> float:
+    """The share of a leg travelled at ``tau`` (0 to 1) of its time: ``10τ³ − 15τ⁴ + 6τ⁵``, at rest at both ends."""
+    return tau ** 3 * (10.0 - 15.0 * tau + 6.0 * tau ** 2)
+
+
 def _waypoint(k: int, scoop: np.ndarray, above: np.ndarray):
     """Waypoint ``k`` (at ``k`` steps) as ``(a, b, s)``: the target is ``(1 − s)·a + s·b``; ``"mouth"`` moves with q."""
     hold, load, mouth, end = (round(t / WAYPOINT_STEP_S) for t in (HOLD_S, LOAD_S, MOUTH_S, END_S))
     if k <= hold:
         return above, above, 0.0
     if k <= load:
-        return above, scoop, (k - hold) / (load - hold)
+        return above, scoop, minimum_jerk((k - hold) / (load - hold))
     if k <= mouth:
-        return scoop, "mouth", (k - load) / (mouth - load)
-    return "mouth", above, (k - mouth) / (end - mouth)
+        return scoop, "mouth", minimum_jerk((k - load) / (mouth - load))
+    return "mouth", above, minimum_jerk((k - mouth) / (end - mouth))
 
 
 def _bump(t) -> np.ndarray:
@@ -143,10 +155,12 @@ def synthetic_movement(sim: SimModel, pose: Pose = KNOWN_POSE,
 
     The trunk follows ``prescribed_trunk``; at each waypoint the other eight
     joints are solved, each from the previous posture (the first from the
-    neutral posture). Those eight are interpolated with a cubic spline to
-    ``fps`` and the trunk is written from its formula. The facts are ``load_time_s`` (the working end
-    at the scoop, its lowest point), ``mouth_time_s`` (the working end at the
-    mouth) and ``scoop_point_m`` (world).
+    neutral posture). Those eight are interpolated to ``fps`` with PCHIP,
+    which does not overshoot between waypoints, so the working end is lowest
+    exactly at the load where its path is flat; the trunk is written from its
+    formula. The facts are ``load_time_s`` (the working end at the scoop, its
+    lowest point), ``mouth_time_s`` (the working end at the mouth) and
+    ``scoop_point_m`` (world).
     """
     sim.set_pose(pose)
     scoop = scoop_point(sim)
@@ -161,7 +175,7 @@ def synthetic_movement(sim: SimModel, pose: Pose = KNOWN_POSE,
         knots.append(q)
     times = np.arange(round(END_S * fps) + 1) / fps
     Q = np.empty((len(times), len(JOINTS)))
-    Q[:, ~_TRUNK] = CubicSpline(knot_times, np.array(knots)[:, ~_TRUNK], axis=0)(times)
+    Q[:, ~_TRUNK] = PchipInterpolator(knot_times, np.array(knots)[:, ~_TRUNK], axis=0)(times)
     Q[:, _TRUNK_COLUMNS] = prescribed_trunk(times)
     return times, Q, {"load_time_s": LOAD_S, "mouth_time_s": MOUTH_S, "scoop_point_m": scoop}
 
@@ -292,3 +306,40 @@ def clip_of(cfg: RunConfig) -> RawTrack:
     if cfg != synthetic_config(cfg.person.height_cm, dict(body)):
         raise ValueError("clip_of takes a configuration that synthetic_config made with the posture PER")
     return copy.deepcopy(_clip_parts(float(cfg.person.height_cm), body)[4])
+
+
+# --- retargeted clips: what find_bite and later steps take ------------------------------------------------
+
+def parts_of(raw: RawTrack) -> tuple[Retarget, RawTrack]:
+    """``(retarget, raw)`` of a right-arm clip of the standard model, retargeted at 170 cm with the defaults."""
+    sim = standard_sim()
+    height_m = synthetic_config().person.height_cm / 100.0
+    return retarget(raw, world_rotation(raw)[0], sim, height_m, load_defaults()), raw
+
+
+@functools.cache
+def _standard_parts() -> tuple[Retarget, RawTrack]:
+    return parts_of(standard_raw())
+
+
+def standard_parts() -> tuple[Retarget, RawTrack]:
+    """``parts_of(standard_raw())``, retargeted once per test run; fresh copies, so a test may change them."""
+    return copy.deepcopy(_standard_parts())
+
+
+def parts_of_resting_arm(sim: SimModel) -> tuple[Retarget, RawTrack]:
+    """``(retarget, raw)`` of a clip without a bite: the all-zero posture (the arm hanging) at every instant.
+
+    The clip is the standard one's length and rate; its landmarks are those of
+    that posture on ``sim`` with the hand in ``sim``'s posture, and its
+    retargeted movement is the zero posture itself, not a fit.
+    """
+    times = standard_movement()[0]
+    Q = np.zeros((len(times), len(JOINTS)))
+    raw = synthetic_raw(sim, times, Q)
+    fingers = finger_angles(raw, world_rotation(raw)[0], model_palm_correction(sim))
+    errors = {key: np.zeros(len(times)) for key in ("palm_orientation_deg", "wrist_to_mouth_mm", "trunk_deg",
+                                                    "upper_arm_deg", "forearm_deg")}
+    moved = Retarget(times_s=times.copy(), Q=Q, finger_deg=fingers, error_series=errors,
+                     observed_range_deg={name: (0.0, 0.0) for name in JOINTS}, trimmed_s=(0.0, 0.0))
+    return moved, raw

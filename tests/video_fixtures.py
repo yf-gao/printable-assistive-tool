@@ -1,8 +1,8 @@
-"""Fixtures for the video tests: the stand-in model, its known movement and its clip (``video_standins``).
+"""Fixtures for the video tests: the stand-in model, its known movement, clip and retargeting (``video_standins``).
 
-A test module imports the fixtures it uses, as ``from video_fixtures import clip, sim``. The model and
-the movement are made once per test run; ``times``, ``Q``, ``facts``, ``clip`` and ``defaults`` are fresh
-copies for each test, so a test may change them.
+A test module imports the fixtures it uses, as ``from video_fixtures import clip, sim``. The model, the
+movement and its retargeting are made once per test run; ``times``, ``Q``, ``facts``, ``clip``,
+``track_parts`` and ``defaults`` are fresh copies for each test, so a test may change them.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from easybite.values import load_defaults
-from video_standins import standard_movement, standard_raw, standard_sim
+from video_standins import standard_movement, standard_parts, standard_raw, standard_sim
 
 
 @pytest.fixture(scope="session")
@@ -47,3 +47,9 @@ def clip():
 def defaults():
     """The packaged defaults."""
     return load_defaults()
+
+
+@pytest.fixture
+def track_parts():
+    """``(retarget, raw)`` of the known movement's clip, as ``find_bite(sim, *track_parts, defaults)`` takes them."""
+    return standard_parts()
