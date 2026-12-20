@@ -53,7 +53,7 @@ def test_low_coverage_is_refused_with_the_percentage(sim, clip, defaults):
 
 def test_a_long_gap_inside_the_clip_is_refused(sim, clip, defaults):
     clip.detected[60:81] = False                            # 21 frames: 0.7 s from 2.0 s
-    with pytest.raises(ConfigError, match=r"^The person is lost for 0\.7 s at 2\.0 s; trim the clip"):
+    with pytest.raises(ConfigError, match=r"^The person is lost for 0\.70 s at 2\.00 s; trim the clip"):
         retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
 
 
@@ -96,3 +96,21 @@ def test_a_clip_without_jumps_is_retargeted_as_with_jump_detection_off(sim, clip
     np.testing.assert_array_equal(got.times_s, off.times_s)
     for name in got.finger_deg:
         np.testing.assert_array_equal(got.finger_deg[name], off.finger_deg[name])
+
+
+def test_a_gap_just_over_the_limit_is_never_shown_as_the_limit(sim, clip, defaults):
+    """M2: 16 frames lost (0.533 s) against the 0.5 s limit read as 0.54 s, not 0.5 s."""
+    clip.detected[60:76] = False
+    with pytest.raises(ConfigError, match=r"^The person is lost for 0\.54 s at 2\.00 s; trim the clip"):
+        retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
+
+
+def test_a_hand_that_jumps_throughout_is_refused(sim, clip, defaults):
+    """I9: when every run between jumps is short, the jump rule does not switch itself off: the clip is refused."""
+    for start in range(0, len(clip.times_s), 8):                # 4 frames moved, 4 frames back, again and again
+        clip = _hand_moved(clip, slice(start, start + 4), 0.2)
+    jumps = len(range(0, len(clip.times_s), 8)) * 2 - 1
+    with pytest.raises(ConfigError, match=(rf"^The tracked hand jumps about throughout the clip \({jumps} jumps\); "
+                                           r"the tracking cannot be used\. Film again with the whole arm and hand in "
+                                           r"view\.$")):
+        retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)

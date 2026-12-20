@@ -72,5 +72,8 @@ def test_bad_instants_are_refused(sim, track_parts, defaults, kw, words):
 
 
 def test_a_clip_that_starts_at_the_mouth_is_refused(sim, track_parts, defaults):
-    with pytest.raises(ConfigError, match=r"^The clip starts at the mouth: .* which starts at -0\.08 s"):
+    # The mouth window starts before the clip's first instant: no time before the clip's start is named (M2).
+    with pytest.raises(ConfigError, match=r"^The clip starts at the mouth: the mouth instant \(0\.07 s\) is within "
+                                          r"0\.15 s of the clip's first tracked instant \(0\.00 s\), so there is no "
+                                          r"time before it to pick up the food\.$"):
         find_bite(sim, *track_parts, defaults, mouth_time_s=0.05)

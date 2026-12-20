@@ -48,8 +48,8 @@ from easybite.values import ConfigError, load_defaults, number
 from easybite.video.types import Bite, RawTrack, Retarget
 
 NO_BITE = "No bite was found in the clip: the hand never comes near the mouth. Trim it with --start and --end."
-NO_TIME_BEFORE_MOUTH = ("The clip starts at the mouth: there is no time before the mouth window, which starts at "
-                        "{m:.2f} s, to pick up the food.")
+NO_TIME_BEFORE_MOUTH = ("The clip starts at the mouth: the mouth instant ({t:.2f} s) is within {h:g} s of the "
+                        "clip's first tracked instant ({s:.2f} s), so there is no time before it to pick up the food.")
 CARRY_TOO_SHORT = "The carry is too short to measure the fingers; the finger posture is taken over the whole clip."
 HAND_CHANGED = "The hand changed shape while carrying (up to {d:.0f} degrees); the finger posture is its middle value."
 # Times closer than this are the same instant: window edges fall on grid instants up to rounding.
@@ -180,7 +180,7 @@ def find_bite(sim: SimModel, retarget: Retarget, raw: RawTrack, defaults: dict, 
     before_mouth = times < mouth_window[0] - _TIME_TOLERANCE_S
     if load_time_s is None:
         if not before_mouth.any():
-            raise ConfigError(NO_TIME_BEFORE_MOUTH.format(m=mouth_window[0]))
+            raise ConfigError(NO_TIME_BEFORE_MOUTH.format(t=float(times[mouth]), h=mouth_half, s=float(times[0])))
         candidates = np.flatnonzero(before_mouth)
         heights = carried[candidates, 2]
         load = int(candidates[np.flatnonzero(heights == heights.min())[-1]])

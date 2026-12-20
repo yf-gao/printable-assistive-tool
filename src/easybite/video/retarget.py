@@ -18,7 +18,9 @@ Before the fit, a tracking fault is left out: between consecutive usable
 frames, a speed of the wrist relative to the mouth (at the person's scale)
 above ``[video] max_hand_speed_m_s`` is a jump, the jumps cut the usable
 frames into runs, and every run shorter than ``[video] min_run_s`` is
-treated as not detected, unless no run is that long. Those frames are then
+treated as not detected. When there is a jump and no run is that long, the
+clip is refused (``JUMPS_THROUGHOUT``): the rule cannot tell the hand from
+the faults. Those frames are then
 trimmed at the clip's ends or are a gap inside it, count against the
 coverage, and have no finger angles.
 
@@ -57,6 +59,9 @@ _Z_KNUCKLES = ("index", "little")
 _FIT_LANDMARKS = ("spine_base", "spine_top", "neck", "head", "mouth", "shoulder_right", "shoulder_left",
                   "elbow_right", "wrist_right", *[f"{f}_mcp_right" for f in FINGERS])
 _SAVGOL_ORDER = 3
+JUMPS_THROUGHOUT = ("The tracked hand jumps about throughout the clip ({n} jumps); the tracking cannot be used. Film "
+                    "again with the whole arm and hand in view.")
+LOST = "The person is lost for {lost:.2f} s at {t:.2f} s; trim the clip with --start and --end."
 _NECK = JOINTS.index("neck_bend")
 
 
@@ -178,9 +183,10 @@ def _checked_span(times: np.ndarray, detected: np.ndarray, defaults: dict) -> tu
     seen = np.flatnonzero(detected)
     longest = number(defaults, "video", "max_gap_s", least="zero")
     for before, after in zip(seen, seen[1:]):
-        if after - before > 1 and times[after] - times[before + 1] > longest:
-            raise ConfigError(f"The person is lost for {times[after] - times[before + 1]:.1f} s at "
-                              f"{times[before + 1]:.1f} s; trim the clip with --start and --end.")
+        lost = float(times[after] - times[before + 1])
+        if after - before > 1 and lost > longest:
+            # rounded up to the hundredth (after the float's own error is rounded off): never shown as the limit
+            raise ConfigError(LOST.format(lost=math.ceil(round(lost * 100.0, 6)) / 100.0, t=float(times[before + 1])))
     return int(seen[0]), int(seen[-1])
 
 
@@ -190,7 +196,7 @@ def _jumps(raw: RawTrack, usable: np.ndarray, times: np.ndarray, height_m: float
     A speed of ``wrist − mouth`` (at the person's scale) above
     ``max_hand_speed_m_s`` between consecutive usable frames cuts them into
     runs; a run shorter than ``min_run_s`` (its span plus one frame interval)
-    is left out, unless no run is that long.
+    is left out. A jump with no run that long is ``JUMPS_THROUGHOUT``.
     """
     fastest = number(defaults, "video", "max_hand_speed_m_s", least="positive")
     shortest = number(defaults, "video", "min_run_s", least="zero")
@@ -203,9 +209,10 @@ def _jumps(raw: RawTrack, usable: np.ndarray, times: np.ndarray, height_m: float
     runs = np.split(seen, np.flatnonzero(speed > fastest) + 1)
     step = float(np.median(np.diff(times)))
     short = [run for run in runs if times[run[-1]] - times[run[0]] + step < shortest]
-    if len(short) < len(runs):
-        for run in short:
-            left_out[run] = True
+    if len(runs) > 1 and len(short) == len(runs):
+        raise ConfigError(JUMPS_THROUGHOUT.format(n=len(runs) - 1))
+    for run in short:
+        left_out[run] = True
     return left_out
 
 

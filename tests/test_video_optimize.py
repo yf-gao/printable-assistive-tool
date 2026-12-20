@@ -10,7 +10,8 @@ import pytest
 from easybite.condition import JOINTS
 from easybite.pose import POSE_FIELDS, Pose, shifted
 from easybite.values import load_defaults
-from easybite.video.optimize import FEASIBLE, head_counts, in_mouth_zone, path_cost, prepare, score_pose
+from easybite.video.optimize import (FEASIBLE, HITS_INTO, STAYS_AWAY, STILL_OFF_AXIS, STILL_TILTS, _hit, down,
+                                     head_counts, in_mouth_zone, path_cost, prepare, score_pose, up)
 from easybite.video.run import tracked_config
 from easybite.video.track import make_track
 from video_standins import KNOWN_POSE, standard_raw
@@ -42,9 +43,13 @@ def prepared_low_table(synthetic_track):
     return prepare(track, tracked_config(track))
 
 
+def _feasible(r) -> str:
+    return FEASIBLE.format(rms=r.change.rms_deg, max=r.change.max_deg, joint=r.change.max_joint.replace("_", " "))
+
+
 def test_the_known_pose_is_feasible_with_no_change(prepared):
     r = score_pose(prepared, KNOWN_POSE)
-    assert r.status == "feasible" and r.reason == FEASIBLE
+    assert r.status == "feasible" and r.reason == _feasible(r)
     assert r.recorded.mouth_gap_mm < 5.0 and r.recorded.scoop_gap_mm < 5.0
     assert r.change.max_deg < 1.0
     assert r.recorded.carry_max_tilt_deg < 15.0
@@ -63,7 +68,7 @@ def test_a_pose_through_the_hand_is_rejected(prepared):
 
 def test_a_far_pose_names_what_fails(prepared):
     r = score_pose(prepared, Pose(60, 50, -40, 90, 60, -90))
-    assert r.status in ("needs_adjustment", "infeasible") and r.reason != FEASIBLE
+    assert r.status in ("needs_adjustment", "infeasible") and not r.reason.startswith("This pose completes the bite")
 
 
 @pytest.mark.parametrize("pose", [shifted(KNOWN_POSE, "toward_fingers_mm", 40.0), Pose(60, 50, -40, 90, 60, -90)])
@@ -120,7 +125,7 @@ def test_a_hand_held_at_the_mouth_is_not_a_head_hit(synthetic_track):
     assert not head_counts(p, KNOWN_POSE)[held].any()
     assert head_counts(p, KNOWN_POSE)[~held].any()
     r = score_pose(p, KNOWN_POSE)
-    assert r.status == "feasible" and r.reason == FEASIBLE
+    assert r.status == "feasible" and r.reason == _feasible(r)
 
 
 def test_a_utensil_through_the_head_away_from_the_mouth_is_a_hit(synthetic_track):
@@ -132,7 +137,9 @@ def test_a_utensil_through_the_head_away_from_the_mouth_is_a_hit(synthetic_track
     track = _with_postures(synthetic_track, 3.6, 3.7, q)
     p = prepare(track, tracked_config(track))
     r = score_pose(p, KNOWN_POSE)
-    assert r.status == "infeasible" and r.reason == "The utensil hits the head at 3.6 s."
+    depth = -r.adjusted.clearance_mm["head"]
+    assert r.status == "infeasible" and r.reason == HITS_INTO.format(d=up(depth), part="head", t=3.6)
+    assert r.reason.startswith("The utensil goes ") and r.reason.endswith(" mm into the head at 3.60 s.")
     assert r.recorded.clearance_mm["head"] < 0.0 and r.adjusted.clearance_mm["head"] < 0.0
 
 
@@ -172,3 +179,107 @@ def test_the_mouths_zone_is_a_cylinder_along_the_face(ahead_mm, off_mm, inside):
     across = np.array([[-np.sin(0.3), np.cos(0.3), 0.0]])
     offset = (ahead_mm * forward + off_mm * across) / 1000.0
     assert in_mouth_zone(offset, forward, (0.040, 0.040, 0.080))[0] == inside
+
+
+# --- the final review's findings --------------------------------------------------------------------------------
+
+def test_the_feasible_sentence_gives_the_change_and_never_says_the_recorded_movement_works(prepared):
+    """C1: feasible is judged on the adjusted movement, so its sentence says how much the movement changed."""
+    r = score_pose(prepared, shifted(KNOWN_POSE, "toward_thumb_mm", 10.0))
+    assert r.status == "feasible"
+    assert r.reason == (f"This pose completes the bite when the recorded movement is changed by {r.change.rms_deg:.1f} "
+                        f"degrees RMS, at most {r.change.max_deg:.1f} degrees "
+                        f"({r.change.max_joint.replace('_', ' ')}).")
+    assert "works" not in r.reason
+
+
+def _shifted_in_time(track, by_s):
+    """``track`` with every time moved ``by_s`` later: the same movement, as if the clip had started earlier."""
+    raw = dataclasses.replace(track.raw, times_s=track.raw.times_s + by_s)
+    ret = dataclasses.replace(track.retarget, times_s=track.retarget.times_s + by_s)
+    b = track.bite
+    bite = dataclasses.replace(b, mouth_time_s=b.mouth_time_s + by_s, load_time_s=b.load_time_s + by_s,
+                               mouth_window_s=tuple(t + by_s for t in b.mouth_window_s),
+                               load_window_s=tuple(t + by_s for t in b.load_window_s))
+    return dataclasses.replace(track, raw=raw, retarget=ret, bite=bite)
+
+
+def test_the_replays_movement_is_in_the_clips_time(synthetic_track):
+    """I3: the movement a holder is replayed on starts at the first tracked instant, not at 0."""
+    track = _shifted_in_time(synthetic_track, 0.5)
+    r = score_pose(prepare(track, tracked_config(track)), KNOWN_POSE)
+    for variant in ("recorded", "adjusted"):
+        m = r.to_movement(variant)
+        assert m.times[0] == track.retarget.times_s[0] == pytest.approx(0.5)
+        assert m.times[-1] == track.retarget.times_s[-1]
+        assert np.allclose(np.diff(m.times)[:-1], 0.01)
+    unshifted = score_pose(prepare(synthetic_track, tracked_config(synthetic_track)), KNOWN_POSE).to_movement("adjusted")
+    m = r.to_movement("adjusted")
+    assert np.allclose(m.times, unshifted.times + 0.5, atol=1e-12, rtol=0)
+    assert np.allclose(m.Q, unshifted.Q, atol=1e-9, rtol=0)
+    assert m.phases == unshifted.phases
+
+
+@pytest.fixture(scope="module")
+def starts_in_the_food():
+    """The standard clip cut just after the scoop (1.0 s): the load is its first instant (spec 5.7)."""
+    raw = standard_raw()
+    keep = raw.times_s >= 1.1 - 1e-9
+    cut = dataclasses.replace(raw, times_s=raw.times_s[keep], detected=raw.detected[keep],
+                              joints={k: v[keep] for k, v in raw.joints.items()})
+    track = make_track(cut, 170.0, "right", load_defaults())
+    assert track.bite.load_time_s == track.retarget.times_s[0]
+    return prepare(track, tracked_config(track))
+
+
+def test_a_load_at_the_first_instant_is_adjusted(starts_in_the_food):
+    """I4: an end instant that is the load is adjusted like any other, so the working end reaches the scoop."""
+    reach = load_defaults()["video"]["tube_max_reach_mm"].value
+    r = score_pose(starts_in_the_food, shifted(KNOWN_POSE, "toward_thumb_mm", 15.0))
+    assert r.recorded.scoop_gap_mm > 10.0
+    assert r.adjusted.scoop_gap_mm < reach and not r.reason.startswith("The working end stays")
+    assert not np.array_equal(r.Q_adjusted[0], r.Q_recorded[0])
+
+
+def test_an_end_instant_outside_the_bite_keeps_no_change(prepared):
+    """I4: the standard clip starts before the load window and ends in the return: both ends stay as recorded."""
+    r = score_pose(prepared, shifted(KNOWN_POSE, "toward_thumb_mm", 25.0))
+    assert r.phases[0] == "load" and not prepared.plan.load_window[0] and r.phases[-1] == "return"
+    assert np.array_equal(r.Q_adjusted[0], r.Q_recorded[0]) and np.array_equal(r.Q_adjusted[-1], r.Q_recorded[-1])
+
+
+@pytest.mark.parametrize("d, t, words", [
+    (1.975, 0.13, "The utensil comes within 1.97 mm of the trunk at 0.13 s; the margin is 2 mm."),
+    (1.9999999, 0.1, "The utensil comes within 1.99 mm of the trunk at 0.10 s; the margin is 2 mm."),
+    (0.0, 1.0, "The utensil comes within 0.00 mm of the trunk at 1.00 s; the margin is 2 mm."),
+    (-0.004, 2.5, "The utensil goes 0.01 mm into the trunk at 2.50 s."),
+    (-3.456, 2.5, "The utensil goes 3.46 mm into the trunk at 2.50 s."),
+])
+def test_a_hit_says_how_near_or_how_deep(d, t, words):
+    """I7: a shortfall of a hundredth reads as one, never as a deep hit, and never as the margin itself."""
+    assert _hit("trunk", d, t, 2.0) == words
+
+
+def test_shown_clearances_never_contradict_the_verdict():
+    assert down(1.9999999999999998) == 1.99 and down(2.0) == 2.0 and down(2.004) == 2.0 and down(-0.001) == -0.01
+    assert up(0.0001) == 0.01 and up(3.0) == 3.0
+
+
+def test_the_gap_that_stays_is_given_to_a_tenth():
+    """M2: a gap just over the 5 mm reach never reads as "stays 5 mm"."""
+    assert STAYS_AWAY.format(g=5.04, what="scoop") == ("The working end stays 5.0 mm from the scoop however the "
+                                                       "movement is adjusted.")
+
+
+def test_limits_the_adjustment_leaves_broken_are_warnings(synthetic_track):
+    """I8: an adjusted movement still tilted beyond the tolerance, or off the mouth's axis, is warned about."""
+    settings = (("bite.spoon_level_tolerance_deg", 0.0), ("bite.mouth_cone_half_angle_deg", 0.0))
+    p = prepare(synthetic_track, tracked_config(synthetic_track, overrides=settings))
+    r = score_pose(p, KNOWN_POSE)
+    tilt = STILL_TILTS.format(utensil="spoon", d=r.adjusted.carry_max_tilt_deg, t=0.0)
+    cone = STILL_OFF_AXIS.format(d=r.adjusted.mouth_cone_deg, t=0.0)
+    assert tilt in r.warnings and cone in r.warnings
+    assert tilt.startswith("After the adjustment the spoon still tilts up to ") and tilt.endswith("; the limit is 0.")
+    assert cone.startswith("After the adjustment the working end still approaches the mouth ")
+    plain = score_pose(prepare(synthetic_track, tracked_config(synthetic_track)), KNOWN_POSE)
+    assert not any(w.startswith("After the adjustment") for w in plain.warnings)
