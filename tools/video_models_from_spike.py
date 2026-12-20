@@ -13,8 +13,10 @@ beside them, which must not land in the spike's folders) and checked against
 the digests of their pinned commits; the weights, the body model and the
 detector are linked, not copied, and each of them that ``setup.SOURCES``
 pins (all but the weights' LICENSE) is checked against its SHA-256 first.
-Only the dinov3 backbone is assembled. Nothing is written in SPIKE_DIR or
-in the DINOv3 folder.
+On any mismatch, or a file missing, what was made in OUT_DIR for that source
+is removed before the script exits, so ``easybite track`` (which only looks
+for the files) never runs an unchecked copy. Only the dinov3 backbone is
+assembled. Nothing is written in SPIKE_DIR or in the DINOv3 folder.
 
     uv run --no-sync python tools/video_models_from_spike.py SPIKE_DIR OUT_DIR [--dinov3 DIR]
 
@@ -62,16 +64,29 @@ def _copy_tree(source: Path, dest: Path, members: tuple[str, ...] | None, digest
             shutil.copy2(entry, dest / entry.name)
     found = setup.source_digest(dest)
     if found != digest:
-        sys.exit(f"{source} is not the pinned source: digest {found}, expected {digest}")
+        shutil.rmtree(dest)
+        sys.exit(f"{source} is not the pinned source: digest {found}, expected {digest}; {dest} was removed")
 
 
-def _link(source: Path, dest: Path) -> None:
-    if not source.is_file():
-        sys.exit(f"missing: {source}")
-    dest.parent.mkdir(parents=True, exist_ok=True)
+def _remove(dest: Path) -> None:
     if dest.is_symlink() or dest.exists():
         dest.unlink()
-    dest.symlink_to(source.resolve())
+
+
+def _link_checked(pairs: list[tuple[Path, Path, str | None]]) -> None:
+    """Link each ``(source, dest, sha256)`` once all are found and match; else remove every dest and exit."""
+    for source, _, sha256 in pairs:
+        wrong = (f"missing: {source}" if not source.is_file() else
+                 f"{source} is not the pinned file (SHA-256 {sha256})" if sha256 and _sha256(source) != sha256 else
+                 None)
+        if wrong:
+            for _, dest, _ in pairs:
+                _remove(dest)
+            sys.exit(f"{wrong}; nothing of it was left in the models folder")
+    for source, dest, _ in pairs:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        _remove(dest)
+        dest.symlink_to(source.resolve())
 
 
 def _sha256(path: Path) -> str:
@@ -97,16 +112,11 @@ def main() -> None:
     weights = f"weights/sam-3d-body-{BACKBONE}"
     for source in (setup.SOURCES[f"weights_{BACKBONE}"], setup.SOURCES[f"body_model_{BACKBONE}"]):
         pinned = dict(source.sha256)
-        for name in source.files:
-            if name in pinned and _sha256(checkpoints / name) != pinned[name]:
-                sys.exit(f"{checkpoints / name} is not the pinned file (SHA-256 {pinned[name]})")
-            _link(checkpoints / name, args.out / weights / name)
+        _link_checked([(checkpoints / name, args.out / weights / name, pinned.get(name)) for name in source.files])
 
     yolox = setup.SOURCES["yolox"]
     detector = args.spike / "GEM-X" / "weights" / "yolox_humanart.onnx"
-    if _sha256(detector) != yolox.digest:
-        sys.exit(f"{detector} is not the pinned detector (SHA-256 {yolox.digest})")
-    _link(detector, args.out / yolox.folder / yolox.files[0])
+    _link_checked([(detector, args.out / yolox.folder / yolox.files[0], yolox.digest)])
 
     missing = setup.missing_files(args.out, BACKBONE)
     if missing:

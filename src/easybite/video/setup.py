@@ -73,6 +73,10 @@ YOLOX_MEMBER = "end2end.onnx"
 TRUST = ("'easybite track' runs the downloaded tracker code and loads a checkpoint that can contain code, with your "
          "own user's permissions, so fetch them only if you trust their source.")
 
+BODY_MODEL_NOTE = ("easybite's design believed the MHR body model to be under Apache-2.0; that is not confirmed, and its "
+                   "repository's only licence file is the SAM License.")
+DETECTOR_NOTE = "Apache-2.0 as its source states; not yet confirmed by easybite's owner."
+
 _SAM_LICENSE = ("SAM License", f"https://github.com/facebookresearch/sam-3d-body/blob/{SAM3D_COMMIT}/LICENSE")
 _DINOV3_LICENSE = ("DINOv3 License", f"https://github.com/facebookresearch/dinov3/blob/{DINOV3_COMMIT}/LICENSE.md")
 _APACHE = ("Apache-2.0", "https://www.apache.org/licenses/LICENSE-2.0")
@@ -92,6 +96,7 @@ class Source:
     digest: str = ""               # "github": source_digest of the unpacked files; "url": the file's SHA-256
     sha256: tuple[tuple[str, str], ...] = ()   # (file, SHA-256) that run_setup checks after the fetch
     backbones: tuple[str, ...] = SUPPORTED_BACKBONES   # the backbones it is needed for
+    note: str = ""                 # one sentence shown under it when its licence is asked for: what is not confirmed
 
 
 # The Hugging Face repository of the weights and the body model, its pinned revision, and where it goes.
@@ -114,12 +119,14 @@ SOURCES: dict[str, Source] = {
         _WEIGHTS_FOLDER, ("model.ckpt", "model_config.yaml", "LICENSE"),
         sha256=(("model.ckpt", "b5a2f9d305dd02626b967aa2e86021fba07065df66ce7a7e00ffb9664f150abf"),
                 ("model_config.yaml", "1012fc3f39cb5e90e3f8fbadf7bded31604bfafdce0321d17a7c1a2d3f08b88d"))),
+    # Its repository's only licence file is the SAM License, so it is asked for under that licence.
     "body_model_dinov3": Source(
-        "the MHR body model", "huggingface", _WEIGHTS_REPOSITORY, _WEIGHTS_REVISION, *_APACHE, _WEIGHTS_FOLDER,
+        "the MHR body model", "huggingface", _WEIGHTS_REPOSITORY, _WEIGHTS_REVISION, *_SAM_LICENSE, _WEIGHTS_FOLDER,
         ("assets/mhr_model.pt",),
-        sha256=(("assets/mhr_model.pt", "352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc"),)),
+        sha256=(("assets/mhr_model.pt", "352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc"),),
+        note=BODY_MODEL_NOTE),
     "yolox": Source("the YOLOX-X HumanArt person detector", "url", YOLOX_URL, YOLOX_ARCHIVE_SHA256, *_APACHE,
-                    "weights", ("yolox_humanart.onnx",), digest=YOLOX_SHA256),
+                    "weights", ("yolox_humanart.onnx",), digest=YOLOX_SHA256, note=DETECTOR_NOTE),
 }
 
 
@@ -331,6 +338,12 @@ def run_setup(backbone: str, *, ask: Callable[[str], bool] = _ask, out: TextIO =
               logged_in: Callable[[], bool] = hf_logged_in) -> None:
     """Show and ask for each licence, check the login, and fetch ``backbone``'s files into ``models_dir()``.
 
+    Under each licence it names what the licence covers and, where easybite
+    has not confirmed a licence, says so (``Source.note``): the body model is
+    asked for under the SAM License, which its repository holds, not the
+    Apache-2.0 the design believed; the detector under Apache-2.0, as its
+    source states, not yet confirmed.
+
     A backbone not supported, a licence refused or the login missing is a
     ``ConfigError`` saying which, before anything is fetched; so is a fetched
     file whose SHA-256 is not the pinned one. ``fetch(source, folder)`` puts
@@ -348,6 +361,8 @@ def run_setup(backbone: str, *, ask: Callable[[str], bool] = _ask, out: TextIO =
         for s in wanted:
             if s.licence == name:
                 print(f"  covers {s.what} ({s.repository})", file=out)
+                if s.note:
+                    print(f"    {s.note}", file=out)
         if not ask(f"Do you accept the {name}? [y/N] "):
             raise ConfigError(f"The {name} was not accepted, so nothing was downloaded.")
     if not logged_in():

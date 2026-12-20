@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import importlib.util
 import io
+import shutil
 import sys
 import tarfile
 import types
@@ -95,6 +97,24 @@ def test_setup_shows_each_licence_asks_once_for_each_and_fetches_every_file(fold
                                            "11aaa346c7204874a1cbafe3d39a979080b2c55a"}
     Sam3dBackend("dinov3").check_ready(folder)       # accepted: no error
     assert str(folder) in text
+
+
+def test_each_file_is_asked_for_under_the_licence_its_source_holds_and_what_is_unconfirmed_is_said(folder):
+    """I2: the body model under the SAM License, the design's Apache-2.0 belief named as unconfirmed; the detector
+    under Apache-2.0 with its own flag."""
+    body, detector = setup.SOURCES["body_model_dinov3"], setup.SOURCES["yolox"]
+    assert body.licence == "SAM License" and detector.licence == "Apache-2.0"
+    fetch, ask, out = StandInFetch(), Answers(True, True, True), io.StringIO()
+    setup.run_setup("dinov3", ask=ask, out=out, fetch=fetch, logged_in=lambda: True)
+    text = out.getvalue()
+    sam, apache = text.index("\nSAM License: "), text.index("\nApache-2.0: ")
+    body_at = text.index(f"  covers {body.what} ({body.repository})\n    {setup.BODY_MODEL_NOTE}\n")
+    detector_at = text.index(f"  covers {detector.what} ({detector.repository})\n    {setup.DETECTOR_NOTE}\n")
+    assert sam < body_at < text.index("\nDINOv3 License: ") < apache < detector_at
+    assert setup.BODY_MODEL_NOTE.startswith("easybite's design believed the MHR body model to be under Apache-2.0; "
+                                            "that is not confirmed")
+    assert setup.DETECTOR_NOTE == "Apache-2.0 as its source states; not yet confirmed by easybite's owner."
+    assert [q for q in ask.asked if "Apache" in q] == ["Do you accept the Apache-2.0? [y/N] "]
 
 
 def test_setup_says_what_it_trusts_before_anything_else(folder):
@@ -397,3 +417,79 @@ def test_many_problems_are_counted_after_the_first_three():
     with pytest.raises(ConfigError) as e:
         check_checkpoint_keys(set(), ["a.w", "b.w", "c.w"], BODY, CHECKPOINT)
     assert ", and 2 more): run 'easybite track-setup' again." in str(e.value)
+
+
+# --- the developer's tool that lays out a models folder from the spike's files (M5) -----------------------------
+
+def _spike_tool():
+    path = Path(__file__).resolve().parent.parent / "tools" / "video_models_from_spike.py"
+    spec = importlib.util.spec_from_file_location("video_models_from_spike", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def spike(tmp_path, monkeypatch):
+    """A stand-in spike folder and DINOv3 folder, and setup.SOURCES pinned to their files: the tool's inputs."""
+    root = tmp_path / "spike"
+    code = root / "sam-3d-body"
+    (code / "sam_3d_body").mkdir(parents=True)
+    (code / "LICENSE").write_text("licence")
+    (code / "sam_3d_body" / "__init__.py").write_text("x = 1\n")
+    checkpoints = code / "checkpoints" / "sam-3d-body-dinov3"
+    (checkpoints / "assets").mkdir(parents=True)
+    for name in ("model.ckpt", "model_config.yaml", "LICENSE", "assets/mhr_model.pt"):
+        (checkpoints / name).write_text(name)
+    (root / "GEM-X" / "weights").mkdir(parents=True)
+    (root / "GEM-X" / "weights" / "yolox_humanart.onnx").write_text("detector")
+    dinov3 = tmp_path / "dinov3"
+    dinov3.mkdir()
+    (dinov3 / "LICENSE.md").write_text("licence")
+    (dinov3 / "hubconf.py").write_text("")
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()                          # noqa: E731
+    sources = dict(setup.SOURCES)
+    tree = tmp_path / "tree"
+    shutil.copytree(code, tree, ignore=shutil.ignore_patterns("checkpoints"))
+    sources["sam3d_code"] = dataclasses.replace(sources["sam3d_code"], digest=setup.source_digest(tree))
+    sources["dinov3_code"] = dataclasses.replace(sources["dinov3_code"], digest=setup.source_digest(dinov3))
+    for key in ("weights_dinov3", "body_model_dinov3"):
+        pinned = tuple((name, sha(checkpoints / name)) for name, _ in sources[key].sha256)
+        sources[key] = dataclasses.replace(sources[key], sha256=pinned)
+    sources["yolox"] = dataclasses.replace(sources["yolox"], digest=sha(root / "GEM-X" / "weights" / "yolox_humanart.onnx"))
+    monkeypatch.setattr(setup, "SOURCES", sources)
+    return root, dinov3, tmp_path / "out"
+
+
+def _run_tool(monkeypatch, root, dinov3, out):
+    monkeypatch.setattr("sys.argv", ["video_models_from_spike.py", str(root), str(out), "--dinov3", str(dinov3)])
+    _spike_tool().main()
+
+
+def test_the_spike_tool_lays_out_a_folder_from_matching_files(spike, monkeypatch):
+    root, dinov3, out = spike
+    _run_tool(monkeypatch, root, dinov3, out)
+    assert setup.missing_files(out, "dinov3") == []
+
+
+def test_the_spike_tool_removes_a_source_tree_that_does_not_match(spike, monkeypatch):
+    root, dinov3, out = spike
+    (root / "sam-3d-body" / "sam_3d_body" / "__init__.py").write_text("x = 2\n")
+    with pytest.raises(SystemExit, match="not the pinned source"):
+        _run_tool(monkeypatch, root, dinov3, out)
+    assert not (out / "code" / "sam-3d-body").exists()
+
+
+@pytest.mark.parametrize("changed, made", [
+    ("sam-3d-body/checkpoints/sam-3d-body-dinov3/model_config.yaml",
+     ("weights/sam-3d-body-dinov3/model.ckpt", "weights/sam-3d-body-dinov3/model_config.yaml",
+      "weights/sam-3d-body-dinov3/LICENSE")),
+    ("GEM-X/weights/yolox_humanart.onnx", ("weights/yolox_humanart.onnx",)),
+])
+def test_the_spike_tool_leaves_nothing_of_a_file_that_does_not_match(spike, monkeypatch, changed, made):
+    root, dinov3, out = spike
+    _run_tool(monkeypatch, root, dinov3, out)                    # a first, good folder: its links are there
+    (root / changed).write_text("another file")
+    with pytest.raises(SystemExit, match="not the pinned file"):
+        _run_tool(monkeypatch, root, dinov3, out)
+    assert not any((out / name).is_symlink() or (out / name).exists() for name in made)
