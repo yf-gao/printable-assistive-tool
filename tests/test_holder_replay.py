@@ -11,8 +11,8 @@ import pytest
 
 from easybite.evaluate import RunConfig, build, evaluate_pose
 from easybite.holder.assemble import generate_holder
-from easybite.holder.replay import (REPLAY_STEP_S, Movement, convex_pieces, movements_from_file,
-                                    movements_from_result, replay)
+from easybite.holder.replay import (CLEAR, CLEAR_NO_DISH, REPLAY_STEP_S, Movement, convex_pieces,
+                                    movements_from_file, movements_from_result, replay)
 from easybite.report import write_result_json
 from easybite.scene import SceneSetup
 
@@ -166,3 +166,18 @@ def test_hits_without_a_dish_are_counted_per_replayed_movement(built_without_a_d
     assert r.outcome == "hits" and not any(h.against in ("rim", "dish_floor") for h in r.hits)
     assert f"The holder hits {r.hits[0].against} in 2 of 2 replayed movements; " in r.reason
     assert "food positions" not in r.reason
+
+
+def test_a_clear_replay_without_a_dish_does_not_mention_a_dish(built, built_without_a_dish):
+    from easybite.condition import JOINTS
+    cfg, holder = built_without_a_dish
+    q = build(cfg).neutral_q()
+    for joint, deg in (("shoulder_plane", 50.0), ("shoulder_lift", 70.0), ("elbow_bend", 60.0)):   # above the table
+        q[JOINTS.index(joint)] = np.radians(deg)
+    raised = (np.zeros(1), q[None, :], ("load",))
+    r = replay(cfg, holder, [Movement(None, 0.0, 0.0, *raised)])
+    assert r.outcome == "clear" and r.reason == CLEAR_NO_DISH
+    assert CLEAR_NO_DISH == "The holder clears the table and body through every replayed movement."
+    r = replay(RunConfig(), built, [Movement("plate", 0.20, 0.05, *raised)])        # level 1's clear case
+    assert r.outcome == "clear" and r.reason == CLEAR
+    assert CLEAR == "The holder clears the dish, table and body through every replayed bite."

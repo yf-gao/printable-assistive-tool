@@ -28,6 +28,7 @@ from easybite.symbolic import collision_margin_m
 REPLAY_STEP_S = 0.01
 AGAINST: tuple[str, ...] = ("rim", "dish_floor", "table", "trunk", "head", "upper_arm", "forearm")
 CLEAR = "The holder clears the dish, table and body through every replayed bite."
+CLEAR_NO_DISH = "The holder clears the table and body through every replayed movement."
 NO_MOVEMENT = "The replay was not done: no movement was found for this pose."
 NOT_BUILT = "The replay was not done: the holder was not built."
 _DISH_GROUPS = ("rim", "dish_floor")    # measured only when the movement has a dish
@@ -161,7 +162,8 @@ def replay(cfg: RunConfig, holder: Holder, movements: Sequence[Movement]) -> Rep
 
     ``not_done`` when the holder was not built or there is no movement. Otherwise ``clear``, or ``hits`` with a
     hit per food position and thing hit (the deepest instant of it), deepest first. A movement whose ``dish`` is
-    ``None`` places no dish and is not measured against the rim or the dish floor; its hits are counted per movement.
+    ``None`` places no dish and is not measured against the rim or the dish floor; its hits are counted per movement,
+    and a clear replay of such movements alone says ``CLEAR_NO_DISH``.
     """
     if holder.outcome != "built" or holder.right_solid is None:
         return Replay("not_done", (), NOT_BUILT)
@@ -190,7 +192,7 @@ def replay(cfg: RunConfig, holder: Holder, movements: Sequence[Movement]) -> Rep
         if m.dish is None:
             undished.append(set(deepest))
     if not hits:
-        return Replay("clear", (), CLEAR)
+        return Replay("clear", (), CLEAR_NO_DISH if all(m.dish is None for m in movements) else CLEAR)
     hits.sort(key=lambda h: -h.depth_mm)
     worst = hits[0]
     if worst.dish is None:
