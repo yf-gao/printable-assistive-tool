@@ -283,6 +283,9 @@ def test_the_test_clip_end_to_end(tmp_path):         # needs the models and exte
     assert main(["track", str(CLIP), "--height", "115", "--out", str(tmp_path / "t.json")]) == 0
     t = read_track(tmp_path / "t.json")
     assert t.raw.metadata["coverage"] == 1.0 and t.raw.camera_drift_deg is not None
+    # The tracker's landmarks are kept beside the track, written before the fit (the final review's I10).
+    kept = read_landmarks(tmp_path / "t.landmarks.json")
+    assert np.array_equal(kept.times_s, t.raw.times_s) and np.array_equal(kept.joints["mouth"], t.raw.joints["mouth"])
     # The package's tracker gives the landmarks that Task 1's gate verified against the motion spike.
     fixture = read_landmarks(FIXTURE)
     assert t.raw.detected.all() and len(t.raw.times_s) == len(fixture.times_s)

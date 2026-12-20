@@ -519,7 +519,7 @@ def test_a_holder_on_a_track_says_it_was_replayed_on_the_adjusted_movement(tmp_p
     assert video["score_command"] == command and video["claims"] == list(CLAIMS)
     assert all(c in out for c in CLAIMS)
     readme = (tmp_path / "h" / "README.txt").read_text()
-    assert f"To score it again on the recorded movement: {command}\n" in readme
+    assert f"To score it again on the track: {command}\n" in readme
     assert line in readme and readme.rstrip().endswith(CLAIMS[-1])
     assert "solved" not in readme and data["mass_note"] is None
     assert "The replay used the movements saved with the result" not in readme

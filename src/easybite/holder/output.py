@@ -166,7 +166,7 @@ def _readme(report: dict) -> str:
     pose = Pose(**report["pose"])
     request = report["request"]
     again = (f"To score it again: easybite score {pose_option(pose)}" if video is None
-             else f"To score it again on the recorded movement: {video['score_command']}")
+             else f"To score it again on the track: {video['score_command']}")
     lines += ["", f"The pose: {pose_words(pose)}.", again,
               f"The utensil: {report['config']['utensil']}. The band: {request['clip']} clip at scale "
               f"{request['scale']:g}, closed end on the {request['closed_end'].replace('_', ' ')} side, "
