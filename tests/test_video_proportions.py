@@ -7,7 +7,8 @@ import pytest
 
 from easybite.values import ConfigError
 from easybite.video.camera import world_rotation
-from easybite.video.proportions import BODY_KEYS, body_fractions, head_frames, trunk_frames
+from easybite.video.proportions import BODY_KEYS, HEAD_KEYS, body_fractions, head_follows_mouth, head_frames, \
+    trunk_frames
 from video_fixtures import Q, clip, defaults, sim  # noqa: F401  (fixtures)
 from video_standins import clip_of, synthetic_config
 
@@ -56,6 +57,52 @@ def test_a_mouth_far_from_the_default_falls_back_and_is_named(defaults, clip):
     clip = _mouth_moved_forward(clip, 0.07)
     got, fell_back = body_fractions(clip, world_rotation(clip)[0], defaults)
     assert fell_back == ("mouth_forward",) and got["mouth_forward"] == defaults["body"]["mouth_forward"].value
+
+
+def _mouth_moved_up(clip, by: float):
+    """``clip`` with its mouth moved ``by`` of stature along the head's up axis at every frame."""
+    R, _ = world_rotation(clip)
+    up = head_frames(clip, R)[:, :, 2] @ R                             # the head's z in the camera's frame
+    clip.joints["mouth"] = clip.joints["mouth"] + by * clip.stature_m * up
+    return clip
+
+
+def test_the_head_moves_with_the_mouth(defaults, clip):
+    packaged = defaults["body"]
+    clip = _mouth_moved_up(_mouth_moved_forward(clip, 0.035 - packaged["mouth_forward"].value),
+                           0.070 - packaged["mouth_up"].value)
+    measured, fell_back = body_fractions(clip, world_rotation(clip)[0], defaults)
+    got = head_follows_mouth(measured, defaults)
+    assert fell_back == () and set(got) == set(BODY_KEYS) | set(HEAD_KEYS)
+    assert {key: got[key] for key in BODY_KEYS} == measured
+    forward = packaged["head_centre_forward"].value + (0.035 - packaged["mouth_forward"].value)
+    up = packaged["head_centre_up"].value + (0.070 - packaged["mouth_up"].value)
+    assert got["head_centre_forward"] == pytest.approx(forward, abs=0.001)
+    assert got["head_centre_up"] == pytest.approx(up, abs=0.001)
+    for head, mouth in zip(HEAD_KEYS, ("mouth_forward", "mouth_up")):
+        assert got[head] == pytest.approx(packaged[head].value + measured[mouth] - packaged[mouth].value, abs=1e-12)
+
+
+def test_a_mouth_that_falls_back_leaves_the_head_where_it_was(defaults, clip):
+    clip = _mouth_moved_forward(clip, 0.07)
+    measured, fell_back = body_fractions(clip, world_rotation(clip)[0], defaults)
+    got = head_follows_mouth(measured, defaults)
+    assert "mouth_forward" in fell_back and "head_centre_forward" not in fell_back
+    assert got["head_centre_forward"] == defaults["body"]["head_centre_forward"].value
+
+
+def test_the_head_follows_a_typed_mouth(defaults, clip):
+    measured, _ = body_fractions(clip, world_rotation(clip)[0], defaults, typed={"mouth_forward": 0.05})
+    got = head_follows_mouth(measured, defaults)
+    packaged = defaults["body"]
+    assert got["head_centre_forward"] == pytest.approx(
+        packaged["head_centre_forward"].value + 0.05 - packaged["mouth_forward"].value, abs=1e-12)
+
+
+@pytest.mark.parametrize("key", HEAD_KEYS)
+def test_the_heads_place_cannot_be_typed(defaults, clip, key):
+    with pytest.raises(ConfigError, match=f"^body.{key} is not measured from the clip"):
+        body_fractions(clip, world_rotation(clip)[0], defaults, typed={key: 0.03})
 
 
 def test_a_typed_fraction_wins(defaults, clip):

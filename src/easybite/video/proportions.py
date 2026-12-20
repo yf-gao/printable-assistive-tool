@@ -24,6 +24,12 @@ head's nod the fit uses: it falls back only when it is farther than
 does not give (not finite) always falls back. A typed fraction replaces the
 clip's last and is never a fallback.
 
+``head_follows_mouth`` adds the head's centre (``head_centre_forward``,
+``head_centre_up``): each its default moved by as much as the final mouth
+fraction differs from its own default, so the head's sphere keeps the mouth
+just outside it, as in level 1's default model. These two are derived, not
+measured: they cannot be typed and are never fallbacks.
+
 ``trunk_frames`` and ``head_frames`` are in the world frame (x forward, y
 to the person's left, z up), through the rotation ``R`` of
 ``camera.world_rotation``: each a (T, 3, 3) array whose columns are the
@@ -45,6 +51,11 @@ BODY_KEYS: tuple[str, ...] = ("upper_arm", "forearm", "shoulder_half_width", "ha
                               "mouth_forward")
 # The keys of the mouth's position, held to an absolute limit; the others are segment lengths, held to a relative one.
 _MOUTH_KEYS: tuple[str, ...] = ("mouth_up", "mouth_forward")
+# The head's centre, which follows the mouth: level 1 puts the mouth just outside the head's sphere, and a mouth
+# taken from the clip with the sphere left at its default would lie inside it, so that anything at the mouth
+# would hit the head. Derived from the mouth, never measured, typed or a fallback.
+HEAD_KEYS: tuple[str, ...] = ("head_centre_forward", "head_centre_up")
+_HEAD_FOLLOWS = dict(zip(HEAD_KEYS, ("mouth_forward", "mouth_up")))
 # The landmarks along the hand's length: the wrist, then the middle finger from its knuckle to its tip.
 _HAND_PATH = ("wrist_right", "middle_mcp_right", "middle_pip_right", "middle_dip_right", "middle_tip_right")
 
@@ -140,3 +151,17 @@ def body_fractions(raw: RawTrack, R: np.ndarray, defaults: dict,
             fractions[key] = default
             fell_back.append(key)
     return fractions, tuple(fell_back)
+
+
+def head_follows_mouth(fractions: Mapping[str, float], defaults: dict) -> dict[str, float]:
+    """``fractions`` (from ``body_fractions``) with the head's centre moved as the mouth moved from its default.
+
+    Each of ``HEAD_KEYS`` is its ``[body]`` default plus the final mouth
+    fraction minus that fraction's default: a mouth that fell back leaves the
+    head at its default; a typed mouth moves it.
+    """
+    out = {key: float(value) for key, value in fractions.items()}
+    for head, mouth in _HEAD_FOLLOWS.items():
+        moved = out[mouth] - number(defaults, "body", mouth, least="positive")
+        out[head] = number(defaults, "body", head, least="positive") + moved
+    return out

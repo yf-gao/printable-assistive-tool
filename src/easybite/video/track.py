@@ -4,7 +4,8 @@ Spec 5.4 to 5.7 joined, and the first bullet of 5.11. ``make_track`` takes a
 ``RawTrack``, the person's typed height and eating arm: a left-arm clip is
 mirrored (``retarget.mirrored``) so the eating arm is a right one, then which
 way is up (``camera.world_rotation``), the body's proportions
-(``proportions.body_fractions``), the model built with them
+(``proportions.body_fractions``, with the head's centre moved with the
+mouth by ``proportions.head_follows_mouth``), the model built with them
 (``run.kinematic_config``), the joint angles (``retarget.retarget``) and the
 bite (``bite.find_bite``). The track keeps the landmarks as given, not
 mirrored, so it can be tracked again for the other arm. ``with_instants``
@@ -27,7 +28,7 @@ from easybite.scene import SceneSetup
 from easybite.values import ConfigError, load_defaults, number
 from easybite.video.bite import find_bite
 from easybite.video.camera import world_rotation
-from easybite.video.proportions import BODY_KEYS, body_fractions
+from easybite.video.proportions import BODY_KEYS, body_fractions, head_follows_mouth
 from easybite.video.retarget import mirrored, retarget
 from easybite.video.run import kinematic_config
 from easybite.video.types import SIDES, RawTrack, Track
@@ -68,7 +69,8 @@ def make_track(raw: RawTrack, height_cm: float, arm: str, defaults: dict, *, cam
     """
     fitted = _fitted_raw(raw, arm)
     R, pitch = world_rotation(fitted, camera_pitch_deg)
-    body, fell_back = body_fractions(fitted, R, defaults, typed_body)
+    measured, fell_back = body_fractions(fitted, R, defaults, typed_body)
+    body = head_follows_mouth(measured, defaults)
     sim = build(kinematic_config(height_cm, body))
     moved = retarget(fitted, R, sim, float(height_cm) / _CM_PER_M, defaults)
     bite = find_bite(sim, moved, fitted, defaults)

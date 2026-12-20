@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from easybite.evaluate import build
+from easybite.evaluate import RunConfig, build
+from easybite.person import Person
 from easybite.values import ConfigError, load_defaults
 from easybite.video.bite import CARRY_TOO_SHORT
 from easybite.video.io import read_landmarks
@@ -157,6 +158,22 @@ def test_the_test_clip_meets_the_retargeting_gate(defaults):                  # 
     assert np.median(e["wrist_to_mouth_mm"]) <= 10.0
     assert e["wrist_to_mouth_mm"][i] <= 15.0
     assert np.median(e["palm_orientation_deg"]) <= 3.0
+
+
+def _mouth_outside_head_m(sim) -> float:
+    """How far the mouth site is outside the head's sphere, metres."""
+    head = sim.model.geom("head/head").id
+    gap = np.linalg.norm(sim.site_pos("mouth") - sim.data.geom_xpos[head])
+    return float(gap - sim.model.geom_size[head][0])
+
+
+def test_the_test_clips_mouth_is_outside_the_head_as_in_level_1(test_clip_track):
+    """The clip moves the mouth; the head's sphere moves with it, so the mouth stays just outside it."""
+    tracked = build(tracked_config(test_clip_track))
+    default = build(RunConfig(person=Person(height_cm=test_clip_track.height_cm, arm="right")))
+    assert test_clip_track.body["mouth_forward"] != load_defaults()["body"]["mouth_forward"].value
+    assert _mouth_outside_head_m(tracked) > 0.0
+    assert _mouth_outside_head_m(tracked) == pytest.approx(_mouth_outside_head_m(default), abs=1e-9)
 
 
 def test_the_test_clips_bite_is_found_at_the_raised_hand(test_clip_track):
