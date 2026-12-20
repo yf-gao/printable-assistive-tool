@@ -10,12 +10,13 @@ import pytest
 
 from easybite.evaluate import RunConfig, build
 from easybite.person import Person
-from easybite.values import ConfigError, load_defaults
+from easybite.values import ConfigError, load_defaults, with_overrides
 from easybite.video.bite import CARRY_TOO_SHORT
-from easybite.video.io import read_landmarks
+from easybite.video.io import read_landmarks, read_track, write_track
 from easybite.video.retarget import mirrored
 from easybite.video.run import kinematic_config, tracked_config
-from easybite.video.track import CAMERA_TURNED, PITCH_FROM_PERSON, make_track, track_lines, with_instants
+from easybite.video.track import (CAMERA_TURNED, PITCH_FROM_PERSON, find_bite_again, frames_between, make_track,
+                                  track_lines, tracking_warnings, with_instants)
 from video_fixtures import clip, defaults, facts  # noqa: F401  (fixtures)
 from video_standins import standard_raw
 
@@ -118,7 +119,8 @@ def test_what_track_prints(synthetic_track):
     hips = sim.data.xpos[sim.model.body("trunk").id][2]                         # the trunk body's world z
     assert (f"Table: {100 * (t.bite.table_height_m - hips):.1f} cm above the hips, just under the lowest point "
             f"the hand or the food reached over it.") in lines
-    assert not any(line.startswith("Warning") or line.startswith("Trimmed") for line in lines)
+    assert not any(line.startswith("Warning") or "could not be used" in line for line in lines)
+    assert tracking_warnings(t, load_defaults()) == []
 
 
 def test_fallbacks_and_trimmed_ends_are_named(synthetic_track):
@@ -128,7 +130,9 @@ def test_fallbacks_and_trimmed_ends_are_named(synthetic_track):
     assert any(line.startswith("Body mouth_forward: ") and line.endswith(" (fell back to the default).")
                for line in lines)
     assert any(line.startswith("Body forearm: ") and line.endswith(" (typed).") for line in lines)
-    assert "Trimmed: 0.20 s at the start and 0.00 s at the end of the clip, which could not be used." in lines
+    assert "The clip's first 0.20 s and last 0.00 s could not be used." in lines
+    assert ("The body proportion mouth_forward measured from the clip was not trusted; the usual value for the "
+            "height is used.") in lines
 
 
 @pytest.mark.parametrize("n, line", [
@@ -139,14 +143,14 @@ def test_frames_left_out_as_jumps_are_said(synthetic_track, n, line):
     t = dataclasses.replace(synthetic_track, retarget=dataclasses.replace(synthetic_track.retarget,
                                                                           trimmed_s=(0.13, 0.0), jump_frames=n))
     lines = track_lines(t)
-    assert lines[lines.index(line) - 1].startswith("Trimmed: 0.13 s at the start")
+    assert lines[lines.index(line) - 1] == "The clip's first 0.13 s and last 0.00 s could not be used."
     assert not any("jumped" in x for x in track_lines(synthetic_track))
 
 
 def test_a_turning_camera_is_a_warning_after_the_facts(synthetic_track):
     raw = dataclasses.replace(synthetic_track.raw, camera_drift_deg={"roll": 1.0, "tilt": 6.4, "pan": 20.0})
     lines = track_lines(dataclasses.replace(synthetic_track, raw=raw))
-    assert lines[-1] == CAMERA_TURNED.format(d=6.4) == ("Warning: the camera turned 6 degrees during the clip; "
+    assert lines[-1] == CAMERA_TURNED.format(d=6.4) == ("The camera turned 6 degrees during the clip; "
                                                         "the spill check is less sure.")
     assert "Camera drift: roll 1.0, tilt 6.4, pan 20.0 degrees." in lines
 
@@ -209,3 +213,70 @@ def test_the_test_clips_table_is_under_the_hand_and_the_food(test_clip_track):
         assert all(p[2] - radius >= b.table_height_m for p, radius in spheres if p[0] > edge_x)
     assert b.table_height_m < b.scoop_point_m[2]
     assert b.edge_distance_m == pytest.approx(load_defaults()["scene"]["edge_distance_cm"].value / 100)
+
+
+# --- the final review's findings --------------------------------------------------------------------------------
+
+def test_the_tracking_warnings_are_one_sentence_each_and_track_prints_them(synthetic_track):
+    """I6: every weakness of the tracking is worked out from the track alone, in the words track itself prints."""
+    detected = synthetic_track.raw.detected.copy()
+    detected[[10, 11]] = False
+    raw = dataclasses.replace(synthetic_track.raw, detected=detected,
+                              camera_drift_deg={"roll": 1.0, "tilt": 6.4, "pan": 20.0})
+    t = dataclasses.replace(synthetic_track, raw=raw, body_fell_back=("forearm", "mouth_up"),
+                            retarget=dataclasses.replace(synthetic_track.retarget, trimmed_s=(0.13, 0.05),
+                                                         jump_frames=4))
+    warnings = tracking_warnings(t, load_defaults())
+    assert warnings == [
+        "The person was not found in 2 of the 136 frames.",
+        "The body proportions forearm, mouth_up measured from the clip were not trusted; the usual values for the "
+        "height are used.",
+        "The clip's first 0.13 s and last 0.05 s could not be used.",
+        "4 frames were left out because the hand jumped between them (a tracking fault).",
+        "The camera turned 6 degrees during the clip; the spill check is less sure."]
+    lines = track_lines(t)
+    assert lines[-len(warnings):] == warnings
+    assert warnings[-1] not in tracking_warnings(t, with_overrides(load_defaults(), {"video.camera_drift_warn_deg": 10}))
+
+
+@pytest.mark.parametrize("which", ["synthetic", "test clip"])
+def test_the_bite_found_again_at_the_defaults_is_the_kept_one(tmp_path, synthetic_track, test_clip_track, which):
+    """I5: a run finds the bite again with its own settings; at the packaged defaults it is the track's own, exactly,
+    whether the track is the one just made or the one read back from its file."""
+    t = synthetic_track if which == "synthetic" else test_clip_track
+    write_track(tmp_path / "t.json", t)
+    back = read_track(tmp_path / "t.json")
+    for track in (t, back):
+        again = find_bite_again(track, load_defaults()).bite
+        for field in dataclasses.fields(again):
+            a, b = getattr(again, field.name), getattr(t.bite, field.name)
+            assert np.array_equal(a, b) if isinstance(a, np.ndarray) else a == b, field.name
+    write_track(tmp_path / "again.json", find_bite_again(back, load_defaults()))
+    assert (tmp_path / "again.json").read_bytes() == (tmp_path / "t.json").read_bytes()
+
+
+def test_a_made_track_is_what_its_file_gives_back(tmp_path, synthetic_track):
+    """The movement, body and bite of a new track are kept as the file keeps them (so I5 holds in memory too)."""
+    write_track(tmp_path / "t.json", synthetic_track)
+    back = read_track(tmp_path / "t.json")
+    assert back.body == synthetic_track.body and back.height_cm == synthetic_track.height_cm
+    ret, kept = back.retarget, synthetic_track.retarget
+    assert np.array_equal(ret.Q, kept.Q) and np.array_equal(ret.times_s, kept.times_s)
+    assert ret.observed_range_deg == kept.observed_range_deg and ret.trimmed_s == kept.trimmed_s
+    for name in kept.finger_deg:
+        np.testing.assert_array_equal(ret.finger_deg[name], kept.finger_deg[name])
+
+
+def test_a_bite_setting_takes_effect_when_the_bite_is_found_again(synthetic_track):
+    lower = find_bite_again(synthetic_track, with_overrides(load_defaults(), {"video.table_below_scoop_mm": 60.0}))
+    assert lower.bite.table_height_m < synthetic_track.bite.table_height_m - 0.04
+
+
+def test_frames_between_two_times_keep_the_clips_times(clip):
+    """I10: --start and --end on a landmarks or track file keep the frames in the range, in clip time."""
+    got = frames_between(clip, 1.0, 2.0)
+    assert got.times_s[0] == pytest.approx(1.0) and got.times_s[-1] == pytest.approx(2.0) and len(got.times_s) == 31
+    assert got.joints["mouth"].shape == (31, 3) and got.detected.shape == (31,)
+    assert len(frames_between(clip, None, 1.0).times_s) == 31 and len(frames_between(clip, 4.0, None).times_s) == 16
+    with pytest.raises(ConfigError, match=r"^No frame of the file lies between 9 and 10 s"):
+        frames_between(clip, 9.0, 10.0)

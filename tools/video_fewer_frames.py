@@ -40,8 +40,8 @@ from easybite.evaluate import build
 from easybite.pose import pose_matrix
 from easybite.report import pose_option, short_list_label
 from easybite.video.io import read_track
-from easybite.video.report import STATUS_WORDS, tracked_prepared
-from easybite.video.run import kinematic_config
+from easybite.video.report import STATUS_WORDS
+from easybite.video.run import kinematic_config, tracked_prepared
 from easybite.video.search import search
 from easybite.values import load_defaults, number
 from easybite.video.track import track_lines

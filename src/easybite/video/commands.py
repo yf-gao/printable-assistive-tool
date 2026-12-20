@@ -7,12 +7,20 @@ mistake in what was given is a ``ConfigError``, as in ``cli``.
 
 ``track`` turns a clip (through the tracker of ``backend``) or the landmarks
 of a track or landmarks file into a complete track file, and prints what it
-says (``track.track_lines``). With ``--track``, ``score``, ``search`` and
-``holder`` take the run from the track (``report.tracked_prepared``): the
-options that describe what the clip already shows are refused, each group
-of them named in one sentence. A video result is written with
-``report.write_result`` and read back by ``holder --result``
-(``report.pose_from_video_result``), which builds the same run.
+says (``track.track_lines``). After the tracker has run on a clip, its
+landmarks are written beside ``--out`` first (``landmarks_path``), so a
+refusal after minutes of tracking loses nothing: that file can be tracked
+again, with ``--start`` and ``--end`` choosing its frames. A whole track
+file tracked again keeps the proportions and the camera pitch that were
+typed when it was made, unless new ones are typed. With ``--track``,
+``score``, ``search`` and ``holder`` take the run from the track
+(``run.tracked_prepared``): the options that describe what the clip already
+shows are refused, each group of them named in one sentence. What was weak
+in the tracking (``track.tracking_warnings``) is printed once for the run. A
+video result is written with ``report.write_result`` and read back by
+``holder --result`` (``report.video_result_run``), which builds the same
+run. A holder of a video run says which movement its replay used and how far
+it is from the recorded one.
 """
 
 from __future__ import annotations
@@ -30,18 +38,21 @@ from easybite.report import YOUR_POSE
 from easybite.utensil import KINDS
 from easybite.values import ConfigError, load_defaults, number
 from easybite.video import backend
-from easybite.video.io import read_landmarks, read_track, write_track
+from easybite.video.io import read_landmarks, read_track, write_landmarks, write_track
 from easybite.video.optimize import Prepared, TrackedPoseResult, score_pose
 from easybite.video.proportions import BODY_KEYS
-from easybite.video.report import STATUS_WORDS, terminal_table, tracked_prepared, tracked_rows, write_result
-from easybite.video.track import make_track, track_lines
+from easybite.video.report import STATUS_WORDS, terminal_table, tracked_rows, write_result
+from easybite.video.run import tracked_prepared
+from easybite.video.track import frames_between, make_track, track_lines, tracking_warnings
 from easybite.video.types import SIDES
 
 HEIGHT_NEEDED = "--height is needed: the person's height in centimetres"
 CLIP_ONLY = "{options} needs the clip; a track file is already tracked"
 CLIP_SAYS = "{options} cannot be given with --track: the clip already says it"
 NOT_USED = "{options} cannot be given with --track: the video search does not use it"
-REJECTED_NO_REPLAY = "The replay was not done: the pose was rejected, so it has no movement to replay."
+LANDMARKS_WRITTEN = "Wrote the tracker's landmarks to {path}."
+LANDMARKS_KEPT = "The tracker's landmarks are kept in {path} and can be given to 'easybite track' in place of the clip."
+KEPT_FROM_FILE = "Kept from {name}, as typed when it was made: {what}."
 # (option, argparse destination) of the common options the clip answers, and of those the video search has no use for
 _CLIP_SAYS = (("--height", "height"), ("--weight", "weight"), ("--arm", "arm"), ("--condition", "condition"),
               ("--dish", "dish"), *((option, field) for option, field, _ in _SCENE_OPTIONS), ("--scoop", "scoop"))
@@ -70,6 +81,30 @@ def _typed_body(settings: list[str]) -> dict[str, float]:
     return typed
 
 
+def landmarks_path(out: Path) -> Path:
+    """Where ``track`` writes a clip's landmarks: beside ``out``, ``.landmarks.json`` in place of ``.json``."""
+    name = out.name[:-len(".json")] if out.name.lower().endswith(".json") else out.name
+    return out.with_name(name + ".landmarks.json")
+
+
+def _kept_from_file(path: Path, typed_body: dict[str, float], pitch: float | None
+                    ) -> tuple[dict[str, float], float | None, list[str]]:
+    """A whole track file's typed proportions and typed camera pitch, where the command types none, and their words."""
+    if "retarget" not in json.loads(path.read_text(encoding="utf-8")):       # a landmarks file: nothing was typed
+        return typed_body, pitch, []
+    made = read_track(path)
+    kept = []
+    if pitch is None and made.camera_pitch_from == "typed":
+        pitch = made.camera_pitch_deg
+        kept.append(f"camera pitch {pitch:.1f} degrees")
+    typed_body = dict(typed_body)
+    for key in made.body_typed:
+        if key not in typed_body:
+            typed_body[key] = made.body[key]
+            kept.append(f"body.{key}={made.body[key]:g}")
+    return typed_body, pitch, kept
+
+
 def _file_person(path: Path, height_cm: float | None, arm: str | None) -> tuple[float, str]:
     """The typed height and arm, else the file's (a whole track's ``person``): a landmarks file has no height."""
     if height_cm is not None and arm is not None:
@@ -91,14 +126,12 @@ def _file_person(path: Path, height_cm: float | None, arm: str | None) -> tuple[
     return height_cm, arm
 
 
-def _clip_landmarks(args: argparse.Namespace, clip: Path, out: Path):
+def _clip_landmarks(args: argparse.Namespace, clip: Path, out: Path, start_s: float | None, end_s: float | None):
     """The clip's landmarks from the tracker, its progress on standard error; ``Cancelled`` is an interruption."""
     sample_fps = (number(load_defaults(), "video", "sample_fps", least="positive") if args.sample_fps is None
                   else _number(args.sample_fps, "--sample-fps"))
     if not sample_fps > 0:
         raise ConfigError(f"--sample-fps must be above 0, got {args.sample_fps}")
-    start_s, end_s = (None if text is None else _number(text, option)
-                      for text, option in ((args.start, "--start"), (args.end, "--end")))
     tracker = backend.get_backend(backbone=args.backbone or backend.BACKBONES[0])
     tracker.check_ready(backend.models_dir())
     if not clip.is_file():
@@ -119,18 +152,37 @@ def track(args: argparse.Namespace) -> int:
     typed_body = _typed_body(args.set)
     height_cm = None if args.height is None else _number(args.height, "--height")
     pitch = None if args.camera_pitch is None else _number(args.camera_pitch, "--camera-pitch")
+    start_s, end_s = (None if text is None else _number(text, option)
+                      for text, option in ((args.start, "--start"), (args.end, "--end")))
+    landmarks = None
     if source.suffix.lower() == ".json":
-        clip_only = (("--start", "start"), ("--end", "end"), ("--sample-fps", "sample_fps"), ("--backbone", "backbone"))
+        clip_only = (("--sample-fps", "sample_fps"), ("--backbone", "backbone"))
         if given := _given(args, clip_only):
             raise ConfigError(CLIP_ONLY.format(options=given))
         raw = read_landmarks(source)
+        if start_s is not None or end_s is not None:
+            raw = frames_between(raw, start_s, end_s)
         height_cm, arm = _file_person(source, height_cm, args.arm)
+        typed_body, pitch, kept = _kept_from_file(source, typed_body, pitch)
+        if kept:
+            print(KEPT_FROM_FILE.format(name=source.name, what=", ".join(kept)))
     else:
         if height_cm is None:
             raise ConfigError(HEIGHT_NEEDED)
         arm = args.arm or Person().arm
-        raw = _clip_landmarks(args, source, out)
-    made = make_track(raw, height_cm, arm, load_defaults(), camera_pitch_deg=pitch, typed_body=typed_body)
+        raw = _clip_landmarks(args, source, out, start_s, end_s)
+        landmarks = landmarks_path(out)
+        try:
+            write_landmarks(landmarks, raw)
+        except OSError as e:
+            raise ConfigError(f"cannot write the tracker's landmarks to {landmarks}: {e.strerror or e}") from None
+        print(LANDMARKS_WRITTEN.format(path=landmarks), flush=True)
+    try:
+        made = make_track(raw, height_cm, arm, load_defaults(), camera_pitch_deg=pitch, typed_body=typed_body)
+    except ConfigError as e:
+        if landmarks is None:
+            raise
+        raise ConfigError(f"{e} {LANDMARKS_KEPT.format(path=landmarks)}") from None
     _make_folder(str(out.parent), "--out")
     try:
         write_track(out, made)
@@ -175,10 +227,14 @@ def _run(args: argparse.Namespace, overrides: tuple) -> tuple[Prepared, dict]:
     return prepared, {"track_path": Path(args.track), "hand_posture": hand, "mouth_time_s": mouth, "load_time_s": load}
 
 
-def _write(out: Path | None, prepared: Prepared, rows, saved: dict) -> None:
+def _write(out: Path | None, prepared: Prepared, rows, saved: dict, searched: bool = False) -> None:
     if out is not None:
-        result, report, copy = write_result(out, prepared, rows, **saved)
+        result, report, copy = write_result(out, prepared, rows, **saved, searched=searched)
         print(f"\nWrote {result}, {report} and {copy}.")
+
+
+def _tracking(prepared: Prepared) -> list[str]:
+    return tracking_warnings(prepared.track, prepared.defaults)
 
 
 def score(args: argparse.Namespace) -> int:
@@ -187,7 +243,7 @@ def score(args: argparse.Namespace) -> int:
     out = _make_folder(args.out, "--out")
     result = score_pose(prepared, pose)
     rows = [(YOUR_POSE, result)]
-    print(terminal_table(rows))
+    print(terminal_table(rows, _tracking(prepared)))
     print(f"\n{_status_line(result)}")
     _write(out, prepared, rows, saved)
     return 0
@@ -205,10 +261,10 @@ def search(args: argparse.Namespace) -> int:
     finally:
         line.end()
     rows = tracked_rows(result)
-    print(terminal_table(rows))
+    print(terminal_table(rows, _tracking(prepared), searched=True))
     if result.message:
         print(f"\n{result.message}")
-    _write(out, prepared, rows, saved)
+    _write(out, prepared, rows, saved, searched=True)
     return 0
 
 
@@ -216,7 +272,7 @@ def holder(args: argparse.Namespace) -> int:
     """``holder --track FILE --pose POSE``, or ``holder --result`` of a video result: built as level 1's ``holder``."""
     from easybite.holder.output import write_holder
     from easybite.holder.replay import NOT_BUILT
-    from easybite.video.report import pose_from_video_result
+    from easybite.video.report import CLAIMS, holder_notes, tracking_block, video_result_run
     from easybite.video.run import tracked_holder
     overrides = [(text, _override(text)[0]) for text in args.set]
     holder_sets = [text for text, key in overrides if key.startswith("holder.")]
@@ -228,23 +284,34 @@ def holder(args: argparse.Namespace) -> int:
         if args.label is not None:
             raise ConfigError("--label goes with --result; it cannot be given with --pose")
         pose = _pose(args.pose, "--pose")
-        prepared, _ = _run(args, tuple(_override(s) for s in run_sets))
+        prepared, saved = _run(args, tuple(_override(s) for s in run_sets))
     else:
         _without_track(args)
         if args.label is None:
             raise ConfigError("--result needs --label, the label of the pose in the result file")
         if given := _given_common(args, run_sets):
             raise ConfigError(f"{_HOLDER_RUN_OPTIONS} (given: {', '.join('--' + g.replace('_', '-') for g in given)})")
-        prepared, pose = pose_from_video_result(Path(args.result), args.label)
+        prepared, pose, saved = video_result_run(Path(args.result), args.label)
     request = _holder_request(args, holder_sets)
     built, run, result = tracked_holder(prepared, pose, request)
+    notes = holder_notes(prepared, result, run is not None, track_name=Path(saved["track_path"]).name,
+                         hand_posture=saved["hand_posture"], mouth_time_s=saved["mouth_time_s"],
+                         load_time_s=saved["load_time_s"])
+    for line in tracking_block(notes["tracking_warnings"]):
+        print(line)
     print(_status_line(result))
     print(built.reason)
     for warning in built.warnings:
         print(f"Warning: {warning}")
-    print(run.reason if run is not None else NOT_BUILT if built.outcome != "built" else REJECTED_NO_REPLAY)
+    if run is not None:
+        print(notes["replay_line"])
+        print(run.reason)
+    else:
+        print(NOT_BUILT if built.outcome != "built" else notes["replay_line"])
+    print()
+    print("\n".join(CLAIMS))
     if built.outcome == "built":
         out = _make_folder(args.out, "--out")
-        for path in write_holder(out, built, run):
+        for path in write_holder(out, built, run, notes):
             print(f"Wrote {path}")
     return 1 if built.outcome == "error" else 0

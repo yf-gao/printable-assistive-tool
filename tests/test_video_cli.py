@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import html
 import io
 import json
 import subprocess
@@ -21,11 +22,13 @@ from easybite.report import write_result_json
 from easybite.scene import SceneSetup
 from easybite.values import ConfigError, load_defaults
 from easybite.video import backend
-from easybite.video.io import read_track, write_landmarks, write_track
+from easybite.video.bite import NO_BITE
+from easybite.video.io import read_landmarks, read_track, write_landmarks, write_track
+from easybite.video.report import CLAIMS, SEARCH_NOTE
 from easybite.video.track import make_track
 from holder_poses import BUILDS
 from standins import played_pose
-from video_standins import standard_raw
+from video_standins import standard_movement, standard_raw, standard_sim, synthetic_raw
 
 POSE = "10,20,15,20,-10,15"          # KNOWN_POSE
 
@@ -56,12 +59,12 @@ def searched(tmp_path_factory, track_file):
 
 
 class StandInTracker:
-    """A tracker that returns the synthetic clip's landmarks and records how it was asked."""
+    """A tracker that returns the synthetic clip's landmarks (or ``raw``) and records how it was asked."""
 
     name = "stand-in"
 
-    def __init__(self, cancelled: bool = False):
-        self.calls, self.cancelled = [], cancelled
+    def __init__(self, cancelled: bool = False, raw=None):
+        self.calls, self.cancelled, self.raw = [], cancelled, raw
 
     def check_ready(self, models_dir):
         self.calls.append(("check_ready", models_dir))
@@ -73,7 +76,7 @@ class StandInTracker:
             progress(2, 2, "Tracking frame 2 of 2")
         if self.cancelled:
             raise backend.Cancelled()
-        return standard_raw()
+        return standard_raw() if self.raw is None else self.raw
 
 
 @pytest.fixture
@@ -150,8 +153,9 @@ def test_a_landmarks_file_needs_the_height(tmp_path, capsys):
 
 
 def test_the_clips_options_are_refused_for_a_track_file(tmp_path, track_file, capsys):
-    code, _, err = cli(capsys, "track", track_file, "--start", "1", "--backbone", "vith", "--out", tmp_path / "t.json")
-    assert code == 2 and "--backbone, --start needs the clip; a track file is already tracked" in err
+    code, _, err = cli(capsys, "track", track_file, "--sample-fps", "12", "--backbone", "vith", "--start", "1",
+                       "--out", tmp_path / "t.json")
+    assert code == 2 and "--backbone, --sample-fps needs the clip; a track file is already tracked" in err
     assert not (tmp_path / "t.json").exists()
 
 
@@ -368,3 +372,164 @@ def test_the_video_modules_are_not_imported_by_level_1():
             "'rtmlib')))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
+
+
+# --- the final review's findings --------------------------------------------------------------------------------
+
+def test_a_clips_landmarks_are_written_beside_the_track_first(tmp_path, capsys, stand_in, monkeypatch):
+    """I10: the tracker's work is kept before anything can refuse it."""
+    monkeypatch.setenv("EASYBITE_MODELS_DIR", str(tmp_path / "models"))
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x")
+    code, out, err = cli(capsys, "track", clip, "--height", "170", "--out", tmp_path / "my-track.json")
+    assert code == 0, err
+    landmarks = tmp_path / "my-track.landmarks.json"
+    assert out.startswith(f"Wrote the tracker's landmarks to {landmarks}.\n")
+    assert read_landmarks(landmarks).times_s == pytest.approx(standard_raw().times_s, abs=1e-6)
+
+
+def test_a_refusal_after_tracking_says_the_landmarks_are_kept(tmp_path, capsys, monkeypatch):
+    """I10: a clip without a bite is refused after the tracker ran; its landmarks stay, and the sentence says so."""
+    times = standard_movement()[0]
+    resting = synthetic_raw(standard_sim(), times, standard_movement()[1] * 0.0)
+    monkeypatch.setattr("easybite.video.backend.get_backend",
+                        lambda name="sam3d_body", backbone="dinov3": StandInTracker(raw=resting))
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"x")
+    code, _, err = cli(capsys, "track", clip, "--height", "170", "--out", tmp_path / "t.json")
+    landmarks = tmp_path / "t.landmarks.json"
+    assert code == 2 and not (tmp_path / "t.json").exists() and landmarks.is_file()
+    assert (f"{NO_BITE} The tracker's landmarks are kept in {landmarks} and can be given to 'easybite track' in "
+            f"place of the clip.") in err
+
+
+def test_start_and_end_choose_the_frames_of_a_landmarks_file(tmp_path, capsys):
+    """I10: --start and --end work on a landmarks file (so the refusal's remedy can be applied); times stay the clip's."""
+    landmarks = tmp_path / "landmarks.json"
+    write_landmarks(landmarks, standard_raw())
+    code, _, err = cli(capsys, "track", landmarks, "--height", "170", "--start", "0.5", "--end", "4.4",
+                       "--out", tmp_path / "t.json")
+    assert code == 0, err
+    t = read_track(tmp_path / "t.json")
+    assert t.raw.times_s[0] == pytest.approx(0.5) and t.raw.times_s[-1] == pytest.approx(4.4)
+    assert t.retarget.times_s[0] == pytest.approx(0.5) and 2.9 < t.bite.mouth_time_s < 3.1
+
+
+def test_tracking_a_track_file_again_keeps_what_was_typed(tmp_path, track_file, capsys):
+    """M1: the proportions and the camera pitch typed when a track was made are kept, and said, unless retyped."""
+    assert cli(capsys, "track", track_file, "--camera-pitch", "12", "--set", "body.forearm=0.15",
+               "--out", tmp_path / "a.json")[0] == 0
+    code, out, err = cli(capsys, "track", tmp_path / "a.json", "--height", "160", "--out", tmp_path / "b.json")
+    assert code == 0, err
+    b = read_track(tmp_path / "b.json")
+    assert b.camera_pitch_from == "typed" and b.camera_pitch_deg == 12.0
+    assert b.body["forearm"] == 0.15 and b.body_typed == ("forearm",) and b.height_cm == 160.0
+    assert "Kept from a.json, as typed when it was made: camera pitch 12.0 degrees, body.forearm=0.15.\n" in out
+    code, out, _ = cli(capsys, "track", tmp_path / "a.json", "--camera-pitch", "20", "--set", "body.forearm=0.16",
+                       "--out", tmp_path / "c.json")
+    c = read_track(tmp_path / "c.json")
+    assert code == 0 and c.camera_pitch_deg == 20.0 and c.body["forearm"] == 0.16 and "Kept from" not in out
+
+
+def test_a_bite_setting_takes_effect_without_a_typed_instant(tmp_path, track_file, capsys):
+    """I5: --set video.table_below_scoop_mm moves the table whether or not an instant is typed."""
+    tables = []
+    for extra in ([], ["--set", "video.table_below_scoop_mm=60"],
+                  ["--set", "video.table_below_scoop_mm=60", "--mouth-time", read_track(track_file).bite.mouth_time_s]):
+        folder = tmp_path / str(len(tables))
+        assert cli(capsys, "score", "--track", track_file, "--pose", POSE, *extra, "--out", folder)[0] == 0
+        tables.append(json.loads((folder / "result.json").read_text())["poses"][0]["recorded"]["clearance_mm"]["table"])
+    assert tables[1] > tables[0] + 40.0 and tables[2] == tables[1]
+
+
+@pytest.mark.parametrize("setting", ["video.fit.palm_weight=2", "video.min_run_s=1", "video.savgol_window_s=0.5"])
+def test_settings_that_shaped_the_track_are_refused_with_track(track_file, capsys, setting):
+    """I5: a setting easybite track used before the bite cannot take effect on a track: it is refused."""
+    code, _, err = cli(capsys, "score", "--track", track_file, "--pose", POSE, "--set", setting)
+    key = setting.split("=")[0]
+    assert code == 2 and (f"{key} cannot be given with --track: it shaped the movement 'easybite track' worked out "
+                          f"from the clip, so it would take effect only by running 'easybite track' again") in err
+
+
+@pytest.fixture(scope="module")
+def weak_track_file(tmp_path_factory):
+    """The synthetic track with frames left out as jumps and time trimmed at the start: weak tracking to name."""
+    t = make_track(standard_raw(), 170.0, "right", load_defaults())
+    t = dataclasses.replace(t, retarget=dataclasses.replace(t.retarget, trimmed_s=(0.13, 0.0), jump_frames=4))
+    path = tmp_path_factory.mktemp("weak") / "weak-track.json"
+    write_track(path, t)
+    return path
+
+
+WEAK = ["The clip's first 0.13 s and last 0.00 s could not be used.",
+        "4 frames were left out because the hand jumped between them (a tracking fault)."]
+
+
+def test_weak_tracking_reaches_score_search_holder_and_the_saved_files(tmp_path, weak_track_file, capsys):
+    """I6: whoever opens the track sees what was weak in its tracking, once, in each command and file."""
+    block = "About the tracking:\n" + "".join(f"- {w}\n" for w in WEAK)
+    code, out, err = cli(capsys, "score", "--track", weak_track_file, "--pose", POSE, "--out", tmp_path / "s")
+    assert code == 0, err
+    assert out.count(block) == 1
+    data = json.loads((tmp_path / "s" / "result.json").read_text())
+    assert data["tracking_warnings"] == WEAK
+    page = (tmp_path / "s" / "report.html").read_text()
+    assert all(html.escape(w) in page for w in WEAK) and "About the tracking" in page
+    code, out, err = cli(capsys, "search", "--track", weak_track_file, "--out", tmp_path / "f")
+    assert code == 0 and out.count(block) == 1
+    assert json.loads((tmp_path / "f" / "result.json").read_text())["tracking_warnings"] == WEAK
+    code, out, err = cli(capsys, "holder", "--track", weak_track_file, "--pose", POSE, "--out", tmp_path / "h")
+    assert code == 0, err
+    assert out.startswith(block) and out.splitlines()[len(WEAK) + 1].startswith("Status: ")
+    assert json.loads((tmp_path / "h" / "holder.json").read_text())["video"]["tracking_warnings"] == WEAK
+    assert block in (tmp_path / "h" / "README.txt").read_text()
+
+
+def test_no_weak_tracking_no_block(tmp_path, track_file, capsys):
+    code, out, _ = cli(capsys, "score", "--track", track_file, "--pose", POSE, "--out", tmp_path / "s")
+    assert code == 0 and "About the tracking" not in out
+    assert json.loads((tmp_path / "s" / "result.json").read_text())["tracking_warnings"] == []
+    assert "About the tracking" not in (tmp_path / "s" / "report.html").read_text()
+
+
+def test_the_search_says_holders_are_not_checked(searched):
+    """M6: after the search's table, in the terminal and on the page."""
+    folder, code, out, _ = searched
+    assert code == 0 and SEARCH_NOTE == "Holders are not checked here; a feasible pose may still be refused when built."
+    table_end = out.index("\n\n")
+    assert out[table_end:].startswith(f"\n\n{SEARCH_NOTE}\n")
+    assert SEARCH_NOTE in (folder / "report.html").read_text()
+
+
+def test_a_holder_on_a_track_says_it_was_replayed_on_the_adjusted_movement(tmp_path, track_file, capsys):
+    """I1: the terminal, README.txt and holder.json of a --track holder name the adjusted movement and its change,
+    give the score command with --track and the run's options, and end with the claims."""
+    code, out, err = cli(capsys, "holder", "--track", track_file, "--pose", POSE, "--hand-posture", "default",
+                         "--set", "bite.collision_margin_mm=3", "--out", tmp_path / "h")
+    assert code == 0, err
+    data = json.loads((tmp_path / "h" / "holder.json").read_text())
+    video = data["video"]
+    ch = video["change"]
+    line = (f"The replay used the adjusted movement, which differs from the recorded one by {ch['rms_deg']:.1f} "
+            f"degrees RMS, at most {ch['max_deg']:.1f} degrees ({ch['max_joint'].replace('_', ' ')}).")
+    assert video["replay_line"] == line and video["replayed_on"] == "adjusted" and line in out.splitlines()
+    assert out.splitlines().index(line) + 1 == out.splitlines().index(data["replay"]["reason"])
+    command = ("easybite score --track synthetic-track.json --pose=10.0,20.0,15.0,20.0,-10.0,15.0 --hand-posture "
+               "default --set bite.collision_margin_mm=3.0")
+    assert video["score_command"] == command and video["claims"] == list(CLAIMS)
+    assert all(c in out for c in CLAIMS)
+    readme = (tmp_path / "h" / "README.txt").read_text()
+    assert f"To score it again on the recorded movement: {command}\n" in readme
+    assert line in readme and readme.rstrip().endswith(CLAIMS[-1])
+    assert "solved" not in readme and data["mass_note"] is None
+    assert "The replay used the movements saved with the result" not in readme
+    assert "To score it again: easybite score --pose" not in readme
+
+
+def test_a_holder_from_a_video_result_names_the_track_copy(tmp_path, searched, capsys):
+    folder = searched[0]
+    code, out, err = cli(capsys, "holder", "--result", folder / "result.json", "--label", "A", "--out", tmp_path / "h")
+    assert code == 0, err
+    video = json.loads((tmp_path / "h" / "holder.json").read_text())["video"]
+    assert video["score_command"].startswith("easybite score --track track.json --pose=")
+    assert "The replay used the adjusted movement" in out

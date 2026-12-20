@@ -1,4 +1,4 @@
-"""The video result: the terminal table, the saved files read back, and a holder replayed on the recorded bite."""
+"""The video result: the terminal table, the saved files read back, and a holder replayed on the adjusted bite."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ from easybite.report import YOUR_POSE
 from easybite.values import ConfigError, load_defaults
 from easybite.video.io import read_track, track_sha256, write_track
 from easybite.video.optimize import prepare, score_pose
-from easybite.video.report import (CLAIMS, TRACK_COPY, is_video_result, pose_from_video_result, result_dict,
-                                   terminal_table, tracked_rows, write_result)
+from easybite.video.report import (CLAIMS, REJECTED_NO_REPLAY, SEARCH_NOTE, TRACK_COPY, holder_notes, is_video_result,
+                                   pose_from_video_result, result_dict, terminal_table, tracked_rows, write_result)
 from easybite.video.run import tracked_config, tracked_holder
 from easybite.video.search import search
 from easybite.video.track import make_track
@@ -220,3 +220,45 @@ def test_a_holder_is_built_and_replayed_on_the_bite(built):
 def test_a_rejected_pose_gets_no_replay(prepared):
     holder, run, result = tracked_holder(prepared, THROUGH_THE_HAND, HolderRequest())
     assert result.status == "rejected" and run is None
+
+
+# --- the final review's findings --------------------------------------------------------------------------------
+
+def test_the_pose_is_given_to_a_tenth_in_words_and_exactly_in_its_option(prepared):
+    """M3."""
+    pose = Pose(-26.09639866339373, 19.260329121978664, 48.592434245352116, 0.0, -19.024496582783684, 26.77711458471054)
+    text = terminal_table([("A", score_pose(prepared, pose))])
+    assert ("A: toward fingers -26.1 mm, out of palm 19.3 mm, toward thumb 48.6 mm, swing toward fingers 0.0°, "
+            "tilt up -19.0°, roll 26.8°\n") in text
+    assert "  --pose=-26.09639866339373,19.260329121978664,48.592434245352116,0.0,-19.024496582783684," \
+           "26.77711458471054\n" in text
+
+
+def test_clearances_are_shown_to_two_decimals_rounded_down(prepared, track_file, tmp_path):
+    """I7: a clearance just under the 2 mm margin never reads as 2.0 in the table, the pose lines, the page or the file."""
+    r = score_pose(prepared, KNOWN_POSE)
+    near = {**r.recorded.clearance_mm, "trunk": 1.9999, "hand": 4.567}
+    r = dataclasses.replace(r, recorded=dataclasses.replace(r.recorded, clearance_mm=near))
+    text = terminal_table([(YOUR_POSE, r)])
+    assert "trunk clearance 1.99 mm" in text.split("recorded: ")[1].splitlines()[0]
+    assert "  4.56  " in text.splitlines()[2]
+    write_result(tmp_path, prepared, [(YOUR_POSE, r)], track_path=track_file, hand_posture="clip", mouth_time_s=None,
+                 load_time_s=None)
+    data = json.loads((tmp_path / "result.json").read_text())
+    assert data["poses"][0]["recorded"]["clearance_mm"]["trunk"] == 1.99
+    assert data["poses"][0]["recorded"]["clearance_mm"]["hand"] == 4.56
+    assert "<td>1.99</td>" in (tmp_path / "report.html").read_text()
+
+
+def test_only_a_search_says_holders_are_not_checked(prepared, searched):
+    rows = tracked_rows(searched)
+    assert SEARCH_NOTE in terminal_table(rows, searched=True) and SEARCH_NOTE not in terminal_table(rows)
+
+
+def test_a_rejected_poses_holder_notes_say_why_there_was_no_replay(prepared):
+    result = score_pose(prepared, THROUGH_THE_HAND)
+    notes = holder_notes(prepared, result, False, track_name="t.json", hand_posture="clip", mouth_time_s=None,
+                         load_time_s=None)
+    assert notes["replay_line"] == REJECTED_NO_REPLAY and notes["replayed_on"] is None and notes["change"] is None
+    assert notes["score_command"] == ("easybite score --track t.json "
+                                      "--pose=0.0,0.0,0.0,0.0,0.0,0.0")

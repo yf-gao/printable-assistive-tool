@@ -4,6 +4,11 @@
 A holder that was refused or ended in an error writes nothing: its reason is printed, or shown, instead.
 ``holder.json`` has sorted keys and no time stamp; every file, and the zip (a fixed date, as the reference file's),
 is the same for the same input.
+
+A holder of a video run is given ``video``, what its run says beyond a level 1 holder (``video.report.holder_notes``):
+``holder.json`` keeps it under ``"video"``, and ``README.txt`` says which movement the replay used and how far it is
+from the recorded one, gives the command that scores the pose again on the track, names what was weak in the tracking
+and ends with the video run's claims. Without ``video`` (every level 1 holder) the files are exactly as they were.
 """
 
 from __future__ import annotations
@@ -93,12 +98,13 @@ def _clip_name(clip: str) -> str:
     return clip if clip == "example" else saved_name(clip, "utensil")
 
 
-def holder_report(holder: Holder, replay: Replay | None) -> dict:
+def holder_report(holder: Holder, replay: Replay | None, video: Mapping | None = None) -> dict:
     """Everything ``holder.json`` holds, as plain data (numbers rounded to 6 decimals).
 
     ``replay`` is ``None`` when no replay was run (a pose typed by hand). A holder whose run has no dish (its
     table placed from a clip, ``SceneSetup.no_dish``) adds ``"table_estimated": True``; any other report has no such
-    key.
+    key. ``video`` (a video run's holder, see the module) is kept under ``"video"``, and then there is no
+    ``mass_note``: the movement was recorded, not solved.
     """
     defaults = run_defaults(holder.cfg)
     overridden = dict(holder.request.overrides)
@@ -107,9 +113,11 @@ def holder_report(holder: Holder, replay: Replay | None) -> dict:
                 for f in fields(HolderSettings)}
     notices = [NOTICE, STRENGTH, HELPER] + ([FOOD_SAFE] if holder.cfg.utensil in KINDS else [])
     placement = holder.band.placement
-    mass_note = (None if holder.mass_g is None
+    mass_note = (None if holder.mass_g is None or video is not None
                  else f"The movement was solved without the holder's weight ({holder.mass_g:.0f} g).")
     estimated = {"table_estimated": True} if holder.cfg.scene.no_dish else {}
+    if video is not None:
+        estimated["video"] = dict(video)
     return _clean({
         "outcome": holder.outcome, "reason": holder.reason, "warnings": list(holder.warnings),
         "pose": holder.pose, "config": saved_config(holder.cfg),
@@ -129,8 +137,10 @@ def _readme(report: dict) -> str:
 
     A hit of a movement without a dish names no dish; a report with ``table_estimated`` says so after the replay.
     """
-    replay, fit = report["replay"], report["band_fit"]
+    replay, fit, video = report["replay"], report["band_fit"], report.get("video")
     lines = ["EASYBITE HOLDER", "", report["reason"], ""]
+    if video is not None and video["tracking_warnings"]:
+        lines += ["About the tracking:"] + [f"- {w}" for w in video["tracking_warnings"]] + [""]
     if replay is not None and replay["hits"]:
         lines += ["Look at these first: " + replay["reason"], ""]
         for h in replay["hits"]:
@@ -141,13 +151,23 @@ def _readme(report: dict) -> str:
         lines += [DEPTH_NOTE, ""]
     if report["warnings"]:
         lines += ["Warnings:"] + [f"- {w}" for w in report["warnings"]] + [""]
-    lines.append(NO_MOVEMENT_GIVEN if replay is None else replay["reason"] if not replay["hits"] else
-                 "The replay used the movements saved with the result; its hits are listed above.")
+    if video is None:
+        lines.append(NO_MOVEMENT_GIVEN if replay is None else replay["reason"] if not replay["hits"] else
+                     "The replay used the movements saved with the result; its hits are listed above.")
+    else:
+        if replay is not None and not replay["hits"]:
+            lines.append(replay["reason"])
+        if video["replay_line"] is not None:
+            lines.append(video["replay_line"] + (" Its hits are listed above." if replay and replay["hits"] else ""))
+        elif replay is None:
+            lines.append(NO_MOVEMENT_GIVEN)
     if report.get("table_estimated"):
         lines.append(TABLE_ESTIMATED)
     pose = Pose(**report["pose"])
     request = report["request"]
-    lines += ["", f"The pose: {pose_words(pose)}.", f"To score it again: easybite score {pose_option(pose)}",
+    again = (f"To score it again: easybite score {pose_option(pose)}" if video is None
+             else f"To score it again on the recorded movement: {video['score_command']}")
+    lines += ["", f"The pose: {pose_words(pose)}.", again,
               f"The utensil: {report['config']['utensil']}. The band: {request['clip']} clip at scale "
               f"{request['scale']:g}, closed end on the {request['closed_end'].replace('_', ' ')} side, "
               f"{request['toward_fingers_mm']:g} mm toward the fingers from the palm's centre.",
@@ -156,7 +176,8 @@ def _readme(report: dict) -> str:
               f"breadth {fit['palm_breadth_mm']:.1f} mm, overlap with the model hand {fit['overlap_mm']:.1f} mm, "
               f"thinnest part {fit['thinnest_mm']:.1f} mm."]
     if report["mass_g"] is not None:
-        lines += [f"The holder weighs about {report['mass_g']:.0f} g. {report['mass_note']}"]
+        lines += [f"The holder weighs about {report['mass_g']:.0f} g." if report["mass_note"] is None
+                  else f"The holder weighs about {report['mass_g']:.0f} g. {report['mass_note']}"]
     if report["attaches_to"]:
         lines.append(f"The bridge joins the band at its {', '.join(report['attaches_to'])}.")
     if report["band_to_seat_mm"] is not None:
@@ -178,6 +199,8 @@ def _readme(report: dict) -> str:
                   "alone: print that first to check that the utensil and the screw fit. holder.json has all the "
                   "numbers above.", ""]
     lines += report["notices"]
+    if video is not None:
+        lines += video["claims"]
     return "\n".join(lines) + "\n"
 
 
@@ -185,23 +208,24 @@ def _stl(mesh: trimesh.Trimesh) -> bytes:
     return bytes(mesh.export(file_type="stl"))
 
 
-def _files(holder: Holder, replay: Replay | None) -> list[tuple[str, bytes]]:
+def _files(holder: Holder, replay: Replay | None, video: Mapping | None = None) -> list[tuple[str, bytes]]:
     """The files of a built holder, by name and content; none for a holder that was not built."""
     if holder.outcome != "built" or holder.holder is None or holder.screw is None or holder.test_piece is None:
         return []
-    report = holder_report(holder, replay)
+    report = holder_report(holder, replay, video)
     text = json.dumps(report, sort_keys=True, indent=1, ensure_ascii=False, allow_nan=False) + "\n"
     return [(HOLDER_FILE, _stl(holder.holder)), (SCREW_FILE, _stl(holder.screw)),
             (TEST_FILE, _stl(holder.test_piece)), (REPORT_FILE, text.encode("utf-8")),
             (README_FILE, _readme(report).encode("utf-8"))]
 
 
-def write_holder(folder: Path, holder: Holder, replay: Replay | None) -> list[Path]:
+def write_holder(folder: Path, holder: Holder, replay: Replay | None, video: Mapping | None = None) -> list[Path]:
     """Write a built holder's files into ``folder`` (made if need be) and return their paths, in order.
 
     A holder that was refused or ended in an error writes nothing, not even the folder, and gives ``[]``.
+    ``video`` is a video run's (see the module); a level 1 holder has none.
     """
-    files = _files(holder, replay)
+    files = _files(holder, replay, video)
     if not files:
         return []
     folder = Path(folder)

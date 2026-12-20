@@ -558,23 +558,28 @@ def _parser() -> argparse.ArgumentParser:
         "track", help="follow the person eating in a clip and write a track file",
         description="Follow the person eating in a phone clip (needs the video extra and a GPU) and write the track "
                     "file that --track takes. A track or landmarks file (.json) is tracked again from its landmarks, "
-                    "on the CPU, with any new height, arm, camera pitch or body proportion.")
+                    "on the CPU, with any new height, arm, camera pitch, body proportion or start and end; a track "
+                    "file keeps the camera pitch and proportions typed when it was made unless new ones are given. "
+                    "A clip's landmarks are written first, beside --out, as NAME.landmarks.json.")
     track.add_argument("source", metavar="CLIP_OR_TRACK", help="a video clip, or a track or landmarks file (.json)")
     track.add_argument("--out", required=True, metavar="FILE", help="the track file to write")
     track.add_argument("--height", metavar="CM", help="the person's height in centimetres (needed for a clip; "
                                                       "default for a track file: the file's)")
     track.add_argument("--arm", choices=ARMS, help="the eating arm (default: the track file's, else right)")
     track.add_argument("--camera-pitch", metavar="DEG", help="how far the camera looks down, in degrees "
-                                                             "(default: measured from the person)")
-    track.add_argument("--start", metavar="S", help="clip only: where to start, in seconds (default: the clip's start)")
-    track.add_argument("--end", metavar="S", help="clip only: where to stop, in seconds (default: the clip's end)")
+                                                             "(default: measured from the person, or for a track "
+                                                             "file the pitch typed when it was made)")
+    track.add_argument("--start", metavar="S", help="where to start, in seconds of the clip (default: the clip's start; "
+                                                    "for a track or landmarks file, its frames from then on)")
+    track.add_argument("--end", metavar="S", help="where to stop, in seconds of the clip (default: the clip's end; "
+                                                  "for a track or landmarks file, its frames up to then)")
     track.add_argument("--sample-fps", metavar="N", help="clip only: frames tracked per second "
                                                          "(default: video.sample_fps of the defaults)")
     track.add_argument("--backbone", choices=_BACKBONES, help=f"clip only: the tracker's backbone "
                                                               f"(default: {_BACKBONES[0]})")
     track.add_argument("--set", action="append", default=[], metavar="body.KEY=VALUE",
                        help="type one body proportion as a fraction of the height instead of the clip's, such as "
-                            "body.forearm=0.16; repeatable")
+                            "body.forearm=0.16; repeatable (a track file keeps those typed when it was made)")
     track.set_defaults(run=_track)
 
     setup = commands.add_parser("track-setup", help="download the tracker's files, once",

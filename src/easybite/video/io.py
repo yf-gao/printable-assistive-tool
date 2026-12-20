@@ -239,6 +239,49 @@ def _write(path: Path, d: dict) -> None:
     Path(path).write_text(_dumps(d) + "\n", encoding="utf-8")
 
 
+# What a track keeps: the values a track file gives back, without writing one.
+
+def kept_times(times) -> np.ndarray:
+    """Times (or any array) as a track file keeps them: rounded as written, NaN kept."""
+    return _rounded(times)
+
+
+def kept_number(x: float, where: str) -> float:
+    """A number as a track file keeps it."""
+    return _scalar(x, where)
+
+
+def kept_body(body: dict[str, float]) -> dict[str, float]:
+    """``[body]`` fractions as a track file keeps them."""
+    return {k: _scalar(v, k) for k, v in body.items()}
+
+
+def kept_retarget(ret: Retarget) -> Retarget:
+    """``ret`` exactly as ``read_track`` gives it back after ``write_track``: every number rounded as written."""
+    return Retarget(times_s=_rounded(ret.times_s), Q=np.radians(_rounded(np.degrees(ret.Q))),
+                    finger_deg={k: _rounded(v) for k, v in ret.finger_deg.items()},
+                    error_series={k: _rounded(v) for k, v in ret.error_series.items()},
+                    observed_range_deg={j: tuple(_scalar(x, j) for x in v) for j, v in ret.observed_range_deg.items()},
+                    trimmed_s=tuple(_scalar(x, "trimmed_s") for x in ret.trimmed_s),
+                    jump_frames=_count(ret.jump_frames, "jump_frames"))
+
+
+def kept_bite(bite: Bite) -> Bite:
+    """``bite`` exactly as ``read_track`` gives it back after ``write_track``."""
+    return Bite(mouth_time_s=_scalar(bite.mouth_time_s, "mouth_time_s"),
+                load_time_s=_scalar(bite.load_time_s, "load_time_s"),
+                mouth_window_s=tuple(_scalar(x, "mouth_window_s") for x in bite.mouth_window_s),
+                load_window_s=tuple(_scalar(x, "load_window_s") for x in bite.load_window_s),
+                phases=tuple(str(p) for p in bite.phases),
+                food_point_palm_m=_rounded(1000.0 * np.asarray(bite.food_point_palm_m, dtype=float)) / 1000.0,
+                scoop_point_m=_rounded(100.0 * np.asarray(bite.scoop_point_m, dtype=float)) / 100.0,
+                table_height_m=_scalar(100.0 * bite.table_height_m, "table_height_m") / 100.0,
+                edge_distance_m=_scalar(100.0 * bite.edge_distance_m, "edge_distance_m") / 100.0,
+                hand_posture={k: _rounded(np.reshape(v, -1)).tolist() for k, v in bite.hand_posture.items()},
+                posture_spread_deg={k: _rounded(np.reshape(v, -1)).tolist() for k, v in bite.posture_spread_deg.items()},
+                warnings=tuple(str(w) for w in bite.warnings))
+
+
 def write_track(path: Path, track: Track) -> None:
     """Write ``track`` to ``path`` as a track file (spec 5.10)."""
     _write(path, _track_dict(track))

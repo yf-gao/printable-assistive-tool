@@ -8,8 +8,13 @@ is searched, scored and given a holder on: the person's height and arm from
 the track, the healthy condition (the clip is the condition), the track's
 ``[body]`` fractions, the hand posture selected, the user's other settings,
 and a table at the clip's table plane and edge, with no dish.
-``tracked_holder`` builds level 1's holder for a pose on that run and
-replays it on the adjusted movement of the recorded bite (spec 5.9).
+``tracked_prepared`` prepares a track on that run, its bite always found
+again with the run's own settings (so a ``--set`` that shapes the bite
+takes effect), at the instants typed if any. The settings that shaped what
+``easybite track`` worked out before the bite cannot take effect then, and
+are refused (``TRACK_SHAPED``). ``tracked_holder`` builds level 1's holder
+for a pose on that run and replays it on the adjusted movement of the
+recorded bite (spec 5.9).
 """
 
 from __future__ import annotations
@@ -17,14 +22,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal
 
-from easybite.evaluate import RunConfig
+from easybite.evaluate import RunConfig, run_defaults
 from easybite.holder.assemble import Holder, HolderRequest, generate_holder
 from easybite.holder.replay import Replay, replay
 from easybite.person import Person
 from easybite.pose import Pose
 from easybite.scene import SceneSetup
 from easybite.values import ConfigError
-from easybite.video.optimize import Prepared, TrackedPoseResult, score_pose
+from easybite.video.optimize import Prepared, TrackedPoseResult, prepare, score_pose
 from easybite.video.types import Track
 
 HAND_POSTURES: tuple[str, ...] = ("clip", "default")
@@ -32,6 +37,16 @@ BODY_REFUSED = ("body proportions are part of the track: run 'easybite track' ag
                 "--set {key}=VALUE to change one")
 HAND_POSTURE_REFUSED = "with --track, choose the hand with --hand-posture clip or --hand-posture default"
 JOINT_REFUSED = "joint settings cannot be given with --track: the clip is the condition"
+TRACK_SHAPED_REFUSED = ("{key} cannot be given with --track: it shaped the movement 'easybite track' worked out from "
+                        "the clip, so it would take effect only by running 'easybite track' again")
+# The settings easybite track used before the bite was found: the tracker's frame rate and its camera-drift
+# measure, the jump rule, the coverage and gap rules, the proportions' limits, the movement's grid and smoothing,
+# and the retargeting fit (its weights and its evaluations). A track keeps only their result, so they cannot take
+# effect with --track. A key ending in "." is a whole table.
+TRACK_SHAPED = ("video.sample_fps", "video.drift_focal_factor", "video.max_hand_speed_m_s", "video.min_run_s",
+                "video.min_detection_coverage", "video.max_gap_s", "video.proportion_max_change",
+                "video.mouth_max_shift", "video.retarget_fps", "video.savgol_window_s", "video.ik_max_evaluations",
+                "video.fit.")
 _CM_PER_M = 100.0
 
 
@@ -56,6 +71,8 @@ def _check_overrides(overrides: tuple[tuple[str, float], ...]) -> None:
             raise ConfigError(HAND_POSTURE_REFUSED)
         if key.startswith("joint."):
             raise ConfigError(JOINT_REFUSED)
+        if any(key.startswith(shaped) if shaped.endswith(".") else key == shaped for shaped in TRACK_SHAPED):
+            raise ConfigError(TRACK_SHAPED_REFUSED.format(key=key))
 
 
 def tracked_config(track: Track, utensil: str = "spoon", hand_posture: Literal["clip", "default"] = "clip",
@@ -65,7 +82,7 @@ def tracked_config(track: Track, utensil: str = "spoon", hand_posture: Literal["
     ``hand_posture`` ``"clip"`` gives the carry's per-finger posture;
     ``"default"`` leaves level 1's default. A ``body.*``, ``joint.*`` or
     ``hand_posture`` key in ``overrides`` is a ``ConfigError``: the clip
-    already says them.
+    already says them; so is a ``TRACK_SHAPED`` key.
     """
     if hand_posture not in HAND_POSTURES:
         raise ConfigError(f"the hand posture is one of {', '.join(HAND_POSTURES)}, got {hand_posture!r}")
@@ -78,9 +95,25 @@ def tracked_config(track: Track, utensil: str = "spoon", hand_posture: Literal["
                      scene=scene, check_hand=check_hand)
 
 
+def tracked_prepared(track: Track, *, utensil: str, hand_posture: str, overrides: tuple[tuple[str, object], ...],
+                     check_hand: bool, mouth_time_s: float | None, load_time_s: float | None) -> Prepared:
+    """``track`` prepared on its ordinary run, its bite found again with the run's settings at the typed instants.
+
+    The bite is always found again with the run's own defaults (its settings
+    applied), so a setting that shapes the bite takes effect; at the packaged
+    defaults and with no instant typed it is the bite the track keeps. The run
+    is then made on the track with that bite, since its table follows the bite.
+    """
+    from easybite.video.track import find_bite_again       # here: track imports this module
+    cfg = tracked_config(track, utensil, hand_posture, overrides, check_hand)
+    track = find_bite_again(track, run_defaults(cfg), mouth_time_s=mouth_time_s, load_time_s=load_time_s)
+    cfg = tracked_config(track, utensil, hand_posture, overrides, check_hand)
+    return prepare(track, cfg)
+
+
 def tracked_holder(prepared: Prepared, pose: Pose, request: HolderRequest
                    ) -> tuple[Holder, Replay | None, TrackedPoseResult]:
-    """The holder for ``pose`` on ``prepared``'s run, its replay on the recorded bite, and the pose's score.
+    """The holder for ``pose`` on ``prepared``'s run, its replay on the adjusted bite, and the pose's score.
 
     The holder is built whatever the pose's status: its status and reason
     travel with the score. When it is built and the pose is not rejected, it
