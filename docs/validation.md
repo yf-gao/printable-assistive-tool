@@ -1140,18 +1140,21 @@ stays where it is.
 
 `easybite.video.search.search` on the test clip's track
 (`make_track(read_landmarks("tests/data/video/eating_test_landmarks.json"),
-115.0, "right", load_defaults())`), with a spoon and `tracked_config(track)`,
-once with the clip's hand posture and once with the default one. Timed by
-hand on an AMD Ryzen 9 9900X, Python 3.12, one thread. Measured 2026-12-20,
-with `[video.cost] hand_target_mm` at 5 mm (it was 2 mm, which left no pose
-on the short list room for the holder's pocket beside the hand).
+115.0, "right", load_defaults())`, written to a file and read back), with a
+spoon and `video.run.tracked_prepared` (the run of `tracked_config`, its bite
+found again with the run's settings), once with the clip's hand posture and
+once with the default one. Timed by hand on an AMD Ryzen 9 9900X, Python
+3.12, one thread. Measured 2026-12-20, with `[video.cost] hand_target_mm` at
+5 mm (it was 2 mm, which left no pose on the short list room for the
+holder's pocket beside the hand); run again the same day after the final
+review's fixes (below), which is what this section shows.
 The packaged settings: 4096 poses sampled, the 250 cheapest screened for
 the hand, 8 starts refined, a short list of 5.
 
-| hand posture | search (s) | model and kinematics (s) | poses sampled | screened poses through the hand | refined poses after merging |
+| hand posture | search (s) | model, bite and kinematics (s) | poses sampled | screened poses through the hand | refined poses after merging |
 |---|---|---|---|---|---|
-| clip | 2.0 | 0.03 | 4096 | 66 of 250 | 4 |
-| default | 2.0 | 0.03 | 4096 | 62 of 250 | 3 |
+| clip | 2.1 | 0.09 | 4096 | 66 of 250 | 4 |
+| default | 2.1 | 0.07 | 4096 | 62 of 250 | 3 |
 
 Pose numbers are `toward_fingers_mm, out_of_palm_mm, toward_thumb_mm,
 swing_toward_fingers_deg, tilt_up_deg, roll_deg`; gaps are the working
@@ -1159,54 +1162,84 @@ end's distances from the mouth and the scoop point, recorded → after
 stage 2; carry tilt is the largest and the RMS tilt over the carry and the
 mouth window, recorded → after stage 2; the change is stage 2's RMS change
 and its largest joint change; the hand clearance is the utensil's distance
-from the model hand. The track has no bite warning and no pose has a
-warning.
+from the model hand; the trunk clearance is the utensil's least distance
+from the trunk, recorded → after stage 2 (the head and the table are
+farther). The track has no bite warning. Every pose carries one warning,
+that after the adjustment the spoon still tilts beyond the 15° tolerance
+while carrying (the carry tilt's largest value after stage 2, as the column
+shows); the status does not read it. Both runs print, once, what was weak
+in the tracking: "The clip's first 0.13 s and last 0.00 s could not be
+used." and "4 frames were left out because the hand jumped between them (a
+tracking fault)."
 
 With the clip's hand posture, best first:
 
-| pose | status | reason | mouth gap (mm) | scoop gap (mm) | carry tilt, largest / RMS (°) | change RMS (°) | largest change | hand clearance (mm) |
-|---|---|---|---|---|---|---|---|---|
-| A (-26.1, 19.3, 48.7, 0.0, -19.0, 26.9) | feasible | The recorded movement works with this pose. | 16.8 → 0.0 | 16.8 → 0.0 | 42.1 / 26.4 → 19.6 / 15.3 | 1.42 | 7.93° shoulder lift at 1.93 s | 4.7 |
-| B (-19.9, 5.0, 60.0, 3.7, -34.4, 27.6) | infeasible | The utensil hits the trunk at 0.1 s. | 22.4 → 0.0 | 30.7 → 0.0 | 32.0 / 17.6 → 17.0 / 13.6 | 0.68 | 5.81° wrist side at 4.77 s | 3.4 |
-| C (-32.2, 5.0, 59.2, 5.9, -29.1, 25.6) | infeasible | The utensil hits the trunk at 0.1 s. | 18.5 → 0.0 | 20.8 → 0.0 | 35.9 / 21.3 → 17.7 / 14.8 | 0.93 | 5.97° forearm rotation at 1.93 s | 4.7 |
-| D (-31.0, 16.7, 57.8, 0.0, -18.8, 27.8) | infeasible | The utensil hits the trunk at 0.1 s. | 15.9 → 0.0 | 16.5 → 0.0 | 42.7 / 26.5 → 19.8 / 15.3 | 1.44 | 8.06° shoulder lift at 1.93 s | 4.8 |
+| pose | status | reason | mouth gap (mm) | scoop gap (mm) | carry tilt, largest / RMS (°) | change RMS (°) | largest change | hand clearance (mm) | trunk clearance (mm) |
+|---|---|---|---|---|---|---|---|---|---|
+| A (-27.0, 18.7, 50.9, 0.0, -18.9, 26.0) | feasible | This pose completes the bite when the recorded movement is changed by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift). | 16.3 → 0.0 | 16.3 → 0.0 | 41.8 / 26.6 → 19.4 / 15.3 | 1.44 | 7.90° shoulder lift at 1.93 s | 4.63 | 2.14 → 2.14 |
+| B (-19.9, 5.0, 60.0, 3.7, -34.4, 27.6) | infeasible | The utensil comes within 1.50 mm of the trunk at 0.13 s; the margin is 2 mm. | 22.4 → 0.0 | 30.7 → 0.0 | 32.0 / 17.6 → 17.0 / 13.6 | 0.68 | 5.81° wrist side at 4.77 s | 3.37 | 1.50 → 1.50 |
+| C (-32.2, 5.0, 59.6, 5.8, -29.0, 25.6) | infeasible | The utensil comes within 1.74 mm of the trunk at 0.13 s; the margin is 2 mm. | 18.7 → 0.0 | 20.8 → 0.0 | 35.9 / 21.3 → 17.7 / 14.8 | 0.93 | 5.98° forearm rotation at 1.93 s | 4.79 | 1.74 → 1.74 |
+| D (-31.0, 16.7, 57.8, 0.0, -18.8, 27.8) | infeasible | The utensil comes within 1.96 mm of the trunk at 0.13 s; the margin is 2 mm. | 15.9 → 0.0 | 16.5 → 0.0 | 42.7 / 26.5 → 19.8 / 15.3 | 1.44 | 8.06° shoulder lift at 1.93 s | 4.78 | 1.96 → 1.96 |
 
 With the default hand posture, best first:
 
-| pose | status | reason | mouth gap (mm) | scoop gap (mm) | carry tilt, largest / RMS (°) | change RMS (°) | largest change | hand clearance (mm) |
-|---|---|---|---|---|---|---|---|---|
-| A (-26.1, 19.3, 48.7, 0.0, -19.0, 26.9) | feasible | The recorded movement works with this pose. | 16.8 → 0.0 | 16.8 → 0.0 | 42.1 / 26.4 → 19.6 / 15.3 | 1.42 | 7.93° shoulder lift at 1.93 s | 4.7 |
-| B (-32.2, 5.0, 59.3, 5.9, -28.9, 25.0) | infeasible | The utensil hits the trunk at 0.1 s. | 18.9 → 0.0 | 20.9 → 0.0 | 35.7 / 21.4 → 17.6 / 14.8 | 0.94 | 5.96° forearm rotation at 1.93 s | 4.7 |
-| C (-31.0, 16.7, 57.8, 0.0, -18.8, 27.8) | infeasible | The utensil hits the trunk at 0.1 s. | 15.9 → 0.0 | 16.5 → 0.0 | 42.7 / 26.5 → 19.8 / 15.3 | 1.44 | 8.06° shoulder lift at 1.93 s | 4.8 |
+| pose | status | reason | mouth gap (mm) | scoop gap (mm) | carry tilt, largest / RMS (°) | change RMS (°) | largest change | hand clearance (mm) | trunk clearance (mm) |
+|---|---|---|---|---|---|---|---|---|---|
+| A (-26.3, 19.3, 49.4, 0.0, -19.0, 27.1) | feasible | This pose completes the bite when the recorded movement is changed by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift). | 16.7 → 0.0 | 16.7 → 0.0 | 42.2 / 26.4 → 19.6 / 15.3 | 1.42 | 7.94° shoulder lift at 1.93 s | 4.77 | 2.11 → 2.11 |
+| B (-32.2, 5.0, 59.3, 5.9, -28.9, 25.0) | infeasible | The utensil comes within 1.91 mm of the trunk at 0.13 s; the margin is 2 mm. | 18.9 → 0.0 | 20.9 → 0.0 | 35.7 / 21.4 → 17.6 / 14.8 | 0.94 | 5.96° forearm rotation at 1.93 s | 4.68 | 1.91 → 1.91 |
+| C (-31.0, 16.7, 57.8, 0.0, -18.8, 27.8) | infeasible | The utensil comes within 1.96 mm of the trunk at 0.13 s; the margin is 2 mm. | 15.9 → 0.0 | 16.5 → 0.0 | 42.7 / 26.5 → 19.8 / 15.3 | 1.44 | 8.06° shoulder lift at 1.93 s | 4.78 | 1.96 → 1.96 |
 
-Each hand posture has one feasible pose, the same one; every other pose on
-the short lists hits the trunk at 0.1 s. The eight starts converge on three
-or four poses (the swing at or near its lower bound, the roll near 27°), so
-the short lists are shorter than five. Level 1's search of one condition
-takes hours; this takes seconds because a pose is scored along a movement
-that is already known.
+Each hand posture has one feasible pose, the two 1.9 mm apart at the working
+end; every other pose on the short lists comes within 1.50 to 1.96 mm of the
+trunk at 0.13 s, the clip's first usable instant, under the 2 mm margin. The
+eight starts converge on three or four poses (the swing at or near its lower
+bound, the roll near 26° to 28°), so the short lists are shorter than five.
+Level 1's search of one condition takes hours; this takes seconds because a
+pose is scored along a movement that is already known.
+
+**Before the final review's fixes.** The code before them, run again the
+same day on the same landmarks, gave the same statuses and almost the same
+poses: with either hand the one feasible pose was (-26.1, 19.3, 48.6, 0.0,
+-19.0, 26.8), the same for both, and its sentence was "The recorded movement
+works with this pose.", which said the recorded movement worked when it was
+the adjusted one (the sentence now gives the change); the infeasible poses'
+sentence was "The utensil hits the trunk at 0.1 s.", with no distance and
+the time to a tenth. The feasible poses moved because the track's bite is
+now computed from the movement as the track file keeps it (to six
+decimals), so that a run finding the bite again gets exactly the stored one;
+that moved the scoop point by under 0.001 mm, and the refinement, which is
+sensitive to such differences, ended up to 2.3 mm and 0.8° away for the
+clip hand's A (2.7 mm at the working end) and 0.8 mm and 0.3° for the
+default hand's A; the infeasible poses moved by under 0.01 mm and 0.01°.
+(The tables this section showed before were from an earlier run still, and
+differed from that rerun by up to 0.5 mm in a pose number and 0.1 mm of hand
+clearance.)
 
 ## Video: holders on the test clip
 
-`easybite.video.run.tracked_holder` with a default `HolderRequest()` (the
-example band at the scale fitted to the model hand, 0.57 for this 10.5 cm
-hand; corrected 2026-12-20, this line said 1.00) for every short-listed pose above, on the same
-run. A holder that is built is replayed on the pose's adjusted movement.
-Each holder took 1.4 to 1.7 s. Measured 2026-12-20.
+`easybite holder --result` (`easybite.video.run.tracked_holder`) with the
+default band options (the example band at the scale fitted to the model
+hand, 0.57 for this 10.5 cm hand) for every short-listed pose above, on the
+same run. A holder that is built is replayed on the pose's adjusted
+movement, and its terminal output and `README.txt` say so ("The replay used
+the adjusted movement, which differs from the recorded one by 1.4 degrees
+RMS, at most 8.1 degrees (shoulder lift)."). Each holder took 1.4 to 2.7 s.
+Measured 2026-12-20, after the final review's fixes.
 
-No pose that is feasible for the movement gives a built holder. The one
-feasible pose (A, the same for both hand postures) is refused with either
-hand: its bridge to the band goes into the model hand. Of the seven
-short-listed poses, one holder is built, for pose C with the default hand
-posture, and that pose is infeasible (the utensil hits the trunk at 0.1 s);
-its replay hits the forearm. The search does not yet check that a holder
-can be built for the poses it lists (the design lists that as later work).
+No pose that is feasible for the movement gives a built holder. The
+feasible pose A of each hand posture is refused: its bridge to the band goes
+into the model hand. Of the seven short-listed poses, one holder is built,
+for pose C with the default hand posture, and that pose is infeasible (the
+utensil comes within 1.96 mm of the trunk at 0.13 s); its replay hits the
+forearm. The search does not yet check that a holder can be built for the
+poses it lists (the design lists that as later work), and now says so after
+its table.
 
 With the clip's hand posture:
 
 | pose | holder | reason | warnings | replay |
 |---|---|---|---|---|
-| A (feasible) | refused | The bridge goes 4.5 mm into the model hand, deeper than the band's own overlap (1.8 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 62 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
+| A (feasible) | refused | The bridge goes 4.6 mm into the model hand, deeper than the band's own overlap (1.8 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 63 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
 | B (infeasible) | refused | The bridge goes 2.7 mm into the model hand, deeper than the band's own overlap (1.8 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The pocket is fused to the clip's springy arm: the clip will open less easily, and a strap is recommended. The utensil may sit up to 1.8 mm from the scored pose, because the arm springs open by that much on the hand. The handle seat is 58 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
 | C (infeasible) | refused | The bridge goes 2.9 mm into the model hand, deeper than the band's own overlap (1.8 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The pocket is fused to the clip's springy arm: the clip will open less easily, and a strap is recommended. The utensil may sit up to 1.8 mm from the scored pose, because the arm springs open by that much on the hand. The handle seat is 68 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
 | D (infeasible) | refused | The bridge goes 4.4 mm into the model hand, deeper than the band's own overlap (1.8 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 69 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
@@ -1215,9 +1248,17 @@ With the default hand posture:
 
 | pose | holder | reason | warnings | replay |
 |---|---|---|---|---|
-| A (feasible) | refused | The bridge goes 3.7 mm into the model hand, deeper than the band's own overlap (2.5 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 62 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
+| A (feasible) | refused | The bridge goes 3.6 mm into the model hand, deeper than the band's own overlap (2.5 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 62 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
 | B (infeasible) | refused | The bridge goes 2.9 mm into the model hand, deeper than the band's own overlap (2.5 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The pocket is fused to the clip's springy arm: the clip will open less easily, and a strap is recommended. The utensil may sit up to 2.5 mm from the scored pose, because the arm springs open by that much on the hand. The handle seat is 68 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
-| C (infeasible) | built | The holder was built. | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 69 mm from the band: a long bridge twists the clip harder on the hand. | hits: The holder hits forearm in 1 of 1 replayed movements; the deepest is 3.1 mm, in the load phase (at 0.4 s). |
+| C (infeasible) | built | The holder was built. | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 69 mm from the band: a long bridge twists the clip harder on the hand. | on the adjusted movement (1.4° RMS, at most 8.1°, from the recorded one): The holder hits forearm in 1 of 1 replayed movements; the deepest is 3.1 mm, in the load phase (at 0.53 s in the clip). |
+
+Before the final review's fixes, the same seven holders had the same
+outcomes, with the clip hand's A refused at 4.5 mm (now 4.6 mm, its pose
+having moved; see the search above) and the default hand's A at 3.7 mm (now
+3.6 mm). The built holder's hit was reported "at 0.40 s": the replayed
+movement then started at 0 at the clip's first usable instant (0.13 s), so
+that time was 0.13 s early; it is now 0.53 s, the time in the clip, as every
+other time a user reads.
 
 With `hand_target_mm` at 2 mm, every holder of the earlier short lists
 (three poses for each hand posture, two of them feasible) was refused for
@@ -1233,7 +1274,9 @@ recorded elsewhere in this document. Each was measured once, on this
 project's machine (RTX 5070 Ti, AMD Ryzen 9 9900X), and is quoted in the
 design's final note.
 
-- **Packaging gate.** `tools/video_gate.py` ran the tracker inside easybite's
+- **Packaging gate.** A script, `tools/video_gate.py` (removed from the
+  repository in commit 309b297, once the package's own tracker replaced it),
+  ran the tracker inside easybite's
   own environment (the `video` extra, torch 2.11.0+cu128) on
   `Eating-test.mp4` and compared its joints with the spike's
   `pred_joint_coords` over all 222 frames (28194 joint positions): median
@@ -1263,8 +1306,9 @@ design's final note.
   point is at x −40.7, y 55.5, z 155.6 mm in the palm frame
   (`bite.food_point_in_palm_mm`): 15.6 cm toward the thumb, for a hand
   10.5 cm long. Of all the holders built or refused on this clip (here and
-  in the two sections around this one), the handle's seat is 58 to 72 mm
-  from the band.
+  in the two sections around this one), the handle's seat is 58 to 71 mm
+  from the band (58 to 72 mm before the final review's fixes, whose fresh
+  tracks gave other poses).
 
 ## Video: tracking fewer frames
 
@@ -1284,6 +1328,13 @@ folder assembled by `tools/video_models_from_spike.py`:
 The times and the memory below are from what `easybite track` printed (the
 tracker's own line) and from timing the whole command; every other figure in
 this section is printed by `tools/video_fewer_frames.py` with the line above.
+The two tracks were made again the same day, after the final review's fixes
+(the first pair was not kept; the tracker's code did not change), and every
+figure below but the times is from that second pair. The tracker's
+run-to-run differences on the GPU moved the comparison's figures by at most
+0.11° and 0.03 mm from the first pair's; the short lists changed more (see
+the table and the last paragraph). The second pair took 145 s and 63 s to
+track, with other work running on the computer.
 
 | frames a second | frames tracked | tracking (the tracker's own line) | the whole command | GPU peak memory (allocated tensors only; the card's whole use is higher) |
 |---|---|---|---|---|
@@ -1297,8 +1348,8 @@ compares them at the 216 instants both cover (0.13 s to 7.33 s):
 
 | difference | median | 95th percentile | largest | allowed |
 |---|---|---|---|---|
-| palm orientation | 0.75° | 2.63° | **28.77° at 0.13 s** | under 2° |
-| wrist-to-mouth vector | 1.18 mm | 9.11 mm | **101.18 mm at 0.13 s** | under 5 mm |
+| palm orientation | 0.76° | 2.65° | **28.78° at 0.13 s** | under 2° |
+| wrist-to-mouth vector | 1.19 mm | 9.10 mm | **101.15 mm at 0.13 s** | under 5 mm |
 
 The largest differences are at the clip's start, in the camera cut. At 30
 frames a second the cut is one frame step: the wrist moves 7.56 m/s relative
@@ -1306,10 +1357,10 @@ to the mouth, above `max_hand_speed_m_s` (4 m/s), and the four frames before
 it are left out. At 12 frames a second the same jump is spread over 0.1 s, so
 it is 2.51 m/s and nothing is left out: the 12-frame movement starts in the
 cut's other framing. Leaving out the clip's first 0.30 s (`--skip-start 0.30`), the rule still fails: the
-palm differs by up to 4.12° (at 5.90 s, on the way back down; 16 of 211
+palm differs by up to 4.05° (at 5.90 s, on the way back down; 16 of 211
 instants at 2° or more) and the wrist-to-mouth vector by up to 12.41 mm (at
 5.30 s; 22 of 211 instants at 5 mm or more). At the 30-frame track's mouth instant
-(4.77 s) the two differ by 1.48° and 5.03 mm, and by up to 1.81° and 5.15 mm
+(4.77 s) the two differ by 1.37° and 5.02 mm, and by up to 1.84° and 5.14 mm
 over its mouth window (4.62 s to 4.92 s).
 
 What a user would see differ:
@@ -1326,33 +1377,50 @@ What a user would see differ:
 | carry finger posture | index PIP 33°, little MCP 9° | index PIP 40°, little MCP 1° (no angle more than 8° apart) |
 | wrist to mouth fit error at the mouth instant | 8.1 mm | 0.9 mm |
 | camera drift (roll, tilt, pan) | 1.0°, 2.9°, 5.0° | 0.9°, 2.8°, 4.6° |
-| the search's short list (spoon, the clip's hand) | A, B, C feasible; D infeasible (hits the trunk at 0.1 s) | A, B, C infeasible: the working end stays 14, 19 and 23 mm from the scoop |
+| the search's short list (spoon, the clip's hand) | A, B feasible; C infeasible (comes within 1.78 mm of the trunk at 0.13 s) | A, B, C infeasible: the utensil goes 13.50, 18.29 and 16.19 mm into the trunk at 0.60, 0.60 and 0.40 s |
 
-The two first poses' working ends are 15.3 mm apart. With fewer frames the
+The two first poses' working ends are 15.9 mm apart. With fewer frames the
 tracker's jump at the cut is no longer caught, and the bite is read from the
 wrong part of the clip. Tracking every frame stays the default. `--sample-fps
 12` halves the time, but on this clip its instants, its scoop point and its
 short list were wrong, so its results cannot be trusted.
+
+Before the final review's fixes, the 12-frame short list read "The working
+end stays 14 mm (19, 23 mm) from the scoop however the movement is
+adjusted." That was not true: stage 2 then never adjusted the movement's
+first and last instants, and the load instant was the first one (0.00 s).
+It now adjusts a load or mouth instant at either end like any other, and
+the working end reaches the scoop (pose A: 14.09 mm → 0.00 mm); the poses
+fail instead on the trunk, which the utensil already passes into on the
+recorded movement in the cut's frames (pose A: 9.15 mm deep at 0.60 s) and
+more after the adjustment (13.50 mm). The first pair's 30-frame short list
+was A, B, C feasible and D infeasible ("hits the trunk at 0.1 s"); the
+second pair's has two feasible poses (above).
 
 **The fresh 30-frame track against the committed landmarks.** The track above
 was made by the package's tracker; the committed landmarks
 (`tests/data/video/eating_test_landmarks.json`) by the spike, which Task 13's
 backend reproduces to 0.027 mm median, 0.59 mm largest. Everything `track`
 prints is the same but the wrist-to-mouth error at the mouth instant (8.1 mm
-here, 8.2 mm there) and the camera drift, which the landmarks do not have.
-The search's short list differs: here three poses are feasible, there one
-(the same first pose, A, within 0.3 mm and 0.2° in every number). Poses B and
-C here keep 2.2 and 2.4 mm from the trunk at the clip's first instant; the
-committed landmarks' B, C and D keep 1.5 to 2.0 mm there and so "hit the
-trunk at 0.1 s" (`bite.collision_margin_mm` is 2 mm). Whether a pose counts
-as hitting the trunk at the clip's first instant turns on fractions of a
-millimetre. Holders for the three feasible poses here, with the example band
-at its suggested scale: with the clip's hand all three are refused (the
-bridge goes 4.5 to 4.6 mm into the model hand); with the default hand A and B
-are refused (3.7 and 2.7 mm) and C is built (its handle seat 72 mm from the
-band), but its replay hits the forearm,
-3.6 mm deep, in the load phase at 0.67 s. As on the committed landmarks, no
-pose that fits the movement gives a holder that builds and clears the body.
+here, 8.2 mm there), the camera drift, which the landmarks do not have, and
+the line naming the landmarks file written beside the track.
+The search's short list differs: here two poses are feasible, there one
+(the first pose, A, the same within 0.6 mm and 1.4° in every number, its
+working end 0.5 mm away). Pose B here keeps 2.43 mm from the trunk at the
+clip's first instant, and pose A 2.08 mm; the committed landmarks' B, C and
+D keep 1.50, 1.74 and 1.96 mm there, and this track's C 1.78 mm, so they
+"come within" the 2 mm margin (`bite.collision_margin_mm`). Whether a pose
+counts as hitting the trunk at the clip's first instant turns on fractions
+of a millimetre. Holders for the two feasible poses here, with the example
+band at its suggested scale (`easybite holder --track` with `--hand-posture
+clip`, then `default`): all four are refused, the bridge going 4.7 and
+3.9 mm into the model hand with the clip's hand and 3.3 and 2.6 mm with the
+default hand (handle seats 64 and 71 mm from the band). With the first pair,
+the default hand's third feasible pose had built, and its replay hit the
+forearm, 3.6 mm deep, in the load phase ("at 0.67 s", 0.13 s early: the
+replay's times did not then start at the clip's first usable instant). As on
+the committed landmarks, no pose that fits the movement gives a holder that
+builds and clears the body.
 
 ## Video: tests with people
 

@@ -824,31 +824,35 @@ point) under "Video: numbers from the build".
 
 - **Holders.** No pose that fits the test clip's movement gives a holder
   that builds and clears the body. On the committed landmarks the search
-  (about 2 s) finds one feasible pose, the same for both hand postures; of
-  the seven short-listed poses (both hand postures), six holders are refused
-  because the bridge would pass 2.7 to 4.5 mm into the model hand, and the
-  one that builds belongs to an infeasible pose and hits the forearm by
-  3.1 mm in the load phase ("Video: holders on the test clip"). On a fresh
-  30-frame track (Task 14) three poses are feasible; with the clip's hand all
-  three holders are refused for the bridge (4.5 to 4.6 mm), with the default
-  hand two are refused (3.7 and 2.7 mm) and one builds but hits the forearm,
-  3.6 mm deep, in the load phase ("Video: tracking fewer frames"). The
-  child's hand is 10.5 cm long and the food point lies 15.6 cm toward the
-  thumb from the palm's centre, so the handle's seat is beyond the thumb,
-  58 to 72 mm from the band, and the example band, scaled to 0.57 for that
+  (about 2 s) finds one feasible pose for each hand posture (the two 1.9 mm
+  apart at the working end); of the seven short-listed poses (both hand
+  postures), six holders are refused because the bridge would pass 2.7 to
+  4.6 mm into the model hand, and the one that builds belongs to an
+  infeasible pose and hits the forearm by 3.1 mm in the load phase, at
+  0.53 s, on its adjusted movement ("Video: holders on the test clip"). On a
+  fresh 30-frame track (made again after the final review) two poses are
+  feasible, and all four of their holders (both hand postures) are refused
+  for the bridge (2.6 to 4.7 mm) ("Video: tracking fewer frames"; the first
+  fresh track had three feasible poses, one of whose holders built and hit
+  the forearm). The child's hand is 10.5 cm long and the food point lies
+  15.6 cm toward the thumb from the palm's centre, so the handle's seat is
+  beyond the thumb, 58 to 71 mm from the band, and the example band, scaled
+  to 0.57 for that
   hand, is 1.4 mm thick in places. The search does not check that a holder
   can be built (section 8 lists it as later work); on this clip that check
   is what stands between a feasible pose and a usable holder.
-- **Status at the clip's first instant.** Which short-listed poses "hit the
-  trunk at 0.1 s" turns on fractions of a millimetre at the clip's first
-  usable instant, where the child is bent over the bowl: the committed
-  landmarks' poses B to D keep 1.5 to 2.0 mm from the trunk there (hits,
-  under the 2 mm margin), the fresh track's B and C 2.2 and 2.4 mm
-  (feasible), with landmarks that agree to 0.59 mm.
+- **Status at the clip's first instant.** Which short-listed poses "come
+  within" the 2 mm margin of the trunk at 0.13 s turns on fractions of a
+  millimetre at the clip's first usable instant, where the child is bent
+  over the bowl: the committed landmarks' poses B to D keep 1.50 to 1.96 mm
+  from the trunk there (infeasible), the fresh track's B 2.43 mm (feasible)
+  and its C 1.78 mm (infeasible), with landmarks that agree to 0.59 mm. The
+  sentences now give the distance, so a shortfall of hundredths reads as
+  one.
 - **The clip itself.** It starts with a camera cut (the first 0.10 s, four
   frames) and a first mouthful taken bent over the bowl before the tracked
-  bite. Most remaining "hits the trunk at 0.1 s" and "hits the head"
-  results come from that opening second. Trimming a clip to one bite
+  bite. Most remaining "comes within ... of the trunk at 0.13 s" results
+  come from that opening second. Trimming a clip to one bite
   (`--start`, `--end`) is the user's job, as section 2 says; `docs/video.md`
   says so where a user films and tracks.
 - **Smoothing.** Retargeting's smoothing rounds off a sharp turn: on a
@@ -877,14 +881,16 @@ point) under "Video: numbers from the build".
   67 mm median, 71 mm at the mouth.)
 - **Fewer frames (Task 14, 7.2.3): fails; `sample_fps` stays 30.** Between
   the clip tracked at 30 and at 12 frames a second, over the 216 instants
-  both cover, the palm differs by up to 28.77° and the wrist-to-mouth vector
-  by up to 101.18 mm, both at 0.13 s (2° and 5 mm allowed). At 12 frames a
+  both cover, the palm differs by up to 28.78° and the wrist-to-mouth vector
+  by up to 101.15 mm, both at 0.13 s (2° and 5 mm allowed; from the second
+  pair of tracks, made after the final review). At 12 frames a
   second the camera cut's jump is spread over 0.1 s (2.51 m/s, under the
   4 m/s limit), so no frame is left out and the movement starts in the cut's
   other framing; the load instant moves to 0.00 s, the scoop point 69 mm,
-  and the search finds no feasible pose. Leaving out the first 0.30 s, the
-  largest differences are still 4.12° (5.90 s) and 12.41 mm (5.30 s), and
-  5.03 mm at the mouth instant. Tracking took 137 s at 30 and 61 s at 12.
+  and the search finds no feasible pose (each listed pose goes 13 to 18 mm
+  into the trunk in the cut's frames). Leaving out the first 0.30 s, the
+  largest differences are still 4.05° (5.90 s) and 12.41 mm (5.30 s), and
+  5.02 mm at the mouth instant. Tracking took 137 s at 30 and 61 s at 12.
   `tools/video_fewer_frames.py` repeats the comparison.
 
 ### Built differently from the sections above
@@ -970,8 +976,11 @@ Names, files and settings:
     scene without a dish); `src/easybite/evaluate.py` writes `no_dish` only
     when it is true; `holder/replay.py` has a second sentence for a clear
     replay without a dish; `holder/output.py` writes `table_estimated` and
-    its sentence for a holder on a track (5.9). Level 1's own results and
-    files are unchanged (checked byte for byte when those changes were made).
+    its sentence for a holder on a track (5.9), and, when the video code
+    passes it what a video run says (after the final review), the `video`
+    key and its README lines. Level 1's own results and files are unchanged
+    (checked byte for byte when those changes were made, and again after the
+    final review).
 12. A saved video result keeps a copy of the track file (`track.json`) beside
     `result.json` and `report.html`, checked by its SHA-256, so it can be
     reopened from its folder alone (`holder --result`).
@@ -1000,5 +1009,38 @@ Names, files and settings:
     License; the Apache-2.0 that section 3 gives it is not stated by any file
     `track-setup` fetches. YOLOX's Apache-2.0 is as its source states. Both
     are flagged as unconfirmed in `NOTICE` and `docs/video.md` until the owner
-    confirms them; `easybite track-setup` itself (`video/setup.py`) still
-    prints Apache-2.0 for both without a flag.
+    confirms them. Since the final review `easybite track-setup` asks for the
+    body model under the SAM License, saying that the design believed it to
+    be Apache-2.0 and that this is not confirmed, and asks for the detector
+    under Apache-2.0 "as its source states; not yet confirmed by easybite's
+    owner".
+
+### After the final review (2026-12-20)
+
+The final whole-branch review's findings were fixed in one wave. What
+changed in behaviour, one line each:
+
+- A feasible pose's sentence gives its own change ("This pose completes the bite when the recorded movement is changed by R degrees RMS, at most M degrees (JOINT)."); nothing says the recorded movement works as recorded.
+- A holder built with `--track` or from a video result says, in the terminal, `README.txt` and `holder.json` (`"video"`), that its replay used the adjusted movement and how far that is from the recorded one; it gives the `score --track` command with the run's options, drops the "solved" weight note and ends with the claims. Level 1 holders are byte for byte as before.
+- `track-setup` asks for the body model under the SAM License and flags both unconfirmed licences.
+- Every time a user reads is clip time: the replay's hit times now start at the clip's first usable instant (the test clip's forearm hit moved from "0.40 s" to 0.53 s).
+- A load or mouth instant at the movement's first or last instant (or in a window there) is adjusted by stage 2 like any other; an end instant outside the bite keeps no change.
+- The bite is always found again with the run's own settings (identical to the stored bite at the defaults, because a track's bite is now computed from the movement as the file keeps it); `--set` keys that shaped the track before the bite are refused with `--track`.
+- What was weak in the tracking (person missed in frames, proportions that fell back, time trimmed, frames left out as jumps, camera turning) is printed once by `score`, `search` and `holder` with `--track` and kept in `result.json` (`tracking_warnings`), `report.html` and `holder.json`, in the words `track` prints.
+- A hit on the trunk or the head gives its distance (or depth) and the margin; clearances and gaps are shown to two decimals rounded down, and `result.json`'s clearances likewise.
+- A carry tilt or an approach to the mouth that the adjusted movement still leaves beyond its limit is a warning on the pose; the status does not read it (what "feasible" means is the owner's decision).
+- A hand that jumps about throughout a clip (no run between jumps as long as `min_run_s`) is refused instead of switching the jump rule off.
+- `track` writes the tracker's landmarks beside `--out` before the fit can refuse, says so, and takes `--start` and `--end` on a landmarks or track file; a track file tracked again keeps its typed camera pitch and proportions unless new ones are typed, and says which.
+- Sentences no longer round onto their limits or name a time before the clip (the gap to a tenth, the lost time to a hundredth); pose numbers are given to a tenth in words.
+- The search's table is followed by "Holders are not checked here; a feasible pose may still be refused when built."
+- `tools/video_models_from_spike.py` removes what it made for a source whose files do not match.
+
+On the test clip, the statuses are as before (one feasible pose for each
+hand posture; every other listed pose under the trunk's margin at 0.13 s;
+no holder of a feasible pose builds); the feasible poses moved by up to
+2.3 mm and 0.8° through the refinement's sensitivity to the bite's
+sixth-decimal change, so the two hand postures' poses are no longer the same
+one. In the fewer-frames record the verdict is unchanged; the 12-frame
+search's false "stays 14 mm from the scoop however the movement is
+adjusted" is now a hit on the trunk, and the second 30-frame track has two
+feasible poses whose holders are all refused.

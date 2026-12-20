@@ -426,9 +426,12 @@ pose A at every scale tried (see that file).
 easybite can also take the movement from the person instead of inventing it:
 you film a short phone clip of them eating one bite with their own utensil,
 `easybite track` follows their upper body and hand in it, and `easybite
-search`, `score` and `holder` with `--track` find and build a holder pose
-for that recorded movement. Tracking needs an NVIDIA graphics card and the
-optional video packages (`uv sync --extra video`, several gigabytes), and
+search`, `score` and `holder` with `--track` find a holder pose for that
+recorded movement and build its holder. Each pose is judged on the recorded
+movement and on the smallest change to it that completes the bite with the
+new utensil (every pose says how much the movement had to change), and a
+holder is replayed on that adjusted movement. Tracking needs an NVIDIA
+graphics card and the optional video packages (`uv sync --extra video`, several gigabytes), and
 `easybite track-setup` downloads the tracker's files from Meta and OpenMMLab
 under their own licences, which you accept yourself. Everything after
 tracking runs without a graphics card, on a track file. It is new and has

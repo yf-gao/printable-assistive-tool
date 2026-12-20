@@ -9,7 +9,9 @@ holder should fix a utensil to the palm so that the utensil's working end
 goes where the food went in the clip: to the place the food was taken from
 and to the mouth, level on the way. The pose it finds can then be built into
 a holder as in the README's "Make a holder", and the holder is replayed on
-the person's own movement.
+the person's movement as easybite adjusted it to the pose (the smallest
+change that completes the bite with the new utensil; every report says how
+much it changed).
 
 The utensil in the clip is not tracked. The clip is used for how the hand and
 body move, not for how the old utensil was held.
@@ -76,11 +78,11 @@ them, and you accept each licence yourself:
 |---|---|---|
 | the SAM 3D Body weights, and the `sam_3d_body` code | Meta: `facebook/sam-3d-body-dinov3` on Hugging Face, `facebookresearch/sam-3d-body` on GitHub | SAM License (the `LICENSE` files fetched with them) |
 | the DINOv3 backbone's code | Meta: `facebookresearch/dinov3` on GitHub | DINOv3 License (the `LICENSE.md` fetched with it) |
-| the MHR body model (`mhr_model.pt`) | Meta, in the same Hugging Face repository as the weights | Apache-2.0 as easybite's design document states it, **not confirmed**: that repository's only licence file is the SAM License, and the project's owner has not yet confirmed it |
+| the MHR body model (`mhr_model.pt`) | Meta, in the same Hugging Face repository as the weights | SAM License, the only licence file in that repository; `track-setup` asks for it under the SAM License. easybite's design document believed it to be Apache-2.0: that is **not confirmed** |
 | the YOLOX person detector | OpenMMLab (download.openmmlab.com) | Apache-2.0 as its source states, **not yet confirmed** by the project's owner |
 
-`track-setup` itself lists the body model and the detector under Apache-2.0
-without this flag; read what each comes with before you accept.
+`track-setup` says the same under each licence it asks for; read what each
+comes with before you accept.
 
 Neither SAM License nor DINOv3 License is an open-source licence like
 easybite's own; read both before you accept them. First, log in to Hugging
@@ -99,8 +101,13 @@ uv run easybite track-setup
 The tracker's files are not part of easybite. They come from Meta and OpenMMLab under these licences; read each one before you accept it.
 ```
 
-Then, for each licence, it gives its web address and what it covers, and
-asks `Do you accept the SAM License? [y/N]`. Anything but `y` stops it, and
+Then, for each licence, it gives its web address and what it covers, with a
+sentence under anything whose licence easybite has not confirmed ("easybite's
+design believed the MHR body model to be under Apache-2.0; that is not
+confirmed, and its repository's only licence file is the SAM License." and,
+under the detector, "Apache-2.0 as its source states; not yet confirmed by
+easybite's owner."), and asks `Do you accept the SAM License? [y/N]`.
+Anything but `y` stops it, and
 nothing is downloaded. Everything is fetched at a fixed version and checked
 before it is kept: the two code folders by a fingerprint over all their
 files, the detector, the weights, their settings file and the body model
@@ -135,8 +142,8 @@ decides what comes out.
   if it holds more. easybite looks for one bite and does not cut a clip into
   bites. On the project's test clip the child first takes a mouthful bent
   over the bowl, in the opening second, before the bite that was tracked;
-  the search's "hits the trunk at 0.1 s" results on that clip are in that
-  opening second, not in the bite. The clip also starts with a tenth of a second in another
+  the search's "comes within 1.50 mm of the trunk at 0.13 s" results on that
+  clip are in that opening second, not in the bite. The clip also starts with a tenth of a second in another
   camera framing (a cut), which easybite has to leave out (below).
 - **Hold the phone upright**: its edge level, not tilted to one side.
   easybite takes the phone's level edge as horizontal to find which way is
@@ -163,15 +170,27 @@ uv run easybite track my-clip.mp4 --height 115 --out my-track.json
 cannot stand, your best estimate of it). It sets the model's size; the clip
 sets its shape. `--arm left` tracks a left-handed eater (the right arm is the
 default). `--start 2.5 --end 9` tracks only that part of the clip. Tracking
-the test clip's 222 frames took 137 s on an RTX 5070 Ti; you see `Tracking
-frame 1 of 222`, and so on, as it goes, and Ctrl+C stops it.
+the test clip's 222 frames took 137 s on an RTX 5070 Ti (145 s with other
+work running on the computer); you see `Tracking frame 1 of 222`, and so on,
+as it goes, and Ctrl+C stops it.
+
+Before anything else, `track` writes what the tracker found, the
+**landmarks**, beside the track file: `my-track.landmarks.json` for
+`--out my-track.json`. If the clip is then refused (no bite found, too few
+frames with the person, a gap), the refusal ends with "The tracker's
+landmarks are kept in my-track.landmarks.json and can be given to 'easybite
+track' in place of the clip.": run `easybite track` again on that file, with
+`--start` and `--end` (times in the clip, as before) to choose the part to
+use, in seconds instead of minutes. The landmarks file is personal data like
+the track file (below).
 
 `--sample-fps 12` tracks 12 frames a second instead of every frame. It took
 61 s instead of 137 s on the test clip, but it **failed the test** that it
 must give the same movement, and its results were wrong: it missed the
 camera cut at the start, put the moment the food was taken up inside the
 cut, moved the place the food was taken from by 69 mm, and its search found
-no pose that works ("Video: tracking fewer frames" in
+no pose that works: every pose it listed goes 13 to 18 mm into the trunk in
+that opening second ("Video: tracking fewer frames" in
 [validation.md](validation.md)). Its instants and poses cannot be trusted:
 keep the default, every frame.
 
@@ -179,7 +198,8 @@ What `track` printed for the test clip, `Eating-test.mp4` (child, 115 cm,
 right arm):
 
 ```
-Tracked 222 frames in 137 s; the GPU's peak memory was 3.39 GiB, counting allocated tensors only.
+Tracked 222 frames in 145 s; the GPU's peak memory was 3.39 GiB, counting allocated tensors only.
+Wrote the tracker's landmarks to my-track.landmarks.json.
 The person was found in 100% of the 222 frames.
 Camera pitch: 12.5 degrees down, measured from the person.
 A lean toward or away from the camera is measured from the person's most upright moment.
@@ -216,10 +236,13 @@ Range of wrist_side: -8 to 23 degrees.
 Load instant: 1.27 s.
 Mouth instant: 4.77 s.
 Table: 14.0 cm above the hips, just under the lowest point the hand or the food reached over it.
-Trimmed: 0.13 s at the start and 0.00 s at the end of the clip, which could not be used.
+The clip's first 0.13 s and last 0.00 s could not be used.
 4 frames were left out because the hand jumped between them (a tracking fault).
 Wrote my-track.json
 ```
+
+(The first line is the tracker's own and goes to the error stream; the
+landmarks line is printed before the clip is worked out.)
 
 Line by line:
 
@@ -228,7 +251,9 @@ Line by line:
   only N% of the frames; at least 80% are needed."), and so is a clip where
   the person is lost for more than half a second ("The person is lost for
   N s at T s; trim the clip with --start and --end."). Film again, or
-  trim to the part where the person is in view.
+  trim to the part where the person is in view. Under 100%, a warning at the
+  end says how many frames were missed ("The person was not found in N of
+  the M frames.").
 - **Camera pitch**: how far the phone looked down. It is worked out from the
   moments when the person sits most upright, so **a lean toward or away from
   the camera is measured from that moment**: someone who stoops forward the
@@ -236,8 +261,8 @@ Line by line:
   on a stand with a level), give it with `--camera-pitch DEG`.
 - **Camera drift**: how far the phone turned during the clip, roughly
   measured from the background. Nothing is corrected with it. Above 5° of
-  roll or tilt you get "Warning: the camera turned N degrees during the
-  clip; the spill check is less sure.": the check that the food stays level
+  roll or tilt you get "The camera turned N degrees during the clip; the
+  spill check is less sure." at the end: the check that the food stays level
   depends on knowing which way is up. Film again with the phone steadier, or
   on a stand.
 - **Body ...**: the person's proportions as fractions of their height, and
@@ -246,8 +271,10 @@ Line by line:
   finger; `mouth_up` and `mouth_forward` are where the mouth is, above and in
   front of the midpoint between the shoulders. A length that differs from
   the usual one for that height by more than 35% (for the mouth, by more
-  than 6% of the height) is not trusted: it is replaced by the usual one and
-  the line ends "(fell back to the default)". If you know the person's real
+  than 6% of the height) is not trusted: it is replaced by the usual one,
+  the line ends "(fell back to the default)", and a warning at the end names
+  it ("The body proportion forearm measured from the clip was not trusted;
+  the usual value for the height is used."). If you know the person's real
   length, type it: `uv run easybite track my-track.json --set
   body.forearm=0.16 --out my-track-2.json` (the length divided by the
   height; that line then ends "(typed)"). Proportions are measured from a
@@ -296,10 +323,12 @@ Line by line:
   touching a table that is not there. On the test clip it was set by the
   forearm at the elbow, only 2 mm past that assumed edge, so it could easily
   have come out different.
-- **Trimmed**: time at the start or end of the clip that could not be used,
-  because the person was not found there or its frames were left out. The
-  movement starts and ends where the usable part does; if the bite itself
-  was cut, film again with more time around it.
+- **The clip's first ... and last ... could not be used**: time at the start
+  or end of the clip that could not be used, because the person was not
+  found there or its frames were left out. The movement starts and ends
+  where the usable part does; if the bite itself was cut, film again with
+  more time around it. Times everywhere stay times in the clip: the movement
+  above starts at 0.13 s.
 - **Frames left out because the hand jumped**: between these frames the
   tracked hand moved faster than 4 m/s relative to the mouth, faster than a
   hand moves. That is a tracking fault (on the test clip, a camera cut in
@@ -307,19 +336,30 @@ Line by line:
   jump are left out. A few frames at the very start or end are harmless. If
   frames are left out in the middle of the bite, look at the clip there: a
   blur, a hand hidden behind the dish or the other hand, or a cut. Film
-  again if the bite itself is affected.
-- After these come the bite's own warnings, if any.
+  again if the bite itself is affected. If the hand jumps about all through
+  the clip, so that no stretch between two jumps lasts 0.2 s, the clip is
+  refused: "The tracked hand jumps about throughout the clip (N jumps); the
+  tracking cannot be used. Film again with the whole arm and hand in view."
+- These last lines, the warnings about the tracking, are the same sentences
+  `search`, `score` and `holder` print for this track, under "About the
+  tracking:", and keep in their files: whoever opens the track file later
+  sees them too. After them come the bite's own warnings, if any.
 
 If the hand never comes near the mouth, the clip is refused: "No bite was
 found in the clip: the hand never comes near the mouth. Trim it with --start
 and --end."
 
 **Tracking again without the tracker.** `easybite track` also takes a track
-file in place of a clip and works everything out again from the landmarks it
-keeps, on the processor, in a few seconds: for the other arm (`--arm left`),
-a camera angle you know (`--camera-pitch`), a proportion you measured
-(`--set body.KEY=VALUE`), or another height (`--height`). `--start`, `--end`
-and `--sample-fps` need the clip itself.
+file, or the landmarks file written beside it, in place of a clip and works
+everything out again from the landmarks, on the processor, in a few
+seconds: for the other arm (`--arm left`), a camera angle you know
+(`--camera-pitch`), a proportion you measured (`--set body.KEY=VALUE`),
+another height (`--height`), or only part of the clip (`--start`, `--end`,
+in seconds of the clip; times stay the clip's). A track file keeps the
+camera angle and the proportions that were typed when it was made, unless
+you type new ones, and `track` says which it kept ("Kept from my-track.json,
+as typed when it was made: camera pitch 12.0 degrees, body.forearm=0.16.").
+`--sample-fps` and `--backbone` need the clip itself.
 
 ## The track file
 
@@ -328,7 +368,10 @@ the tracker (the landmarks, the proportions, the movement, the bite). Every
 other command takes it with `--track`. Its keys are listed in
 [files.md](files.md).
 
-**Treat a track file as personal data.** It holds no pictures and no face
+**Treat a track file as personal data**, and so the landmarks file beside
+it, every result folder (it holds a copy of the track, `track.json`, and
+the person's proportions in `result.json`'s `config`) and every holder's
+`holder.json` built from one. A track file holds no pictures and no face
 shape, but it is a record of how one person moves: their proportions, their
 hand's posture and every joint angle through a bite. Keep it, and the clip,
 as you would keep a clinical note, and share them only with people the
@@ -346,8 +389,8 @@ and without the video packages:
 uv run easybite track tests/data/video/eating_test_landmarks.json --height 115 --out my-track.json
 ```
 
-It prints the lines above, without the first one and the camera drift (not
-measured for that file), and with 8.2 mm at the mouth instant; it took 3 s.
+It prints the lines above, without the first two and the camera drift (not
+measured for that file), and with 8.2 mm at the mouth instant; it took 2 s.
 
 ## Search for poses: `easybite search --track`
 
@@ -369,21 +412,28 @@ own utensil's STL work as without a clip. It printed (poses B to D cut):
 ```
 pose  mouth gap mm (recorded / adjusted)  carry tilt deg, recorded (RMS / largest)  change deg (RMS / largest)  hand clearance mm  status
 ----  ----------------------------------  ----------------------------------------  --------------------------  -----------------  ----------
-A     17 / 0                              26 / 42                                   1.4 / 7.9                   4.6                feasible
-B     22 / 0                              18 / 32                                   0.7 / 5.8                   3.4                infeasible
-C     19 / 0                              21 / 36                                   0.9 / 6.0                   4.8                infeasible
-D     16 / 0                              26 / 43                                   1.4 / 8.1                   4.8                infeasible
+A     16 / 0                              27 / 42                                   1.4 / 7.9                   4.63               feasible
+B     22 / 0                              18 / 32                                   0.7 / 5.8                   3.37               infeasible
+C     19 / 0                              21 / 36                                   0.9 / 6.0                   4.79               infeasible
+D     16 / 0                              26 / 43                                   1.4 / 8.1                   4.78               infeasible
 
-A: toward fingers -26.09639866339373 mm, out of palm 19.260329121978664 mm, toward thumb 48.592434245352116 mm, swing toward fingers 0.0°, tilt up -19.024496582783684°, roll 26.77711458471054°
-  --pose=-26.09639866339373,19.260329121978664,48.592434245352116,0.0,-19.024496582783684,26.77711458471054
-  The recorded movement works with this pose.
-  recorded: mouth gap 16.8 mm, scoop gap 16.8 mm, mouth cone 29 deg, tilt at the mouth 22 deg, carry tilt RMS 26 deg, carry tilt largest 42 deg, trunk clearance 2.2 mm, head clearance 26.0 mm, table clearance 43.4 mm
-  adjusted: mouth gap 0.0 mm, scoop gap 0.0 mm, mouth cone 29 deg, tilt at the mouth 15 deg, carry tilt RMS 15 deg, carry tilt largest 20 deg, trunk clearance 2.2 mm, head clearance 26.0 mm, table clearance 43.4 mm
+Holders are not checked here; a feasible pose may still be refused when built.
+
+A: toward fingers -27.0 mm, out of palm 18.7 mm, toward thumb 50.9 mm, swing toward fingers 0.0°, tilt up -18.9°, roll 26.0°
+  --pose=-27.00090504544183,18.72258090931192,50.915769455024275,0.0,-18.896669694469228,25.951584086474124
+  This pose completes the bite when the recorded movement is changed by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift).
+  recorded: mouth gap 16.32 mm, scoop gap 16.32 mm, mouth cone 29 deg, tilt at the mouth 22 deg, carry tilt RMS 27 deg, carry tilt largest 42 deg, trunk clearance 2.14 mm, head clearance 25.16 mm, table clearance 45.40 mm
+  adjusted: mouth gap 0.00 mm, scoop gap 0.01 mm, mouth cone 29 deg, tilt at the mouth 15 deg, carry tilt RMS 15 deg, carry tilt largest 19 deg, trunk clearance 2.14 mm, head clearance 25.16 mm, table clearance 45.40 mm
   change to the movement: RMS 1.4 deg, largest 7.9 deg (shoulder lift at 1.9 s)
+  - After the adjustment the spoon still tilts up to 19 degrees while carrying; the limit is 15.
 
 B: ...
-  The utensil hits the trunk at 0.1 s.
+  The utensil comes within 1.50 mm of the trunk at 0.13 s; the margin is 2 mm.
 ...
+
+About the tracking:
+- The clip's first 0.13 s and last 0.00 s could not be used.
+- 4 frames were left out because the hand jumped between them (a tracking fault).
 
 These results come from a model that uses typical condition values which have not been validated on people with these conditions. This is not a medical device and does not replace an occupational therapist.
 The numbers say how well the pose fits the tracked movement, not the person: a phone tracker places the hand to within centimetres.
@@ -409,32 +459,59 @@ Every pose has two sets of numbers, and they are always labelled:
   joint, with which joint and when.
 
 The adjusted movement is easybite's guess at how the person would move with
-the new holder. It is never shown as if it were the recorded one.
+the new holder. It is never shown as if it were the recorded one: a
+feasible pose's sentence always says how much the recorded movement had to
+change ("This pose completes the bite when the recorded movement is changed
+by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift)."), and a holder
+says that its replay used the adjusted movement.
 
 The columns: **mouth gap** (how far the working end is from the mouth at the
 mouth instant, recorded and adjusted); **carry tilt** (how far the food side
 tips from level while carrying and at the mouth, recorded); **change**;
 **hand clearance** (how far the utensil keeps from the model hand); and
-**status**. Under the table, each pose's six numbers, its `--pose` option,
-its status in a sentence, both sets of numbers (with the scoop gap, how far
-into the mouth it comes off straight ahead, and the clearances to the trunk,
-head and estimated table) and its warnings.
+**status**. A search's table is followed by "Holders are not checked here; a
+feasible pose may still be refused when built." Under the table, each pose's
+six numbers (to a tenth; its `--pose` option has them exactly), its status
+in a sentence, both sets of numbers (with the scoop gap, how far into the
+mouth it comes off straight ahead, and the clearances to the trunk, head and
+estimated table) and its warnings. The gaps and the clearances are shown to
+two decimals, rounded down, so that a clearance under the 2 mm margin never
+shows as 2.00. Then, once for the run, what was weak in the tracking
+("About the tracking:", the same sentences `track` printed), when anything
+was.
 
 ### The status
+
+The status is decided by exactly these rules, all on the adjusted movement:
 
 - **feasible**: after the adjustment the working end is within 5 mm of the
   mouth and of the scoop point, the utensil keeps at least 2 mm from the
   trunk and the head, and the change is at most 8° RMS and 20° at any joint.
+  The sentence gives this pose's change: "This pose completes the bite when
+  the recorded movement is changed by R degrees RMS, at most M degrees
+  (JOINT)."
 - **needs adjustment**: the same, but the movement had to change more. The
   sentence names the joint, the angle and the moment ("The movement must
   change: JOINT by N degrees at T s."): ask whether the person can
   move that way.
 - **infeasible**: the working end cannot be brought to the mouth or the scoop
-  point ("The working end stays 14 mm from the scoop however the movement is
-  adjusted."), or the utensil hits the trunk or the head ("The utensil hits
-  the trunk at 0.1 s."). Look at the moment named: "0.1 s" on the test clip
-  is the opening mouthful bent over the bowl, not the bite.
+  point ("The working end stays 14.0 mm from the scoop however the movement
+  is adjusted."), or the utensil comes nearer the trunk or the head than the
+  2 mm margin ("The utensil comes within 1.50 mm of the trunk at 0.13 s; the
+  margin is 2 mm.", or "The utensil goes 13.50 mm into the trunk at 0.60 s."
+  for a utensil inside it). Look at the moment named: "0.13 s" on the test
+  clip is the opening mouthful bent over the bowl, not the bite.
 - **rejected**: the utensil passes through the model hand at this pose.
+
+How level the food stays and how straight the utensil comes into the mouth
+are **not** part of the status. When the adjusted movement still tilts the
+food more than its limit while carrying (`bite.spoon_level_tolerance_deg`,
+15°, for a spoon; `bite.fork_carry_tolerance_deg` for a fork), or still brings
+the working end into the mouth more than 60° off straight ahead
+(`bite.mouth_cone_half_angle_deg`), the pose
+carries a warning ("After the adjustment the spoon still tilts up to 19
+degrees while carrying; the limit is 15."), whatever its status. On the test
+clip every listed pose has the tilt warning.
 
 While the working end is in the mouth, the head is not counted (a spoon in
 the mouth is inside the head's outline), so a handle touching the face at
@@ -453,7 +530,7 @@ Every table, `report.html` and `result.json` ends with three sentences:
 
 1. *The numbers say how well the pose fits the tracked movement, not the
    person: a phone tracker places the hand to within centimetres.* The
-   millimetres in the table (mouth gap 0.0 mm, clearance 2.2 mm) describe how
+   millimetres in the table (mouth gap 0.00 mm, clearance 2.14 mm) describe how
    the pose fits **the movement as tracked, on the model**. The tracker
    itself can be a centimetre or more off where the hand really was relative
    to the face. A 2 mm clearance on screen is not 2 mm on the person.
@@ -475,7 +552,8 @@ posture the clip showed while carrying the food; `--hand-posture default`
 gives it easybite's usual relaxed hand, the one used without a clip. The clip's posture is how the fingers
 were held round the old utensil, which the holder will not have; the default
 is a typical hand, not this person's. Try both when a pose is refused or the
-short list is empty. On the test clip both gave the same feasible pose.
+short list is empty. On the test clip each gave one feasible pose, the two
+nearly the same (their working ends 1.9 mm apart).
 `score` and `holder` take the same choice: build a pose's holder with the
 posture its pose was found with (`holder --result` takes it from the result
 by itself).
@@ -493,17 +571,19 @@ by itself).
   later. The layout is in [files.md](files.md) ("The video result").
 
 **The search does not check whether a holder can be built** for the poses it
-lists (this is planned for later). A feasible pose may still be refused when
-you build its holder.
+lists (this is planned for later), and says so after its table. A feasible
+pose may still be refused when you build its holder.
 
 ## Score one pose: `easybite score --track`
 
 ```
-uv run easybite score --track my-track.json --pose=-26.09639866339373,19.260329121978664,48.592434245352116,0.0,-19.024496582783684,26.77711458471054
+uv run easybite score --track my-track.json --pose=-27.00090504544183,18.72258090931192,50.915769455024275,0.0,-18.896669694469228,25.951584086474124
 ```
 
-It prints the same table for one pose, labelled `your pose`, then its status
-again: `Status: feasible. The recorded movement works with this pose.` Use
+It prints the same table for one pose, labelled `your pose`, with what was
+weak in the tracking and the four sentences, then its status again:
+`Status: feasible. This pose completes the bite when the recorded movement is
+changed by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift).` Use
 `--pose=` with the equals sign when the first number is negative. `--out DIR`
 saves it as the search does.
 
@@ -518,7 +598,7 @@ uv run easybite holder --result my-search/result.json --label A --out my-holder
 or for a typed pose on a track:
 
 ```
-uv run easybite holder --track my-track.json --pose=-26.09639866339373,19.260329121978664,48.592434245352116,0.0,-19.024496582783684,26.77711458471054 --out my-holder
+uv run easybite holder --track my-track.json --pose=-27.00090504544183,18.72258090931192,50.915769455024275,0.0,-18.896669694469228,25.951584086474124 --out my-holder
 ```
 
 The holder is built as in the README's "Make a holder", with the same band
@@ -527,37 +607,50 @@ options (`--clip`, `--scale`, `--closed-end`, `--band-position`,
 size and the posture chosen, and is then replayed on the bite adjusted to
 the pose, against the table, the trunk, the head, the upper arm and the
 forearm. The files are those of a holder made without a clip
-([files.md](files.md), "Holder files"); `README.txt` adds "The table's height was estimated from
-the clip, not measured."
+([files.md](files.md), "Holder files"), with what a clip changes:
 
-**Two lines of that `README.txt` are wrong for a holder built from a clip**
-(this is to be fixed): "To score it again: easybite score --pose=..." leaves
-out `--track`, and following it scores the pose on an invented movement,
-not the person's; and, above a replay's hits, "The replay used the movements saved with the
-result" is printed even for a holder built with `--track`, where no result
-was saved. To score the pose again on the
-person's movement, add the track file:
-`uv run easybite score --track my-track.json --pose=...`, with the same
-`--utensil` and `--hand-posture` you built the holder with.
+- what was weak in the tracking comes first, as "About the tracking:";
+- the replay's line says that it used **the adjusted movement** and how far
+  that is from the recorded one ("The replay used the adjusted movement,
+  which differs from the recorded one by 1.4 degrees RMS, at most 8.1
+  degrees (shoulder lift)."); the terminal prints the same line before the
+  replay's result. A hit's time is its time in the clip;
+- `README.txt` adds "The table's height was estimated from the clip, not
+  measured.", gives the command that scores the pose again on the same
+  track, with the options the holder was built with ("To score it again on
+  the track: easybite score --track my-track.json --pose=...";
+  for a holder from a result, the track is the copy `track.json` beside
+  `result.json`), and ends with the three sentences on what the numbers
+  can claim;
+- `holder.json` keeps all of this under `"video"` (in
+  [files.md](files.md)).
 
 On the test clip, both commands printed:
 
 ```
-Status: feasible. The recorded movement works with this pose.
-The bridge goes 4.5 mm into the model hand, deeper than the band's own overlap (1.8 mm).
+About the tracking:
+- The clip's first 0.13 s and last 0.00 s could not be used.
+- 4 frames were left out because the hand jumped between them (a tracking fault).
+Status: feasible. This pose completes the bite when the recorded movement is changed by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift).
+The bridge goes 4.6 mm into the model hand, deeper than the band's own overlap (1.8 mm).
 Warning: The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall.
-Warning: The handle seat is 62 mm from the band: a long bridge twists the clip harder on the hand.
+Warning: The handle seat is 63 mm from the band: a long bridge twists the clip harder on the hand.
 The replay was not done: the holder was not built.
+
+The numbers say how well the pose fits the tracked movement, not the person: a phone tracker places the hand to within centimetres.
+The table's height is estimated from the clip and is on the cautious side.
+Up is estimated; a constant stoop toward the camera is partly straightened.
 ```
 
-The first line is the pose's status on the movement; the second is the
-holder's answer. Here the holder was **refused**, and nothing was written.
+The status line is the pose's status on the movement; the line after it is
+the holder's answer. Here the holder was **refused**, and nothing was written.
 This is the main thing the test clip showed that is not solved: **no pose
 that fits its movement gave a holder that builds and clears the body**. Of
 the seven poses the two searches listed (one for each hand posture), six were
-refused because the bridge would pass 2.7 to 4.5 mm into the model hand; the
+refused because the bridge would pass 2.7 to 4.6 mm into the model hand; the
 one that built belongs to a pose that does not fit the movement, and its
-replay hits the forearm, 3.1 mm deep, while taking up the food. The child's
+replay (on that pose's adjusted movement) hits the forearm, 3.1 mm deep,
+while taking up the food, at 0.53 s. The child's
 hand is 10.5 cm long, and the food sat 15.6 cm toward the thumb from the
 centre of the palm, so the handle has to be held beyond the thumb, far from
 the band. On a hand that small the example band is also scaled down (to 0.57)

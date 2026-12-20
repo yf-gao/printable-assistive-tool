@@ -71,14 +71,15 @@ accepts themselves when `track-setup` asks:
     facebookresearch/dinov3 on GitHub)             DINOv3 License (the
                                                    LICENSE.md fetched with it)
   MHR body model, mhr_model.pt (Meta, in the
-    same Hugging Face repository as the weights)   Apache-2.0 as easybite's
-                                                   design states it; not
-                                                   confirmed: the repository
-                                                   it is fetched from carries
-                                                   only the SAM License, and
-                                                   the project's owner has
-                                                   not yet confirmed it
+    same Hugging Face repository as the weights)   SAM License, the only
+                                                   licence file in that
+                                                   repository; track-setup
+                                                   asks for it under the SAM
+                                                   License. easybite's design
+                                                   believed it to be
+                                                   Apache-2.0; that is not
+                                                   confirmed
   YOLOX-X HumanArt person detector (OpenMMLab,
     download.openmmlab.com)                        Apache-2.0, as its source
                                                    states; not yet confirmed
-                                                   by the project's owner
+                                                   by easybite's owner
