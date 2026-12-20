@@ -421,6 +421,23 @@ hold it) and the worn test are with the project's owner and are recorded
 there as pending. Holders on the owner's two clips (not shipped) build at
 pose A at every scale tried (see that file).
 
+## A holder from a phone clip (video)
+
+easybite can also take the movement from the person instead of inventing it:
+you film a short phone clip of them eating one bite with their own utensil,
+`easybite track` follows their upper body and hand in it, and `easybite
+search`, `score` and `holder` with `--track` find and build a holder pose
+for that recorded movement. Tracking needs an NVIDIA graphics card and the
+optional video packages (`uv sync --extra video`, several gigabytes), and
+`easybite track-setup` downloads the tracker's files from Meta and OpenMMLab
+under their own licences, which you accept yourself. Everything after
+tracking runs without a graphics card, on a track file. It is new and has
+been tried on one clip only; on that clip no pose that fits the movement
+gave a holder that builds and clears the body. How to film, the commands,
+how to read what they print, and what the numbers do not tell you are in
+[docs/video.md](docs/video.md). The interface does not have the video
+feature yet; it is used from the command line.
+
 ## What the measures mean
 
 Each pose gets one row. Every number is the worst over the whole bite and

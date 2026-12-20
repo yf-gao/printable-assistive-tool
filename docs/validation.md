@@ -1224,3 +1224,119 @@ the pocket: "No room for the pocket between the utensil and the hand: its
 wall is 0.0 mm thick there, where 2.4 mm is needed" (0.1 mm for the third
 pose). At 5 mm no pose is refused for the pocket; the refusals move to the
 bridge.
+
+## Video: tracking fewer frames
+
+Spec 7.2.3: the default `[video] sample_fps` may drop from 30 to 12 only if,
+at every instant, the palm's orientation differs by under 2° and the
+wrist-to-mouth vector by under 5 mm between the clip tracked at 30 frames a
+second and the same clip tracked at 12. **It fails, by far, and the default
+stays 30.**
+
+Run on 2026-12-20 on the RTX 5070 Ti (PyTorch 2.11.0+cu128), with the models
+folder assembled by `tools/video_models_from_spike.py`:
+
+    EASYBITE_MODELS_DIR=results/video-models uv run --no-sync easybite track external/motion-spike/videos/Eating-test.mp4 --height 115 --sample-fps 30 --out T30.json
+    EASYBITE_MODELS_DIR=results/video-models uv run --no-sync easybite track external/motion-spike/videos/Eating-test.mp4 --height 115 --sample-fps 12 --out T12.json
+    uv run --no-sync python tools/video_fewer_frames.py T30.json T12.json
+
+| frames a second | frames tracked | tracking (the tracker's own line) | the whole command | GPU peak memory |
+|---|---|---|---|---|
+| 30 | 222 | 137 s | 139 s | 3.39 GiB |
+| 12 | 89 | 61 s | 63 s | 3.39 GiB |
+
+`tools/video_fewer_frames.py` plays each track on its own model
+(`video.run.kinematic_config` with its own proportions), the 12-frame
+track's joint angles interpolated onto the 30-frame track's instants, and
+compares them at the 216 instants both cover (0.13 s to 7.33 s):
+
+| difference | median | 95th percentile | largest | allowed |
+|---|---|---|---|---|
+| palm orientation | 0.75° | 2.63° | **28.77° at 0.13 s** | under 2° |
+| wrist-to-mouth vector | 1.18 mm | 9.11 mm | **101.18 mm at 0.13 s** | under 5 mm |
+
+The largest differences are at the clip's start, in the camera cut. At 30
+frames a second the cut is one frame step: the wrist moves 7.56 m/s relative
+to the mouth, above `max_hand_speed_m_s` (4 m/s), and the four frames before
+it are left out. At 12 frames a second the same jump is spread over 0.1 s, so
+it is 2.51 m/s and nothing is left out: the 12-frame movement starts in the
+cut's other framing. Leaving out the first 0.30 s, the rule still fails: the
+palm differs by up to 4.12° (at 5.90 s, on the way back down; 16 of 211
+instants at 2° or more) and the wrist-to-mouth vector by up to 12.41 mm (at
+5.30 s; 22 of 211 instants at 5 mm or more). At the mouth instant (4.77 s)
+the two differ by 1.48° and 5.03 mm, and by up to 1.81° and 5.15 mm over the
+mouth window.
+
+What a user would see differ:
+
+| | 30 frames a second | 12 frames a second |
+|---|---|---|
+| frames left out because the hand jumped | 4 | 0 |
+| time trimmed at the start | 0.13 s | 0 s |
+| load instant | 1.27 s | **0.00 s** (inside the camera cut) |
+| mouth instant | 4.77 s | 4.77 s |
+| scoop point (cm: forward, left, up) | 24.8, −3.1, 73.8 | 21.7, −8.6, 70.9 (69 mm away) |
+| table above the hips | 14.0 cm | 14.1 cm |
+| proportions | 0.152, 0.146, 0.099, 0.091, 0.095, 0.035 | the same, to 0.001 of stature |
+| carry finger posture | index PIP 33°, little MCP 9° | index PIP 40°, little MCP 1° (no angle more than 8° apart) |
+| wrist to mouth fit error at the mouth instant | 8.1 mm | 0.9 mm |
+| camera drift (roll, tilt, pan) | 1.0°, 2.9°, 5.0° | 0.9°, 2.8°, 4.6° |
+| the search's short list (spoon, the clip's hand) | A, B, C feasible; D infeasible (hits the trunk at 0.1 s) | A, B, C infeasible: the working end stays 14, 19 and 23 mm from the scoop |
+
+The two first poses' working ends are 15.3 mm apart. With fewer frames the
+tracker's jump at the cut is no longer caught, and the bite is read from the
+wrong part of the clip. Tracking every frame stays the default; `--sample-fps
+12` halves the time and can be used for a first look, at that cost.
+
+**The fresh 30-frame track against the committed landmarks.** The track above
+was made by the package's tracker; the committed landmarks
+(`tests/data/video/eating_test_landmarks.json`) by the spike, which Task 13's
+backend reproduces to 0.027 mm median, 0.59 mm largest. Everything `track`
+prints is the same but the wrist-to-mouth error at the mouth instant (8.1 mm
+here, 8.2 mm there) and the camera drift, which the landmarks do not have.
+The search's short list differs: here three poses are feasible, there one
+(the same first pose, A, within 0.3 mm and 0.2° in every number). Poses B and
+C here keep 2.2 and 2.4 mm from the trunk at the clip's first instant; the
+committed landmarks' B, C and D keep 1.5 to 2.0 mm there and so "hit the
+trunk at 0.1 s" (`bite.collision_margin_mm` is 2 mm). Whether a pose counts
+as hitting the trunk at the clip's first instant turns on fractions of a
+millimetre. Holders for the three feasible poses here, with the example band
+at its suggested scale: with the clip's hand all three are refused (the
+bridge goes 4.5 to 4.6 mm into the model hand); with the default hand A and B
+are refused (3.7 and 2.7 mm) and C is built, but its replay hits the forearm,
+3.6 mm deep, in the load phase at 0.67 s. As on the committed landmarks, no
+pose that fits the movement gives a holder that builds and clears the body.
+
+## Video: tests with people
+
+The owner's three tests (spec 7.2.4 to 7.2.6), as `docs/video.md` ("Tests
+with people") describes them. None has been done yet. Fill in a row for each
+person or clip, with the date.
+
+### Test 1: tape measure (spec 7.2.4)
+
+Pass: every one of the four within 5% of the clip's. Otherwise the fallback
+scaling of spec 5.4 (not built) is to be built and the test repeated.
+
+| date | person (no name) | height cm | measured | upper arm cm | forearm cm | shoulder width cm | hand length cm | largest difference | pass? |
+|---|---|---|---|---|---|---|---|---|---|
+| | | | tape | | | | | | |
+| | | | clip | | | | | | |
+
+### Test 2: known pose (spec 7.2.5)
+
+Pass: the known pose scores `feasible`, and the search's first pose puts the
+working end within 20 mm of the known pose's.
+
+| date | person (no name) | utensil | known pose (six numbers) | status of the known pose | its reason | first pose of the search | working ends apart (mm) | pass? |
+|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | |
+
+### Test 3: worn test (spec 7.2.6)
+
+Pass, for each person: the printed holder of the first pose that builds goes
+on, holds the utensil, and the person takes a bite with it.
+
+| date | person (no name) | their utensil | hand posture | pose tried (label and six numbers) | holder built? (or its refusal) | replay | worn: on, held, bite taken? | what the person and the tester said |
+|---|---|---|---|---|---|---|---|---|
+| | | | | | | | | |

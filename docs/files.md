@@ -7,7 +7,9 @@ This page describes every file you give easybite and every file it writes:
 - [a condition file](#a-condition-file) (a person's limits),
 - [the result file](#the-result-file-resultjson) (`result.json`, with `report.html` beside it),
 - [the reference export](#the-reference-export) (the hand and the utensil at a pose, for your CAD tool),
-- [holder files](#holder-files) (what `easybite holder` and "Generate holder" write: the holder, the screw, a test piece and the numbers).
+- [holder files](#holder-files) (what `easybite holder` and "Generate holder" write: the holder, the screw, a test piece and the numbers),
+- [the track file](#the-track-file) (what `easybite track` writes from a phone clip: how one person moved during one bite),
+- [the video result](#the-video-result) (what `easybite score --track` and `easybite search --track` write with `--out`).
 
 All of them are plain text, except the STL meshes. Files you write are
 [TOML](https://toml.io); files easybite writes for other programs are JSON.
@@ -819,6 +821,7 @@ Keys are sorted; numbers are rounded to six decimals.
 | `replay` | the replay of the solved bite with the holder attached, or `null` when no movement was given (a pose typed by hand): `outcome` (`"clear"`, `"hits"` or `"not_done"`), `reason` and `hits`, a list of `{ against, dish, from_edge_cm, sideways_cm, phase, time_s, depth_mm }`, deepest first, one for each food position and thing hit; `against` is one of `rim`, `dish_floor`, `table`, `trunk`, `head`, `upper_arm`, `forearm`. `depth_mm` is how far inside the collision margin (`bite.collision_margin_mm`, 2 mm) the holder's convex stand-in came, not how far the holder goes into the thing hit: 1.5 is a stand-in 0.5 mm from it |
 | `notices` | the model notice, then `"Nothing here is checked for strength."`, `"Tightening the screw may need a helper."` and, for the example spoon and fork, that printed plastic is not food-safe by default |
 | `mirrored` | `true` for a left arm: the holder is the right arm's mirrored in z, with a right-handed thread (the screw is the same part) |
+| `table_estimated` | only for a holder built on a track (`easybite holder --track`, or `--result` of a video result): `true`, the table's height was estimated from the clip, not measured. `README.txt` says so in a sentence. In such a holder's `replay`, each hit's `dish` is `null` and its `from_edge_cm` and `sideways_cm` are 0: there is no dish in a video run. |
 
 A saved `result.json` and a pose's label are enough to build the holder
 afterwards, with the solved movements replayed:
@@ -835,3 +838,215 @@ samples (one every 0.1 s), interpolated onto a 0.01 s grid; the interface's
 For a pose typed with `--pose`, `replay` is `null`: nothing was solved, so
 nothing is replayed.
 
+
+## The track file
+
+`easybite track CLIP --height CM --out FILE` writes one JSON file, the
+**track file**: what the tracker saw in the clip and everything easybite
+worked out from it. `score`, `search` and `holder` take it with `--track
+FILE`, and `easybite track FILE --out OTHER` reads it back in place of a clip
+and works everything out again from its landmarks, on the processor, without
+the tracker (for the other arm, a typed camera pitch or a typed body
+proportion). How to make one is in [video.md](video.md).
+
+**A track file is personal data.** It holds no pictures and no face shape,
+but it is a record of how one person moves: their body's proportions, their
+fingers' posture and every joint angle through a bite. Keep it as you would
+keep a clinical note, and share it only with people the person has agreed
+may see it. The clip is named by its file name only, never by its folder.
+
+The file is about 580 KB for a 7.4 s clip. Keys are written in a fixed order;
+every number is rounded to 6 decimals; a value that was not measured (a
+frame without the person) is `null`. Lengths are in the unit the key names
+(`_mm`, `_cm`, `_m`), angles in degrees, times in seconds from the clip's
+start. A file of another `format` is refused, never converted: track the
+clip again.
+
+Top level, in the file's order:
+
+| key | what it holds |
+|---|---|
+| `format` | `1` |
+| `easybite_version` | the version of easybite that wrote it |
+| `person` | `height_cm` (as typed) and `arm` (`"right"` or `"left"`, the eating arm) |
+| `source` | the clip: `filename` (its file name only), `duration_s`, `fps` (its own frame rate) |
+| `tracker` | `backend` (`"sam3d_body"`), `backbone` (`"dinov3"`), `revision` (the tracker's code commit), `sample_fps` (frames tracked per second), `frames` (how many), `detection_coverage` (the share of them in which the person was found, 0 to 1) and `device` (the graphics card) |
+| `camera` | `pitch_deg` (how far the camera looked down), `pitch_from` (`"person"`: measured from the person's most upright moment; `"typed"`: given with `--camera-pitch`) and `drift_deg` (how far the camera turned during the clip, `roll`, `tilt` and `pan`, roughly measured from the background; `null` when not measured) |
+| `landmarks` | what the tracker gave, frame by frame: `stature_m` (the standing height of the tracker's fitted body, in its own scale), `times_s`, `detected` (`true` or `false` per frame) and `joints`: for each landmark a list of `[x, y, z]`, one per frame, in the camera's frame (x right, y down, z away from the camera) and the tracker's scale. The landmarks are `spine_base`, `spine_top`, `neck`, `head`, `mouth`, `shoulder_right` and `shoulder_left`, and for **both** arms (`_right` and `_left`) `elbow`, `wrist`, the four fingers' (`index`, `middle`, `ring`, `little`) `mcp`, `pip`, `dip` and `tip`, and the thumb's `cmc`, `mcp`, `ip` and `tip`, such as `index_tip_left`. Both arms are kept so the file can be tracked again for the other arm. |
+| `body` | the body proportions the model was built with, each a fraction of the height: `upper_arm`, `forearm`, `shoulder_half_width`, `hand_length`, `mouth_up` and `mouth_forward` (the mouth above and in front of the shoulders' midpoint), and `head_centre_forward` and `head_centre_up` (the head's centre, moved by as much as the mouth moved from its default; worked out, not measured). Then `fell_back` (the measured ones that were too far from the default and were replaced by it) and `typed` (the ones given with `--set body.KEY=VALUE`). |
+| `hand_posture` | the fingers' posture while carrying the food, the hand `--hand-posture clip` uses: `index`, `middle`, `ring`, `little` (MCP, PIP and DIP bend, degrees) and `thumb` (abduction, flexion, MCP and IP, degrees), each the middle value over the carry; and `spread_deg`, the same keys, how much each angle varied over the carry (the middle half of its values) |
+| `retarget` | the movement on easybite's model (below) |
+| `bite` | the bite found in that movement (below) |
+
+`retarget`:
+
+| key | what it holds |
+|---|---|
+| `fps` | the steps per second of the movement (30) |
+| `joints` | the names of the model's 11 joints, in the order of `q_deg`: `trunk_lean_forward`, `trunk_lean_side`, `trunk_twist`, `neck_bend`, `shoulder_plane`, `shoulder_lift`, `shoulder_rotation`, `elbow_bend`, `forearm_rotation`, `wrist_bend`, `wrist_side` |
+| `times_s` | the instants of the movement: an even grid from the first to the last frame used |
+| `q_deg` | the joint angles at each instant, a list of 11 per instant |
+| `errors` | how closely the model follows the tracker, per target: `palm_orientation_deg`, `wrist_to_mouth_mm`, `trunk_deg`, `upper_arm_deg`, `forearm_deg`, each with its `median` and `p95` (95th percentile) over the movement; `wrist_to_mouth_mm` also has `at_mouth`, at the mouth instant. Worked out from `error_series` when written, and not read back. |
+| `error_series` | the same five, one value per instant |
+| `observed_range_deg` | for each joint, `[lowest, highest]` over the movement |
+| `trimmed_s` | `[at the start, at the end]`: time of the clip that could not be used (no person found, or frames left out after a jump) |
+| `jump_frames` | how many frames were left out because the tracked hand jumped between them, faster than a hand moves (a tracking fault) |
+| `finger_deg` | each finger's angles on every tracked frame (the frames of `landmarks`, not the even grid), as in `hand_posture`; `null` where the person was not found |
+
+`bite`:
+
+| key | what it holds |
+|---|---|
+| `mouth_time_s` | the mouth instant: the wrist's closest approach to the mouth while the hand is raised |
+| `load_time_s` | the load instant: before the mouth, where the food point is lowest |
+| `mouth_window_s`, `load_window_s` | `[start, end]` of each window round its instant |
+| `phases` | one per instant of `retarget.times_s`: `"load"`, `"carry"`, `"mouth"` or `"return"` |
+| `food_point_in_palm_mm` | where the food was relative to the palm at the mouth instant, in the palm frame ([palm-frame.md](palm-frame.md)): x toward the fingers, y out of the palm, z toward the thumb. A new utensil's working end has to be here. |
+| `scoop_point_cm` | the food point at the load instant, in the world frame (x forward, y to the person's left, z up, from the floor under the hips; for a left arm, in the mirrored model) |
+| `table_height_cm` | the estimated table top's height above the floor, with level 1's default seat (45 cm). `easybite track` prints it as a height above the hips. |
+| `edge_distance_cm` | the table's near edge in front of the trunk: level 1's default, 10 cm |
+| `warnings` | sentences about the bite, such as the hand changing shape while carrying; empty when there are none |
+
+Part of the track file of the committed test clip, tracked with
+`uv run easybite track tests/data/video/eating_test_landmarks.json --height 115 --out t.json`
+(every long list cut, and `landmarks`, `q_deg`, `error_series` and
+`finger_deg` left out; a child 115 cm tall, right arm):
+
+```json
+{
+  "format": 1,
+  "easybite_version": "0.1.0",
+  "person": {"height_cm": 115.0, "arm": "right"},
+  "source": {"filename": "Eating-test.mp4", "duration_s": 7.400494, "fps": 29.997999},
+  "tracker": {"backend": "sam3d_body", "backbone": "dinov3", "revision": "b5c765a0d89d789985e186d396315e7590887b94",
+              "sample_fps": 29.997999, "frames": 222, "detection_coverage": 1.0, "device": "NVIDIA GeForce RTX 5070 Ti"},
+  "camera": {"pitch_deg": 12.543119, "pitch_from": "person", "drift_deg": null},
+  "body": {"upper_arm": 0.15199, "forearm": 0.146361, "shoulder_half_width": 0.099248, "hand_length": 0.091003,
+           "mouth_up": 0.095447, "mouth_forward": 0.035026, "head_centre_forward": -0.029974,
+           "head_centre_up": 0.122447, "fell_back": [], "typed": []},
+  "hand_posture": {"index": [38.041265, 32.910446, 10.047291], "middle": [42.473801, 62.864138, 23.003725],
+                   "ring": [28.885271, 72.36796, 29.15873], "little": [8.780339, 63.926557, 38.645288],
+                   "thumb": [12.989517, 30.644292, -5.931059, 6.842539],
+                   "spread_deg": {"index": [6.652238, 15.225828, 11.049796], "...": "..."}},
+  "retarget": {
+    "fps": 30.000001,
+    "joints": ["trunk_lean_forward", "trunk_lean_side", "trunk_twist", "neck_bend", "shoulder_plane", "shoulder_lift",
+               "shoulder_rotation", "elbow_bend", "forearm_rotation", "wrist_bend", "wrist_side"],
+    "times_s": [0.133342, 0.166675, 0.200009],
+    "errors": {"palm_orientation_deg": {"median": 1.106707, "p95": 3.570618},
+               "wrist_to_mouth_mm": {"median": 2.032008, "p95": 13.829042, "at_mouth": 8.152753},
+               "trunk_deg": {"median": 1.109452, "p95": 2.677479},
+               "upper_arm_deg": {"median": 4.748068, "p95": 9.986033},
+               "forearm_deg": {"median": 6.403192, "p95": 11.517444}},
+    "observed_range_deg": {"trunk_lean_forward": [-6.405257, 32.91635], "elbow_bend": [76.633852, 125.779013]},
+    "trimmed_s": [0.133342, 0.0],
+    "jump_frames": 4
+  },
+  "bite": {
+    "mouth_time_s": 4.766675,
+    "load_time_s": 1.266675,
+    "mouth_window_s": [4.616675, 4.916675],
+    "load_window_s": [0.966675, 1.566675],
+    "phases": ["load", "load", "load"],
+    "food_point_in_palm_mm": [-40.673746, 55.453837, 155.579051],
+    "scoop_point_cm": [24.777663, -3.146596, 73.807407],
+    "table_height_cm": 64.183122,
+    "edge_distance_cm": 10.0,
+    "warnings": []
+  }
+}
+```
+
+The committed file `tests/data/video/eating_test_landmarks.json` is a
+**landmarks file**: only `format`, `easybite_version`, `source`, `tracker`,
+`camera` (with `drift_deg` alone) and `landmarks`, what the tracker gives
+before easybite works anything out. `easybite track` reads it as it reads a
+track file, but needs `--height`, since a landmarks file has no `person`.
+
+## The video result
+
+`easybite score --track FILE ... --out DIR` and `easybite search --track
+FILE ... --out DIR` write three files into `DIR`:
+
+- `result.json`: the results for programs (below);
+- `report.html`: one page for people, needing no internet connection: the
+  notice and the three sentences about what the numbers mean, the results
+  table, for each pose its six numbers, its `--pose` option, its reason, a
+  table of its numbers on the recorded movement beside those on the adjusted
+  one and its warnings, then what the run was made with;
+- `track.json`: a copy of the track file, byte for byte, so that the folder
+  alone is enough to build a holder later
+  (`easybite holder --result DIR/result.json --label A --out HOLDER`).
+
+The same run writes the same bytes: keys are sorted, numbers are rounded to 6
+decimals except the six pose numbers, your own `--set` values and typed
+instants (kept exactly, so the run comes back as it was), and nothing depends
+on the clock. No folder of yours is written, only file names.
+
+Top level of `result.json`:
+
+| key | what it holds |
+|---|---|
+| `mode` | `"video"`: what tells easybite (and `easybite holder --result`) that this is a video result |
+| `easybite_version` | the version of easybite that wrote it |
+| `notice` | the model notice |
+| `claims` | the three sentences on what the numbers can and cannot say about the person (see [video.md](video.md)) |
+| `config` | the whole run, in the form of a level 1 `result.json`'s `config`: the person (height and arm from the track, the default weight), the healthy condition, the overrides (the track's `body.*` proportions, the clip's `hand_posture` when it was chosen, then your own settings), the utensil, the scene (the default seat, the table at the clip's estimated height, its edge at the default distance, `"no_dish": true`) and whether the hand was checked |
+| `hand_posture` | `"clip"` or `"default"`: the hand chosen with `--hand-posture` |
+| `run` | what the run is rebuilt from, with the track: `utensil` (`spoon`, `fork` or your utensil's STL file name), `check_hand` (`false` with `--no-hand-check`) and `overrides` (your own `--set KEY=VALUE` settings, in the order given, each `[key, value]`; `[]` when none) |
+| `instants` | `mouth_time_s` and `load_time_s` as typed with `--mouth-time` and `--load-time`, or `null` when they were found in the clip |
+| `track` | `file` (`"track.json"`, the copy beside the result), `sha256` (that copy's SHA-256, checked when the result is opened again) and `name` (the track file's own file name) |
+| `poses` | one entry per row of the table, in its order |
+| `utensil_files` | only for a utensil of your own: as in level 1's `result.json` |
+
+Each entry of `poses`:
+
+| key | what it holds |
+|---|---|
+| `label` | `your pose` (from `score`, or `--baseline` of `search`), or `A`, `B`, ... for the short list |
+| `pose` | the six pose numbers, exactly |
+| `status` | `feasible`, `needs_adjustment`, `infeasible` or `rejected` (see [video.md](video.md)) |
+| `reason` | the status in one sentence |
+| `warnings` | sentences: the utensil near or into the estimated table, and the track's own bite warnings; empty when there are none |
+| `recorded` | the numbers on the recorded movement, `null` for a rejected pose: `mouth_gap_mm` and `scoop_gap_mm` (the working end's distance from the mouth at the mouth instant and from the scoop point at the load instant), `mouth_cone_deg` (how far the utensil comes into the mouth off the face's straight-ahead line), `mouth_tilt_deg` (how far the food side is from facing up, at the mouth), `carry_max_tilt_deg` and `carry_rms_tilt_deg` (the largest and the RMS tilt of the food side from facing up, over the carry and the mouth window), and `clearance_mm`: the utensil's least distance from the `hand`, `trunk`, `head` and `table` (a negative number is a depth inside it) |
+| `adjusted` | the same numbers on the movement as stage 2 adjusted it to complete the bite with this pose, `null` for a rejected pose |
+| `change` | how much stage 2 changed the movement, `null` for a rejected pose: `rms_deg` (over all joints and instants), `max_deg` (the largest change of any joint), `max_joint` and `max_time_s` (which joint, and when) |
+
+One entry of the result of `easybite search --track t.json --out search`,
+on the track above (the first of the short list):
+
+```json
+{
+ "adjusted": {
+  "carry_max_tilt_deg": 19.537586,
+  "carry_rms_tilt_deg": 15.294081,
+  "clearance_mm": {"hand": 4.619498, "head": 25.965135, "table": 43.361551, "trunk": 2.216762},
+  "mouth_cone_deg": 28.790678,
+  "mouth_gap_mm": 0.009142,
+  "mouth_tilt_deg": 15.115106,
+  "scoop_gap_mm": 0.018643
+ },
+ "change": {"max_deg": 7.913319, "max_joint": "shoulder_lift", "max_time_s": 1.933342, "rms_deg": 1.419665},
+ "label": "A",
+ "pose": {
+  "out_of_palm_mm": 19.260329121978664,
+  "roll_deg": 26.77711458471054,
+  "swing_toward_fingers_deg": 0.0,
+  "tilt_up_deg": -19.024496582783684,
+  "toward_fingers_mm": -26.09639866339373,
+  "toward_thumb_mm": 48.592434245352116
+ },
+ "reason": "The recorded movement works with this pose.",
+ "recorded": {
+  "carry_max_tilt_deg": 42.014184,
+  "carry_rms_tilt_deg": 26.388129,
+  "clearance_mm": {"hand": 4.619498, "head": 25.965135, "table": 43.361551, "trunk": 2.216762},
+  "mouth_cone_deg": 29.162262,
+  "mouth_gap_mm": 16.837636,
+  "mouth_tilt_deg": 21.771458,
+  "scoop_gap_mm": 16.837908
+ },
+ "status": "feasible",
+ "warnings": []
+}
+```

@@ -33,3 +33,42 @@ Used only to run the tests, not needed to use easybite:
 
 Each package installs further packages of its own; their licences are in
 their installed metadata.
+
+The optional video extra (`uv sync --extra video`) installs these packages
+as well, used unmodified (licences read in the same way):
+
+  PyTorch 2.11.0+cu128      BSD-3-Clause; it installs NVIDIA's CUDA libraries
+                            (the nvidia-* packages) under NVIDIA's proprietary
+                            licence, as their metadata state
+  torchvision 0.26.0+cu128  BSD-3-Clause
+  rtmlib 0.0.16             Apache-2.0
+  onnxruntime 1.32.0        MIT
+  opencv-python-headless 5.1.0.95  Apache-2.0
+  huggingface_hub 2.8.0     Apache-2.0
+  braceexpand 0.1.7         MIT
+  einops 0.8.2              MIT
+  OmegaConf 2.4.0           BSD-3-Clause
+  PyTorch Lightning 2.6.6   Apache-2.0
+  RoMa 1.8.1                BSD-3-Clause
+  yacs 0.1.8                Apache-2.0
+  termcolor 3.4.0           MIT
+
+Third-party models downloaded by `easybite track-setup`
+-------------------------------------------------------
+
+`easybite track-setup` can download third-party model files and code, and
+`easybite track` then runs them. They are not part of easybite, are not in
+this repository, and carry their own licences, which the user reads and
+accepts themselves when `track-setup` asks:
+
+  SAM 3D Body weights and the sam_3d_body code (Meta,
+    facebook/sam-3d-body-dinov3 on Hugging Face and
+    facebookresearch/sam-3d-body on GitHub)        SAM License
+  DINOv3 backbone code (Meta,
+    facebookresearch/dinov3 on GitHub)             DINOv3 License
+  MHR body model, mhr_model.pt (Meta, in the
+    same Hugging Face repository as the weights)   Apache-2.0
+  YOLOX-X HumanArt person detector (OpenMMLab,
+    download.openmmlab.com)                        Apache-2.0, as its source
+                                                   states; not yet confirmed
+                                                   by the project's owner

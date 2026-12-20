@@ -2,6 +2,8 @@
 
 Date: 2026-12-20
 Status: approved by the owner, 2026-12-20 (revised in the design review of the same day)
+Built: 2026-12-20, without the interface (5.12); what was built differently, the gates' numbers and
+what the test clip left unsolved are in "Final notes (2026-12-20, after building)" at the end.
 Builds on: `2026-12-16-eating-movement-simulation-design.md` (level 1),
 `2026-12-18-holder-generator-design.md` (holder generator), and
 `2026-12-19-strap-openings-design.md` (strap openings).
@@ -804,3 +806,187 @@ Measured on the spike's own files for `Eating-test.mp4`.
 | Tracking at 12 frames a second by default; times of 55 to 110 s | Only 30 was run; the times were projections | 30 until the test of 7.2 passes |
 | Limits in millimetres, validated by retargeting error | Those errors are against the tracker, not the person | Section 6, and the known-pose test (7.2) |
 | Holder replay "with zero changes" | The replay always tests against a dish | A movement without a dish (5.1) |
+
+---
+
+## Final notes (2026-12-20, after building)
+
+The sections above are kept as they were approved. This note records what
+was built, where it differs from them and why, the gates' numbers, and what
+the one real test clip showed. The numbers are from `Eating-test.mp4` (a
+child, 115 cm, right arm): from the committed landmarks unless a fresh track
+is named, and recorded in `docs/validation.md`.
+
+### What the test clip showed that is not solved
+
+- **Holders.** No pose that fits the test clip's movement gives a holder
+  that builds and clears the body. On the committed landmarks the search
+  (about 2 s) finds one feasible pose, the same for both hand postures; of
+  the seven short-listed poses (both hand postures), six holders are refused
+  because the bridge would pass 2.7 to 4.5 mm into the model hand, and the
+  one that builds belongs to an infeasible pose and hits the forearm by
+  3.1 mm in the load phase ("Video: holders on the test clip"). On a fresh
+  30-frame track (Task 14) three poses are feasible; with the clip's hand all
+  three holders are refused for the bridge (4.5 to 4.6 mm), with the default
+  hand two are refused (3.7 and 2.7 mm) and one builds but hits the forearm,
+  3.6 mm deep, in the load phase ("Video: tracking fewer frames"). The
+  child's hand is 10.5 cm long and the food point lies 15.6 cm toward the
+  thumb from the palm's centre, so the handle's seat is beyond the thumb,
+  58 to 72 mm from the band, and the example band, scaled to 0.57 for that
+  hand, is 1.4 mm thick in places. The search does not check that a holder
+  can be built (section 8 lists it as later work); on this clip that check
+  is what stands between a feasible pose and a usable holder.
+- **Status at the clip's first instant.** Which short-listed poses "hit the
+  trunk at 0.1 s" turns on fractions of a millimetre at the clip's first
+  usable instant, where the child is bent over the bowl: the committed
+  landmarks' poses B to D keep 1.5 to 2.0 mm from the trunk there (hits,
+  under the 2 mm margin), the fresh track's B and C 2.2 and 2.4 mm
+  (feasible), with landmarks that agree to 0.59 mm.
+- **The clip itself.** It starts with a camera cut (the first 0.10 s, four
+  frames) and a first mouthful taken bent over the bowl before the tracked
+  bite. Most remaining "hits the trunk at 0.1 s" and "hits the head"
+  results come from that opening second. Trimming a clip to one bite
+  (`--start`, `--end`) is the user's job, as section 2 says; `docs/video.md`
+  says so where a user films and tracks.
+- **Smoothing.** Retargeting's smoothing rounds off a sharp turn: on a
+  synthetic movement that turned round at the scoop at constant speed, the
+  scoop point came out 5.7 mm too high. Real movements slow into a turn;
+  the effect is then under 0.5 mm.
+- **Up.** A lean toward or away from the camera is still measured from the
+  person's most upright moment (5.5); GeoCalib is later work.
+- **Nothing tried on people.** The tape-measure, known-pose and worn tests
+  (7.2.4 to 7.2.6) are written as a test sheet in `docs/video.md` ("Tests
+  with people"), with empty tables in `docs/validation.md`.
+
+### The gates
+
+- **Packaging gate (Task 1, 5.3): passed.** The tracker runs in easybite's
+  own Python 3.12 environment through the `video` extra (torch
+  2.11.0+cu128); its joints against the spike's: median 0.0049 mm, largest
+  0.71 mm; peak GPU memory 3.39 GiB (allocated tensors); with every network
+  connection refused. The package's backend (Task 13) reproduces the
+  committed landmarks to 0.027 mm median, 0.59 mm largest, in 139 s.
+- **Retargeting gate (Task 8, 7.2.2): passed, with the fit's weights as
+  first set.** Wrist to mouth 2.0 mm median (10 allowed), 8.2 mm at the
+  mouth instant, 4.77 s (15 allowed); palm orientation 1.1° median (3
+  allowed). Limb directions about 5° to 6° median; no proportion falls back;
+  no joint within 1° of a bound. (The spike, with limb directions only:
+  67 mm median, 71 mm at the mouth.)
+- **Fewer frames (Task 14, 7.2.3): fails; `sample_fps` stays 30.** Between
+  the clip tracked at 30 and at 12 frames a second, over the 216 instants
+  both cover, the palm differs by up to 28.77° and the wrist-to-mouth vector
+  by up to 101.18 mm, both at 0.13 s (2° and 5 mm allowed). At 12 frames a
+  second the camera cut's jump is spread over 0.1 s (2.51 m/s, under the
+  4 m/s limit), so no frame is left out and the movement starts in the cut's
+  other framing; the load instant moves to 0.00 s, the scoop point 69 mm,
+  and the search finds no feasible pose. Leaving out the first 0.30 s, the
+  largest differences are still 4.12° (5.90 s) and 12.41 mm (5.30 s), and
+  5.03 mm at the mouth instant. Tracking took 137 s at 30 and 61 s at 12.
+  `tools/video_fewer_frames.py` repeats the comparison.
+
+### Built differently from the sections above
+
+Design rules:
+
+1. **The table plane (5.7).** Not `table_below_scoop_mm` under the scoop
+   point with the edge pushed out, but `table_below_scoop_mm` under the
+   lowest point reached over the table (in front of its near edge) by the
+   carried food point, the model's palm slab (its corner spheres) or its
+   forearm (five spheres from the elbow to the wrist), over the whole
+   movement; the scoop point always counts; the edge stays at level 1's
+   default distance. Why: the child eats from a tall bowl with the hand
+   resting beside it, so the plane under the scoop point lay above the hand
+   for 42% of the movement and the edge rule moved the table about 10 cm beyond
+   the scoop. Now: 14.0 cm above the hips, 9.6 cm under the scoop point, set
+   by the forearm's elbow end 2 mm past the assumed edge, so the height is
+   sensitive to that assumption.
+2. **The mouth instant (5.7, "while the hand is raised").** The hand is
+   raised when the palm is at or above the midpoint of its lowest and highest
+   height in the clip (`[video] raised_palm_fraction = 0.5`). Why: a first
+   version (above the 40th percentile of the palm's height) put the mouth
+   instant at 0.23 s, where the child is bent over the bowl with the wrist as
+   near the mouth as at the bite (4.77 s).
+3. **Body proportions (5.4).** `proportion_max_change` applies to the four
+   segment lengths only; `mouth_up` and `mouth_forward` fall back only when
+   more than `[video] mouth_max_shift` (0.06 of stature) from the default.
+   The head's sphere moves with the mouth (`head_centre_forward`,
+   `head_centre_up`, shifted by the same amounts; derived, never typed).
+   Why: the clip's `mouth_forward` (0.035, against the default 0.085) was
+   being rejected, which put the model's mouth centimetres from the tracked
+   teeth and pushed 10 to 13 degrees of error into the arm; and with the
+   mouth moved but the head left behind, the mouth lay inside the head's
+   sphere and every pose "hit the head".
+4. **Tracker jumps (new).** Retargeting leaves out frames between which the
+   hand moves faster than `[video] max_hand_speed_m_s` (4 m/s) relative to
+   the mouth, when they form a run shorter than `[video] min_run_s` (0.2 s);
+   `track` prints how many, and the time trimmed. Why: the test clip's first
+   four frames are another camera framing; the wrist "moves" 21 cm toward the
+   mouth in one frame step there (7.6 m/s), and the scoop and the table were
+   being taken from those frames. The limit is a speed, so it depends on the
+   frame rate (see the fewer-frames result).
+5. **The head near the mouth (5.8).** The head is left out of the clearances
+   in the mouth window and also at any instant where the working end is in
+   the mouth's own zone: at most `mouth_depth_mm` (40) behind the mouth's
+   plane, `mouth_radius_mm` (40) off its axis and `mouth_zone_mm` (80) in
+   front. Why: a spoon in the mouth is inside the head for as long as it
+   stays there, which is longer than the fixed window. What remains: while
+   the working end is in the mouth, a handle touching the face is not seen
+   by the search (the holder is tested against the head at every instant by
+   the replay).
+6. **Stage 2's weights (5.8).** The reach weights are ten times the spike's
+   (`[video.cost] tube_mouth_weight` 400, `tube_scoop_weight` 250), so that
+   a gap remains only when a joint's bound stops the adjustment.
+7. **Room beside the hand (5.8).** `[video.cost] hand_target_mm` is 5 (the
+   spike's 2): the holder's pocket needs its wall (2.4 mm) and clearance
+   between the utensil and the hand. At 2 mm every holder on the test clip
+   was refused for the pocket.
+8. **The short list.** It fills from the best status down (feasible, then
+   needs adjustment, then infeasible), so a worse status never displaces a
+   better one. An empty short list always carries the sentence about the
+   hand (`--hand-posture default`).
+
+Names, files and settings:
+
+9. The track file's table key is `bite.table_height_cm` (the table top's
+   height above the floor, with the default seat), not
+   `table_top_above_hips_cm`; `track` prints the height above the hips. The
+   track file also holds `tracker.revision`, `retarget.jump_frames`,
+   `retarget.trimmed_s`, `retarget.error_series`, `retarget.finger_deg`,
+   `body.typed`, the two derived head keys in `body`, and the bite's
+   windows, phases and warnings. Every key is in `docs/files.md`.
+10. The search is its own module, `src/easybite/video/search.py`; the command
+    functions are in `src/easybite/video/commands.py`; the retargeting fit's
+    weights are settings in `[video.fit]`. `[video]` gained
+    `max_hand_speed_m_s`, `min_run_s`, `mouth_max_shift`,
+    `drift_focal_factor`, the mouth zone's three sizes,
+    `bite_max_wrist_mouth`, `raised_palm_fraction`, `min_carry_frames` and
+    `ik_max_evaluations`, each with its `docs/sources.md` row.
+11. Level 1 files changed beyond 5.1's list: `src/easybite/symbolic.py`
+    gained `collision_margin_m(defaults)` (the replay needs its margin on a
+    scene without a dish); `src/easybite/evaluate.py` writes `no_dish` only
+    when it is true; `holder/replay.py` has a second sentence for a clear
+    replay without a dish; `holder/output.py` writes `table_estimated` and
+    its sentence for a holder on a track (5.9). Level 1's own results and
+    files are unchanged (checked byte for byte when those changes were made).
+12. A saved video result keeps a copy of the track file (`track.json`) beside
+    `result.json` and `report.html`, checked by its SHA-256, so it can be
+    reopened from its folder alone (`holder --result`).
+13. With `--track`, `--export-reference` is refused too (the video search
+    has no use for it), beside the options 5.11 lists.
+14. The `vith` backbone is not supported in this version (the tracker's code
+    for it needs a package the extra does not install, and it was never
+    tried); `track` and `track-setup` refuse it at once. Only `dinov3` works.
+15. `easybite track-setup` verifies what it fetches: the two source trees
+    and the detector by digest, the three pinned Hugging Face files
+    (`model.ckpt`, `model_config.yaml`, `assets/mhr_model.pt`) by SHA-256 in
+    a staging folder before they take their final names; it says first that
+    tracking runs the downloaded code and loads a checkpoint that can contain
+    code. Its downloads have run only against stand-ins: the owner's first
+    real run is the first.
+16. The search's timing note is in `docs/validation.md` ("Video: the search
+    on the test clip"), not `docs/solver-benchmark.md` (which a tool
+    regenerates whole).
+17. **The interface (5.12) was not built.** The plan left it out ("It gets
+    its own plan after Tasks 1 and 8 here have passed their gates"); 7.1.9's
+    interface tests went with it. Video runs are command line only; the
+    README and `docs/video.md` say so.
