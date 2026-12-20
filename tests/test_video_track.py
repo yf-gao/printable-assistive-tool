@@ -1,0 +1,139 @@
+"""A complete track: the synthetic clip's track and its level 1 run, a left arm, refusals, and the test clip's gate."""
+
+from __future__ import annotations
+
+import dataclasses
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from easybite.evaluate import build
+from easybite.values import ConfigError, load_defaults
+from easybite.video.io import read_landmarks
+from easybite.video.retarget import mirrored
+from easybite.video.run import kinematic_config, tracked_config
+from easybite.video.track import CAMERA_TURNED, PITCH_FROM_PERSON, make_track, track_lines, with_instants
+from video_fixtures import clip, defaults, facts  # noqa: F401  (fixtures)
+from video_standins import standard_raw
+
+DATA = Path(__file__).resolve().parent / "data" / "video"
+
+
+@pytest.fixture(scope="module")
+def synthetic_track():
+    """The standard synthetic clip's track at 170 cm, right arm, made once for this module."""
+    return make_track(standard_raw(), 170.0, "right", load_defaults())
+
+
+def test_a_synthetic_clip_becomes_a_track(defaults, clip, facts):
+    t = make_track(clip, 170.0, "right", defaults)
+    assert abs(t.camera_pitch_deg - 15.0) < 1.0 and t.camera_pitch_from == "person"
+    assert abs(t.bite.mouth_time_s - facts["mouth_time_s"]) < 0.05
+    cfg = tracked_config(t)
+    assert cfg.scene.no_dish and cfg.scene.table_height_cm == pytest.approx(100 * t.bite.table_height_m)
+    assert dict(cfg.overrides)["hand_posture"] == t.bite.hand_posture
+    assert "hand_posture" not in dict(tracked_config(t, hand_posture="default").overrides)
+    build(cfg)                                              # an ordinary level 1 model
+
+
+def test_a_left_arm_clip(defaults, clip):
+    t = make_track(mirrored(clip), 170.0, "left", defaults)
+    np.testing.assert_allclose(t.retarget.Q, make_track(clip, 170.0, "right", defaults).retarget.Q, atol=1e-9)
+    assert tracked_config(t).person.arm == "left"
+
+
+def test_body_cannot_be_changed_after_tracking(defaults, clip):
+    with pytest.raises(ConfigError, match="easybite track"):
+        tracked_config(make_track(clip, 170.0, "right", defaults), overrides=(("body.forearm", 0.2),))
+
+
+def test_the_track_keeps_the_landmarks_as_given(defaults, clip):
+    left = mirrored(clip)                                   # can be tracked again for the other arm
+    t = make_track(left, 170.0, "left", defaults)
+    assert t.raw is left and t.arm == "left"
+
+
+def test_the_run_has_the_tracks_person_body_and_table(synthetic_track):
+    t = synthetic_track
+    cfg = tracked_config(t, utensil="fork", overrides=(("search.shortlist", 3),), check_hand=False)
+    over = dict(cfg.overrides)
+    assert cfg.person.height_cm == 170.0 and cfg.conditions == ("healthy",) and cfg.utensil == "fork"
+    assert {k.removeprefix("body."): v for k, v in over.items() if k.startswith("body.")} == t.body
+    assert over["search.shortlist"] == 3 and not cfg.check_hand
+    assert [k for k, _ in cfg.overrides][-2:] == ["hand_posture", "search.shortlist"]
+    assert cfg.scene.edge_distance_cm == pytest.approx(100 * t.bite.edge_distance_m)
+
+
+@pytest.mark.parametrize("key, words", [
+    ("body.forearm", r"^body proportions are part of the track: run 'easybite track' again on the track file "
+                     r"with --set body\.forearm=VALUE to change one$"),
+    ("hand_posture", r"^with --track, choose the hand with --hand-posture clip or --hand-posture default$"),
+    ("joint.elbow_bend.range_max", r"^joint settings cannot be given with --track: the clip is the condition$"),
+])
+def test_what_the_clip_says_cannot_be_set(synthetic_track, key, words):
+    with pytest.raises(ConfigError, match=words):
+        tracked_config(synthetic_track, overrides=((key, 0.2),))
+
+
+def test_a_typed_pitch_is_kept(defaults, clip):
+    t = make_track(clip, 170.0, "right", defaults, camera_pitch_deg=12.0)
+    assert t.camera_pitch_deg == 12.0 and t.camera_pitch_from == "typed"
+    assert PITCH_FROM_PERSON not in track_lines(t)
+
+
+def test_typed_body_fractions_are_named(defaults, clip):
+    t = make_track(clip, 170.0, "right", defaults, typed_body={"forearm": 0.15})
+    assert t.body["forearm"] == 0.15 and t.body_typed == ("forearm",)
+
+
+def test_moving_an_instant_finds_the_bite_again(synthetic_track, defaults):
+    t = synthetic_track
+    assert with_instants(t, defaults, mouth_time_s=None, load_time_s=None) is t
+    moved = with_instants(t, defaults, mouth_time_s=t.bite.mouth_time_s - 0.3, load_time_s=None)
+    assert moved.bite.mouth_time_s == pytest.approx(t.bite.mouth_time_s - 0.3, abs=1e-9)
+    assert moved.retarget is t.retarget and moved.body == t.body
+
+
+def test_what_track_prints(synthetic_track):
+    t = synthetic_track
+    lines = track_lines(t)
+    assert lines[:3] == ["The person was found in 100% of the 136 frames.",
+                         "Camera pitch: 15.0 degrees down, measured from the person.", PITCH_FROM_PERSON]
+    assert not any(line.startswith("Camera drift") for line in lines)          # not measured
+    forearm = t.body["forearm"]
+    assert f"Body forearm: {forearm:.3f} of stature, {forearm * 170:.1f} cm." in lines
+    assert any(line.startswith("Fit error, wrist to mouth at the mouth instant: ") for line in lines)
+    assert any(line.startswith("Range of elbow_bend: ") for line in lines)
+    assert f"Mouth instant: {t.bite.mouth_time_s:.2f} s." in lines
+    sim = build(kinematic_config(t.height_cm, t.body))
+    hips = sim.data.xpos[sim.model.body("trunk").id][2]                         # the trunk body's world z
+    assert f"Table plane: {100 * (t.bite.table_height_m - hips):.1f} cm above the hips." in lines
+    assert not any(line.startswith("Warning") or line.startswith("Trimmed") for line in lines)
+
+
+def test_fallbacks_and_trimmed_ends_are_named(synthetic_track):
+    t = dataclasses.replace(synthetic_track, body_fell_back=("mouth_forward",), body_typed=("forearm",),
+                            retarget=dataclasses.replace(synthetic_track.retarget, trimmed_s=(0.2, 0.0)))
+    lines = track_lines(t)
+    assert any(line.startswith("Body mouth_forward: ") and line.endswith(" (fell back to the default).")
+               for line in lines)
+    assert any(line.startswith("Body forearm: ") and line.endswith(" (typed).") for line in lines)
+    assert "Trimmed: 0.20 s at the start and 0.00 s at the end, where no person was found." in lines
+
+
+def test_a_turning_camera_is_a_warning_after_the_facts(synthetic_track):
+    raw = dataclasses.replace(synthetic_track.raw, camera_drift_deg={"roll": 1.0, "tilt": 6.4, "pan": 20.0})
+    lines = track_lines(dataclasses.replace(synthetic_track, raw=raw))
+    assert lines[-1] == CAMERA_TURNED.format(d=6.4) == ("Warning: the camera turned 6 degrees during the clip; "
+                                                        "the spill check is less sure.")
+    assert "Camera drift: roll 1.0, tilt 6.4, pan 20.0 degrees." in lines
+
+
+def test_the_test_clip_meets_the_retargeting_gate(defaults):                  # spec 7.2.2
+    raw = read_landmarks(DATA / "eating_test_landmarks.json")
+    t = make_track(raw, 115.0, "right", defaults)
+    e, i = t.retarget.error_series, int(np.argmin(np.abs(t.retarget.times_s - t.bite.mouth_time_s)))
+    assert np.median(e["wrist_to_mouth_mm"]) <= 10.0
+    assert e["wrist_to_mouth_mm"][i] <= 15.0
+    assert np.median(e["palm_orientation_deg"]) <= 3.0

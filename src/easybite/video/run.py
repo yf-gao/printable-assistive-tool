@@ -1,0 +1,72 @@
+"""A track as an ordinary level 1 run: the ``RunConfig`` a clip's model is fitted on, and the one it is searched on.
+
+Spec 5.9. ``kinematic_config`` is the model the retargeting fits the clip to
+and the bite is read from: the typed height, the right arm (a left-arm clip
+is mirrored before fitting), the healthy condition, the clip's ``[body]``
+fractions and a table without a dish. ``tracked_config`` is the run a track
+is searched, scored and given a holder on: the person's height and arm from
+the track, the healthy condition (the clip is the condition), the track's
+``[body]`` fractions, the hand posture selected, the user's other settings,
+and a table at the clip's table plane and edge, with no dish.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Literal
+
+from easybite.evaluate import RunConfig
+from easybite.person import Person
+from easybite.scene import SceneSetup
+from easybite.values import ConfigError
+from easybite.video.types import Track
+
+HAND_POSTURES: tuple[str, ...] = ("clip", "default")
+BODY_REFUSED = ("body proportions are part of the track: run 'easybite track' again on the track file with "
+                "--set {key}=VALUE to change one")
+HAND_POSTURE_REFUSED = "with --track, choose the hand with --hand-posture clip or --hand-posture default"
+JOINT_REFUSED = "joint settings cannot be given with --track: the clip is the condition"
+_CM_PER_M = 100.0
+
+
+def _body_overrides(body: Mapping[str, float]) -> tuple[tuple[str, float], ...]:
+    return tuple((f"body.{key}", float(value)) for key, value in body.items())
+
+
+def kinematic_config(height_cm: float, body: Mapping[str, float]) -> RunConfig:
+    """The model a clip is fitted on: ``height_cm``, the right arm, healthy, ``body`` fractions, a table, no dish."""
+    return RunConfig(person=Person(height_cm=height_cm, arm="right"), conditions=("healthy",),
+                     overrides=_body_overrides(body), scene=SceneSetup(no_dish=True))
+
+
+def _check_overrides(overrides: tuple[tuple[str, float], ...]) -> None:
+    for pair in overrides:
+        key = pair[0] if isinstance(pair, (tuple, list)) and pair and isinstance(pair[0], str) else None
+        if key is None:
+            continue                     # a malformed pair is refused by level 1's own check
+        if key.startswith("body."):
+            raise ConfigError(BODY_REFUSED.format(key=key))
+        if key == "hand_posture":
+            raise ConfigError(HAND_POSTURE_REFUSED)
+        if key.startswith("joint."):
+            raise ConfigError(JOINT_REFUSED)
+
+
+def tracked_config(track: Track, utensil: str = "spoon", hand_posture: Literal["clip", "default"] = "clip",
+                   overrides: tuple[tuple[str, float], ...] = (), check_hand: bool = True) -> RunConfig:
+    """The ordinary level 1 run of ``track``: its person, its body and table, the hand selected, ``overrides``.
+
+    ``hand_posture`` ``"clip"`` gives the carry's per-finger posture;
+    ``"default"`` leaves level 1's default. A ``body.*``, ``joint.*`` or
+    ``hand_posture`` key in ``overrides`` is a ``ConfigError``: the clip
+    already says them.
+    """
+    if hand_posture not in HAND_POSTURES:
+        raise ConfigError(f"the hand posture is one of {', '.join(HAND_POSTURES)}, got {hand_posture!r}")
+    _check_overrides(overrides)
+    hand = (("hand_posture", track.bite.hand_posture),) if hand_posture == "clip" else ()
+    scene = SceneSetup(table_height_cm=_CM_PER_M * float(track.bite.table_height_m),
+                       edge_distance_cm=_CM_PER_M * float(track.bite.edge_distance_m), no_dish=True)
+    return RunConfig(person=Person(height_cm=float(track.height_cm), arm=track.arm), conditions=("healthy",),
+                     overrides=(*_body_overrides(track.body), *hand, *tuple(overrides)), utensil=utensil,
+                     scene=scene, check_hand=check_hand)
