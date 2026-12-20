@@ -21,7 +21,14 @@ Each row has a **status**:
 - **definition**: the number is a choice of method (a sample count, a
   solver setting, a lock that defines a preset), with nothing to look up.
 
-A verified number is a published value for healthy adults. None of the
+A number whose `source` is `"benchmark"` is a run-time setting of the video
+feature (a frame rate, a sample count, an iteration limit) that was tried
+in the motion spike and kept because it ran in acceptable time. Nothing is
+looked up for it; `tests/test_sources.py` counts every source other than
+`"estimate"` and `"definition"` as a citation, so its rows carry the status
+**verified**, and the row says what was measured.
+
+Any other verified number is a published value for healthy adults. None of the
 numbers, verified or not, has been validated on people with the conditions
 the presets describe.
 
@@ -517,6 +524,82 @@ Reading the model's angles as RULA inputs (`[rula]`). The RULA tables themselves
 | `rula.trunk_twisted_deg` | 10 | estimate | Not checked. | estimate |
 | `rula.trunk_side_bent_deg` | 10 | estimate | Not checked. | estimate |
 | `rula.wrist_twist_end_deg` | 45 | estimate | Not checked. | estimate |
+
+### video
+
+Video-tracked motion (`[video]`). The motion spike is the exploratory code
+that preceded this feature (`external/motion-spike`, kept locally and not in
+the repository); its values were tried there on the test clip
+`Eating-test.mp4` only.
+
+| key | value | source | where in the source | status |
+|---|---|---|---|---|
+| `video.sample_fps` | 30 | benchmark | Not looked up: the clip's own frame rate. Tracking every frame of the test clip took 208 s on the GPU in the motion spike. | verified |
+| `video.retarget_fps` | 30 | definition | Chosen for the method; nothing to look up. | definition |
+| `video.min_detection_coverage` | 0.8 | estimate | Not checked. | estimate |
+| `video.max_gap_s` | 0.5 | estimate | Not checked. | estimate |
+| `video.savgol_window_s` | 0.37 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.proportion_max_change` | 0.35 | estimate | Not checked. | estimate |
+| `video.camera_drift_warn_deg` | 5 | estimate | Not checked. | estimate |
+| `video.finger_iqr_warn_deg` | 35 | estimate | Not checked. | estimate |
+| `video.mouth_window_s` | 0.15 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.load_window_s` | 0.3 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.table_below_scoop_mm` | 10 | estimate | Not checked. | estimate |
+| `video.load_tilt_max_deg` | 45 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.n_sobol` | 4096 | benchmark | Not looked up: the motion spike's number of poses, which searched the test clip in minutes. | verified |
+| `video.n_hand_screen` | 250 | benchmark | Not looked up: the motion spike's number of poses whose hand clearance is checked, chosen for run time. | verified |
+| `video.n_refine_starts` | 8 | benchmark | Not looked up: the motion spike's number of refined starts, chosen for run time. | verified |
+| `video.collision_sample_frames` | 16 | estimate | Not checked. | estimate |
+| `video.bridge_out_target_mm` | 25 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.bridge_thumb_target_mm` | 35 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.tube_rom_margin_deg` | 10 | estimate | Not checked. | estimate |
+| `video.tube_max_rms_deg` | 8 | estimate | Not checked. | estimate |
+| `video.tube_max_joint_deg` | 20 | estimate | Not checked. | estimate |
+| `video.tube_max_reach_mm` | 5 | estimate | Not checked. | estimate |
+| `video.bite_max_wrist_mouth` | 0.3 | estimate | Not checked. | estimate |
+| `video.ik_max_evaluations` | 60 | benchmark | Not looked up: the motion spike's `max_nfev` for its least-squares fits, chosen for run time. | verified |
+
+### video.cost
+
+The video search's cost (`[video.cost]`): stage 1's weights and scales,
+then stage 2's, from the motion spike's `geometry_score`, refinement and
+`tracked_tube_verification`.
+
+| key | value | source | where in the source | status |
+|---|---|---|---|---|
+| `video.cost.mouth_gap_scale_mm` | 15 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.scoop_gap_scale_mm` | 15 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.cone_weight` | 2 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.cone_scale_deg` | 10 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.spill_weight` | 1.8 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.spill_scale_deg` | 10 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.carry_rms_weight` | 0.4 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.carry_rms_scale_deg` | 20 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.mouth_tilt_weight` | 0.8 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.mouth_tilt_scale_deg` | 10 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.load_tilt_weight` | 1.5 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.load_tilt_scale_deg` | 15 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.below_table_weight` | 4 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.below_table_scale_mm` | 10 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.offset_weight` | 0.12 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.offset_scale_mm` | 40 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.bridge_weight` | 0.35 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.bridge_out_scale_mm` | 15 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.bridge_thumb_scale_mm` | 20 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.hand_weight` | 8 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.hand_target_mm` | 2 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.body_weight` | 3 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.body_target_mm` | 3 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.body_scale_mm` | 4 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.bounds_weight` | 50 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.refine_max_iterations` | 60 | benchmark | Not looked up: the motion spike's Powell `maxiter`, chosen for run time. | verified |
+| `video.cost.tube_track_weight` | 2 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.tube_mouth_weight` | 40 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.tube_scoop_weight` | 25 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.tube_level_weight` | 8 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.tube_cone_weight` | 6 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.tube_table_weight` | 30 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.tube_key_step` | 3 | benchmark | Not looked up: the motion spike's step between the instants stage 2 solves at, chosen for run time. | verified |
 
 ### person
 

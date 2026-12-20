@@ -357,3 +357,98 @@ strap_opening_length_mm = { value = 18, source = "estimate" }
 strap_opening_width_mm  = { value = 3, source = "estimate" }
 strap_opening_inset_mm  = { value = 10.5, source = "estimate" }
 strap_room_mm           = { value = 4, source = "estimate" }
+
+# Video-tracked motion (src/easybite/video). A clip is tracked at sample_fps
+# frames per second and its joint angles are put on an even grid at
+# retarget_fps. A clip is refused when the tracker finds the person in fewer
+# than min_detection_coverage of its frames or loses them for longer than
+# max_gap_s. The angles are smoothed over savgol_window_s. A body proportion
+# measured in the clip that differs from the height-based one by more than
+# proportion_max_change (a fraction) falls back to the height-based one. A
+# camera that turned more than camera_drift_warn_deg, or finger angles whose
+# spread over the carry is wider than finger_iqr_warn_deg, gives a warning.
+# The mouth window is mouth_window_s each side of the mouth instant and the
+# load window load_window_s each side of the load instant; there is no bite
+# when the wrist never comes closer to the mouth than bite_max_wrist_mouth
+# (a fraction of stature). The table plane lies table_below_scoop_mm under
+# the scoop point; at the load the utensil may tilt at most
+# load_tilt_max_deg. The search draws n_sobol poses, checks the hand on the
+# best n_hand_screen and refines from the best n_refine_starts, testing
+# collisions at collision_sample_frames instants; each pose's inverse
+# kinematics takes at most ik_max_evaluations evaluations. The bridge from
+# band to utensil aims at bridge_out_target_mm out of the palm and
+# bridge_thumb_target_mm toward the thumb. Stage 2 lets the joints move at
+# most tube_rom_margin_deg beyond the healthy ranges, tube_max_rms_deg RMS and
+# tube_max_joint_deg at any joint, and the hand tube_max_reach_mm from where
+# it should be.
+[video]
+sample_fps               = { value = 30.0, source = "benchmark" }
+retarget_fps             = { value = 30.0, source = "definition" }
+min_detection_coverage   = { value = 0.80, source = "estimate" }
+max_gap_s                = { value = 0.50, source = "estimate" }
+savgol_window_s          = { value = 0.37, source = "estimate" }
+proportion_max_change    = { value = 0.35, source = "estimate" }
+camera_drift_warn_deg    = { value = 5.0, source = "estimate" }
+finger_iqr_warn_deg      = { value = 35.0, source = "estimate" }
+mouth_window_s           = { value = 0.15, source = "estimate" }
+load_window_s            = { value = 0.30, source = "estimate" }
+table_below_scoop_mm     = { value = 10.0, source = "estimate" }
+load_tilt_max_deg        = { value = 45.0, source = "estimate" }
+n_sobol                  = { value = 4096, source = "benchmark" }
+n_hand_screen            = { value = 250, source = "benchmark" }
+n_refine_starts          = { value = 8, source = "benchmark" }
+collision_sample_frames  = { value = 16, source = "estimate" }
+bridge_out_target_mm     = { value = 25.0, source = "estimate" }
+bridge_thumb_target_mm   = { value = 35.0, source = "estimate" }
+tube_rom_margin_deg      = { value = 10.0, source = "estimate" }
+tube_max_rms_deg         = { value = 8.0, source = "estimate" }
+tube_max_joint_deg       = { value = 20.0, source = "estimate" }
+tube_max_reach_mm        = { value = 5.0, source = "estimate" }
+bite_max_wrist_mouth     = { value = 0.30, source = "estimate" }
+ik_max_evaluations       = { value = 60, source = "benchmark" }
+
+# The video search's cost. Stage 1 (the motion spike's geometry_score and its
+# refinement) scores a pose by each term's weight times its value over its
+# scale: the gaps at the mouth and the scoop, the cone the utensil may lean
+# in, spilling during the carry, the carry's RMS tilt, the tilt at the mouth
+# and at the load, the utensil below the table, the offset from the palm, the
+# bridge's length out of the palm and toward the thumb, how far the hand and
+# the body are from their targets, and leaving the search bounds; the
+# refinement takes at most refine_max_iterations iterations. Stage 2 (the
+# spike's tracked_tube_verification) weighs staying on the tracked movement,
+# reaching the mouth and the scoop, keeping the utensil level, inside its cone
+# and above the table, and solves at every tube_key_step-th instant.
+[video.cost]
+mouth_gap_scale_mm    = { value = 15, source = "estimate" }
+scoop_gap_scale_mm    = { value = 15, source = "estimate" }
+cone_weight           = { value = 2.0, source = "estimate" }
+cone_scale_deg        = { value = 10, source = "estimate" }
+spill_weight          = { value = 1.8, source = "estimate" }
+spill_scale_deg       = { value = 10, source = "estimate" }
+carry_rms_weight      = { value = 0.4, source = "estimate" }
+carry_rms_scale_deg   = { value = 20, source = "estimate" }
+mouth_tilt_weight     = { value = 0.8, source = "estimate" }
+mouth_tilt_scale_deg  = { value = 10, source = "estimate" }
+load_tilt_weight      = { value = 1.5, source = "estimate" }
+load_tilt_scale_deg   = { value = 15, source = "estimate" }
+below_table_weight    = { value = 4.0, source = "estimate" }
+below_table_scale_mm  = { value = 10, source = "estimate" }
+offset_weight         = { value = 0.12, source = "estimate" }
+offset_scale_mm       = { value = 40, source = "estimate" }
+bridge_weight         = { value = 0.35, source = "estimate" }
+bridge_out_scale_mm   = { value = 15, source = "estimate" }
+bridge_thumb_scale_mm = { value = 20, source = "estimate" }
+hand_weight           = { value = 8.0, source = "estimate" }
+hand_target_mm        = { value = 2, source = "estimate" }
+body_weight           = { value = 3.0, source = "estimate" }
+body_target_mm        = { value = 3, source = "estimate" }
+body_scale_mm         = { value = 4, source = "estimate" }
+bounds_weight         = { value = 50, source = "estimate" }
+refine_max_iterations = { value = 60, source = "benchmark" }
+tube_track_weight     = { value = 2.0, source = "estimate" }
+tube_mouth_weight     = { value = 40, source = "estimate" }
+tube_scoop_weight     = { value = 25, source = "estimate" }
+tube_level_weight     = { value = 8, source = "estimate" }
+tube_cone_weight      = { value = 6, source = "estimate" }
+tube_table_weight     = { value = 30, source = "estimate" }
+tube_key_step         = { value = 3, source = "benchmark" }
