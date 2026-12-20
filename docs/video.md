@@ -14,6 +14,9 @@ the person's own movement.
 The utensil in the clip is not tracked. The clip is used for how the hand and
 body move, not for how the old utensil was held.
 
+The video feature works from the command line only: the graphical interface
+(`easybite gui`) does not have it yet.
+
 > These results come from a model that uses typical condition values which
 > have not been validated on people with these conditions. This is not a
 > medical device and does not replace an occupational therapist.
@@ -35,9 +38,10 @@ there and in [palm-frame.md](palm-frame.md).
 ## What you need
 
 - **An NVIDIA graphics card**, with its driver installed. Tracking the
-  test clip used 3.4 GB of the card's memory (an RTX 5070 Ti). Without such a
-  card you cannot track a clip, but you can still do everything after
-  tracking (search, score, build a holder) with a track file someone else
+  test clip on an RTX 5070 Ti peaked at 3.4 GB of allocated tensors; the
+  card's real use is higher (it was not measured), and the design budgets
+  8 GB of graphics memory. Without such a card you cannot track a clip, but
+  you can still do everything after tracking (search, score, build a holder) with a track file someone else
   made: that part runs on the processor.
 - **Linux**, as for the rest of easybite.
 - **About 11 GB of disk**: here easybite's `.venv` with the video packages
@@ -70,10 +74,13 @@ them, and you accept each licence yourself:
 
 | what | from | licence |
 |---|---|---|
-| the SAM 3D Body weights, and the `sam_3d_body` code | Meta: `facebook/sam-3d-body-dinov3` on Hugging Face, `facebookresearch/sam-3d-body` on GitHub | SAM License |
-| the DINOv3 backbone's code | Meta: `facebookresearch/dinov3` on GitHub | DINOv3 License |
-| the MHR body model (`mhr_model.pt`) | Meta, in the same Hugging Face repository as the weights | Apache-2.0 |
-| the YOLOX person detector | OpenMMLab (download.openmmlab.com) | Apache-2.0, as its source states |
+| the SAM 3D Body weights, and the `sam_3d_body` code | Meta: `facebook/sam-3d-body-dinov3` on Hugging Face, `facebookresearch/sam-3d-body` on GitHub | SAM License (the `LICENSE` files fetched with them) |
+| the DINOv3 backbone's code | Meta: `facebookresearch/dinov3` on GitHub | DINOv3 License (the `LICENSE.md` fetched with it) |
+| the MHR body model (`mhr_model.pt`) | Meta, in the same Hugging Face repository as the weights | Apache-2.0 as easybite's design document states it, **not confirmed**: that repository's only licence file is the SAM License, and the project's owner has not yet confirmed it |
+| the YOLOX person detector | OpenMMLab (download.openmmlab.com) | Apache-2.0 as its source states, **not yet confirmed** by the project's owner |
+
+`track-setup` itself lists the body model and the detector under Apache-2.0
+without this flag; read what each comes with before you accept.
 
 Neither SAM License nor DINOv3 License is an open-source licence like
 easybite's own; read both before you accept them. First, log in to Hugging
@@ -94,12 +101,15 @@ The tracker's files are not part of easybite. They come from Meta and OpenMMLab 
 
 Then, for each licence, it gives its web address and what it covers, and
 asks `Do you accept the SAM License? [y/N]`. Anything but `y` stops it, and
-nothing is downloaded. Each file is fetched at a fixed version and checked
-against the fingerprint (SHA-256) of that version before it is kept; a file
-that does not match is thrown away and the command stops with a sentence
-saying so. The files go into `~/.config/easybite/models/` (or the folder the
-environment variable `EASYBITE_MODELS_DIR` names). Running it again fetches
-only what is missing.
+nothing is downloaded. Everything is fetched at a fixed version and checked
+before it is kept: the two code folders by a fingerprint over all their
+files, the detector, the weights, their settings file and the body model
+each by its own fingerprint (SHA-256). The weights' licence text is the one
+file that is not checked. Anything that does not match is thrown away and
+the command stops with a sentence saying so. The files go into
+`~/.config/easybite/models/` (or the folder the environment variable
+`EASYBITE_MODELS_DIR` names). Running it again fetches only what is
+missing.
 
 **Tracking runs code you downloaded.** `easybite track` runs the downloaded
 tracker code and loads its checkpoint, a file format that can carry code,
@@ -156,12 +166,14 @@ default). `--start 2.5 --end 9` tracks only that part of the clip. Tracking
 the test clip's 222 frames took 137 s on an RTX 5070 Ti; you see `Tracking
 frame 1 of 222`, and so on, as it goes, and Ctrl+C stops it.
 
-`--sample-fps 12` tracks 12 frames a second instead of every frame: it took
+`--sample-fps 12` tracks 12 frames a second instead of every frame. It took
 61 s instead of 137 s on the test clip, but it **failed the test** that it
-must give the same movement. On the test clip it missed the camera cut at
-the start, took the food's place from the wrong framing, and found no pose
-that works ("Video: tracking fewer frames" in [validation.md](validation.md)).
-Keep the default, every frame, unless you only want a quick first look.
+must give the same movement, and its results were wrong: it missed the
+camera cut at the start, put the moment the food was taken up inside the
+cut, moved the place the food was taken from by 69 mm, and its search found
+no pose that works ("Video: tracking fewer frames" in
+[validation.md](validation.md)). Its instants and poses cannot be trusted:
+keep the default, every frame.
 
 What `track` printed for the test clip, `Eating-test.mp4` (child, 115 cm,
 right arm):
@@ -349,9 +361,10 @@ the best, and prints a short list of up to five. The person, their
 condition and the table come from the clip, and there is no dish, so the
 options that describe them (`--height`, `--weight`, `--arm`, `--condition`,
 `--dish` and the dish's position, `--seat-height`, `--table-height`, `--edge-distance`,
-`--scoop`) are refused with `--track`, with a sentence; so are `--poses` and
-`--workers`, which the video search does not use. `--utensil fork` or your
-own utensil's STL work as in level 1. It printed (poses B to D cut):
+`--scoop`) are refused with `--track`, with a sentence; so are `--poses`
+and `--workers`, and `score`'s `--export-reference`, which the video search
+does not use. `--utensil fork` or your
+own utensil's STL work as without a clip. It printed (poses B to D cut):
 
 ```
 pose  mouth gap mm (recorded / adjusted)  carry tilt deg, recorded (RMS / largest)  change deg (RMS / largest)  hand clearance mm  status
@@ -459,7 +472,7 @@ them: that is the worn test at the end of this page.
 
 `--hand-posture clip` (the default) gives the model hand the fingers'
 posture the clip showed while carrying the food; `--hand-posture default`
-gives it level 1's usual relaxed hand. The clip's posture is how the fingers
+gives it easybite's usual relaxed hand, the one used without a clip. The clip's posture is how the fingers
 were held round the old utensil, which the holder will not have; the default
 is a typical hand, not this person's. Try both when a pose is refused or the
 short list is empty. On the test clip both gave the same feasible pose.
@@ -513,9 +526,19 @@ options (`--clip`, `--scale`, `--closed-end`, `--band-position`,
 `--no-strap-openings`, `--set holder.KEY=VALUE`), on a hand of the person's
 size and the posture chosen, and is then replayed on the bite adjusted to
 the pose, against the table, the trunk, the head, the upper arm and the
-forearm. The files are those of level 1 ([files.md](files.md), "Holder
-files"); `README.txt` adds "The table's height was estimated from the clip,
-not measured."
+forearm. The files are those of a holder made without a clip
+([files.md](files.md), "Holder files"); `README.txt` adds "The table's height was estimated from
+the clip, not measured."
+
+**Two lines of that `README.txt` are wrong for a holder built from a clip**
+(this is to be fixed): "To score it again: easybite score --pose=..." leaves
+out `--track`, and following it scores the pose on an invented movement,
+not the person's; and, above a replay's hits, "The replay used the movements saved with the
+result" is printed even for a holder built with `--track`, where no result
+was saved. To score the pose again on the
+person's movement, add the track file:
+`uv run easybite score --track my-track.json --pose=...`, with the same
+`--utensil` and `--hand-posture` you built the holder with.
 
 On the test clip, both commands printed:
 
@@ -624,8 +647,8 @@ of the whole chain against something real.
 
 **Prepare:** one adult; a utensil (the example spoon printed, or your own,
 with its STL and description); a holder for that utensil at a pose you
-choose, one with which the adult can take a bite, built and printed with
-level 1 for the adult's height, for example
+choose, one with which the adult can take a bite, built and printed without
+a clip for the adult's height, for example
 
 ```
 uv run easybite holder --height 170 --pose=60,36.5,37.7,67.1,-49.7,-23.7 --out known-holder

@@ -903,8 +903,8 @@ Top level, in the file's order:
 | `phases` | one per instant of `retarget.times_s`: `"load"`, `"carry"`, `"mouth"` or `"return"` |
 | `food_point_in_palm_mm` | where the food was relative to the palm at the mouth instant, in the palm frame ([palm-frame.md](palm-frame.md)): x toward the fingers, y out of the palm, z toward the thumb. A new utensil's working end has to be here. |
 | `scoop_point_cm` | the food point at the load instant, in the world frame (x forward, y to the person's left, z up, from the floor under the hips; for a left arm, in the mirrored model) |
-| `table_height_cm` | the estimated table top's height above the floor, with level 1's default seat (45 cm). `easybite track` prints it as a height above the hips. |
-| `edge_distance_cm` | the table's near edge in front of the trunk: level 1's default, 10 cm |
+| `table_height_cm` | the estimated table top's height above the floor, with easybite's default seat (45 cm), as in a run without a clip. `easybite track` prints it as a height above the hips. |
+| `edge_distance_cm` | the table's near edge in front of the trunk: the default of a run without a clip, 10 cm |
 | `warnings` | sentences about the bite, such as the hand changing shape while carrying; empty when there are none |
 
 Part of the track file of the committed test clip, tracked with
@@ -991,13 +991,13 @@ Top level of `result.json`:
 | `easybite_version` | the version of easybite that wrote it |
 | `notice` | the model notice |
 | `claims` | the three sentences on what the numbers can and cannot say about the person (see [video.md](video.md)) |
-| `config` | the whole run, in the form of a level 1 `result.json`'s `config`: the person (height and arm from the track, the default weight), the healthy condition, the overrides (the track's `body.*` proportions, the clip's `hand_posture` when it was chosen, then your own settings), the utensil, the scene (the default seat, the table at the clip's estimated height, its edge at the default distance, `"no_dish": true`) and whether the hand was checked |
+| `config` | the whole run, in the form of the `config` of a `result.json` made without a clip: the person (height and arm from the track, the default weight), the healthy condition, the overrides (the track's `body.*` proportions, the clip's `hand_posture` when it was chosen, then your own settings), the utensil, the scene (the default seat, the table at the clip's estimated height, its edge at the default distance, `"no_dish": true`) and whether the hand was checked |
 | `hand_posture` | `"clip"` or `"default"`: the hand chosen with `--hand-posture` |
 | `run` | what the run is rebuilt from, with the track: `utensil` (`spoon`, `fork` or your utensil's STL file name), `check_hand` (`false` with `--no-hand-check`) and `overrides` (your own `--set KEY=VALUE` settings, in the order given, each `[key, value]`; `[]` when none) |
 | `instants` | `mouth_time_s` and `load_time_s` as typed with `--mouth-time` and `--load-time`, or `null` when they were found in the clip |
 | `track` | `file` (`"track.json"`, the copy beside the result), `sha256` (that copy's SHA-256, checked when the result is opened again) and `name` (the track file's own file name) |
 | `poses` | one entry per row of the table, in its order |
-| `utensil_files` | only for a utensil of your own: as in level 1's `result.json` |
+| `utensil_files` | only for a utensil of your own: as in a `result.json` made without a clip |
 
 Each entry of `poses`:
 
@@ -1009,8 +1009,8 @@ Each entry of `poses`:
 | `reason` | the status in one sentence |
 | `warnings` | sentences: the utensil near or into the estimated table, and the track's own bite warnings; empty when there are none |
 | `recorded` | the numbers on the recorded movement, `null` for a rejected pose: `mouth_gap_mm` and `scoop_gap_mm` (the working end's distance from the mouth at the mouth instant and from the scoop point at the load instant), `mouth_cone_deg` (how far the utensil comes into the mouth off the face's straight-ahead line), `mouth_tilt_deg` (how far the food side is from facing up, at the mouth), `carry_max_tilt_deg` and `carry_rms_tilt_deg` (the largest and the RMS tilt of the food side from facing up, over the carry and the mouth window), and `clearance_mm`: the utensil's least distance from the `hand`, `trunk`, `head` and `table` (a negative number is a depth inside it) |
-| `adjusted` | the same numbers on the movement as stage 2 adjusted it to complete the bite with this pose, `null` for a rejected pose |
-| `change` | how much stage 2 changed the movement, `null` for a rejected pose: `rms_deg` (over all joints and instants), `max_deg` (the largest change of any joint), `max_joint` and `max_time_s` (which joint, and when) |
+| `adjusted` | the same numbers on the movement as the adjustment changed it to complete the bite with this pose, `null` for a rejected pose |
+| `change` | how much the adjustment changed the movement, `null` for a rejected pose: `rms_deg` (over all joints and instants), `max_deg` (the largest change of any joint), `max_joint` and `max_time_s` (which joint, and when) |
 
 One entry of the result of `easybite search --track t.json --out search`,
 on the track above (the first of the short list):

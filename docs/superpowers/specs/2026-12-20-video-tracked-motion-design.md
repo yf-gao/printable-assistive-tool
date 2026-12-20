@@ -815,7 +815,10 @@ The sections above are kept as they were approved. This note records what
 was built, where it differs from them and why, the gates' numbers, and what
 the one real test clip showed. The numbers are from `Eating-test.mp4` (a
 child, 115 cm, right arm): from the committed landmarks unless a fresh track
-is named, and recorded in `docs/validation.md`.
+is named. All of them are recorded in `docs/validation.md`: those measured
+while building that have no section of their own (the packaging gate's
+joint distances, the smoothing figures, the first table rule's 42%, the food
+point) under "Video: numbers from the build".
 
 ### What the test clip showed that is not solved
 
@@ -913,7 +916,8 @@ Design rules:
    `head_centre_up`, shifted by the same amounts; derived, never typed).
    Why: the clip's `mouth_forward` (0.035, against the default 0.085) was
    being rejected, which put the model's mouth centimetres from the tracked
-   teeth and pushed 10 to 13 degrees of error into the arm; and with the
+   teeth and left 12.9° and 9.8° median error in the upper arm's and the
+   forearm's directions; and with the
    mouth moved but the head left behind, the mouth lay inside the head's
    sphere and every pose "hit the head".
 4. **Tracker jumps (new).** Retargeting leaves out frames between which the
@@ -990,3 +994,11 @@ Names, files and settings:
     its own plan after Tasks 1 and 8 here have passed their gates"); 7.1.9's
     interface tests went with it. Video runs are command line only; the
     README and `docs/video.md` say so.
+18. **Two licences in section 3 are unconfirmed.** The body model
+    `mhr_model.pt` is fetched from the Hugging Face repository
+    `facebook/sam-3d-body-dinov3`, whose only licence file is the SAM
+    License; the Apache-2.0 that section 3 gives it is not stated by any file
+    `track-setup` fetches. YOLOX's Apache-2.0 is as its source states. Both
+    are flagged as unconfirmed in `NOTICE` and `docs/video.md` until the owner
+    confirms them; `easybite track-setup` itself (`video/setup.py`) still
+    prints Apache-2.0 for both without a flag.

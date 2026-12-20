@@ -38,8 +38,10 @@ The optional video extra (`uv sync --extra video`) installs these packages
 as well, used unmodified (licences read in the same way):
 
   PyTorch 2.11.0+cu128      BSD-3-Clause; it installs NVIDIA's CUDA libraries
-                            (the nvidia-* packages) under NVIDIA's proprietary
-                            licence, as their metadata state
+                            as the nvidia-* packages, whose metadata name
+                            NVIDIA's proprietary licence (nvidia-nvtx-cu12's
+                            License field reads "Apache 2.0", while its
+                            classifier says proprietary)
   torchvision 0.26.0+cu128  BSD-3-Clause
   rtmlib 0.0.16             Apache-2.0
   onnxruntime 1.32.0        MIT
@@ -63,11 +65,19 @@ accepts themselves when `track-setup` asks:
 
   SAM 3D Body weights and the sam_3d_body code (Meta,
     facebook/sam-3d-body-dinov3 on Hugging Face and
-    facebookresearch/sam-3d-body on GitHub)        SAM License
+    facebookresearch/sam-3d-body on GitHub)        SAM License (the LICENSE
+                                                   files fetched with them)
   DINOv3 backbone code (Meta,
-    facebookresearch/dinov3 on GitHub)             DINOv3 License
+    facebookresearch/dinov3 on GitHub)             DINOv3 License (the
+                                                   LICENSE.md fetched with it)
   MHR body model, mhr_model.pt (Meta, in the
-    same Hugging Face repository as the weights)   Apache-2.0
+    same Hugging Face repository as the weights)   Apache-2.0 as easybite's
+                                                   design states it; not
+                                                   confirmed: the repository
+                                                   it is fetched from carries
+                                                   only the SAM License, and
+                                                   the project's owner has
+                                                   not yet confirmed it
   YOLOX-X HumanArt person detector (OpenMMLab,
     download.openmmlab.com)                        Apache-2.0, as its source
                                                    states; not yet confirmed

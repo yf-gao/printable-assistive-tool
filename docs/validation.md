@@ -1189,7 +1189,8 @@ that is already known.
 ## Video: holders on the test clip
 
 `easybite.video.run.tracked_holder` with a default `HolderRequest()` (the
-example band at scale 1.00) for every short-listed pose above, on the same
+example band at the scale fitted to the model hand, 0.57 for this 10.5 cm
+hand; corrected 2026-12-20, this line said 1.00) for every short-listed pose above, on the same
 run. A holder that is built is replayed on the pose's adjusted movement.
 Each holder took 1.4 to 1.7 s. Measured 2026-12-20.
 
@@ -1225,6 +1226,46 @@ wall is 0.0 mm thick there, where 2.4 mm is needed" (0.1 mm for the third
 pose). At 5 mm no pose is refused for the pocket; the refusals move to the
 bridge.
 
+## Video: numbers from the build
+
+Figures measured while the video feature was built (2026-12-20) that are not
+recorded elsewhere in this document. Each was measured once, on this
+project's machine (RTX 5070 Ti, AMD Ryzen 9 9900X), and is quoted in the
+design's final note.
+
+- **Packaging gate.** `tools/video_gate.py` ran the tracker inside easybite's
+  own environment (the `video` extra, torch 2.11.0+cu128) on
+  `Eating-test.mp4` and compared its joints with the spike's
+  `pred_joint_coords` over all 222 frames (28194 joint positions): median
+  0.0049 mm, largest 0.71 mm (repeat runs 0.0041 to 0.0049 mm and 0.60 to
+  0.71 mm, from the GPU's run-to-run differences). Peak GPU memory 3.39 GiB,
+  from `torch.cuda.max_memory_allocated()` over the frame loop: allocated
+  tensors only, not the card's whole use (the CUDA context and the
+  allocator's cache come on top; the whole use was not measured). Run again
+  with every outbound network connection made to fail: it passed (median
+  0.0042 mm).
+- **The package's tracker.** `easybite track` on the clip (the backend
+  `video.sam3d`) gave the committed landmarks back to 0.027 mm median,
+  0.59 mm largest, over 11322 landmark positions; 139 s inside the tracker,
+  141 s for the whole command.
+- **Smoothing.** On the synthetic movement of `tests/video_standins.py`, when
+  it turned round at the scoop at constant speed, the bite's scoop point
+  came out 5.7 mm too high (the food point at the mouth 3 mm off); with
+  retargeting's smoothing switched off both were exact to 0.01 mm. With
+  each leg slowing to rest at its end, as the movement now does, the scoop
+  point comes out within 0.4 mm and the food point within 0.1 mm.
+- **The first table-plane rule.** With the plane 1 cm under the scoop point
+  (22.6 cm above the hips), the palm was below the plane at 42% of the
+  movement's instants (down to 18 cm above the hips), and the edge rule
+  pushed the table's near edge to 28.3 cm, beyond the scoop point (17.9 cm
+  in front of the trunk).
+- **The food point.** In the track of the committed landmarks the food
+  point is at x −40.7, y 55.5, z 155.6 mm in the palm frame
+  (`bite.food_point_in_palm_mm`): 15.6 cm toward the thumb, for a hand
+  10.5 cm long. Of all the holders built or refused on this clip (here and
+  in the two sections around this one), the handle's seat is 58 to 72 mm
+  from the band.
+
 ## Video: tracking fewer frames
 
 Spec 7.2.3: the default `[video] sample_fps` may drop from 30 to 12 only if,
@@ -1238,9 +1279,13 @@ folder assembled by `tools/video_models_from_spike.py`:
 
     EASYBITE_MODELS_DIR=results/video-models uv run --no-sync easybite track external/motion-spike/videos/Eating-test.mp4 --height 115 --sample-fps 30 --out T30.json
     EASYBITE_MODELS_DIR=results/video-models uv run --no-sync easybite track external/motion-spike/videos/Eating-test.mp4 --height 115 --sample-fps 12 --out T12.json
-    uv run --no-sync python tools/video_fewer_frames.py T30.json T12.json
+    uv run --no-sync python tools/video_fewer_frames.py T30.json T12.json --skip-start 0.30
 
-| frames a second | frames tracked | tracking (the tracker's own line) | the whole command | GPU peak memory |
+The times and the memory below are from what `easybite track` printed (the
+tracker's own line) and from timing the whole command; every other figure in
+this section is printed by `tools/video_fewer_frames.py` with the line above.
+
+| frames a second | frames tracked | tracking (the tracker's own line) | the whole command | GPU peak memory (allocated tensors only; the card's whole use is higher) |
 |---|---|---|---|---|
 | 30 | 222 | 137 s | 139 s | 3.39 GiB |
 | 12 | 89 | 61 s | 63 s | 3.39 GiB |
@@ -1260,12 +1305,12 @@ frames a second the cut is one frame step: the wrist moves 7.56 m/s relative
 to the mouth, above `max_hand_speed_m_s` (4 m/s), and the four frames before
 it are left out. At 12 frames a second the same jump is spread over 0.1 s, so
 it is 2.51 m/s and nothing is left out: the 12-frame movement starts in the
-cut's other framing. Leaving out the first 0.30 s, the rule still fails: the
+cut's other framing. Leaving out the clip's first 0.30 s (`--skip-start 0.30`), the rule still fails: the
 palm differs by up to 4.12° (at 5.90 s, on the way back down; 16 of 211
 instants at 2° or more) and the wrist-to-mouth vector by up to 12.41 mm (at
-5.30 s; 22 of 211 instants at 5 mm or more). At the mouth instant (4.77 s)
-the two differ by 1.48° and 5.03 mm, and by up to 1.81° and 5.15 mm over the
-mouth window.
+5.30 s; 22 of 211 instants at 5 mm or more). At the 30-frame track's mouth instant
+(4.77 s) the two differ by 1.48° and 5.03 mm, and by up to 1.81° and 5.15 mm
+over its mouth window (4.62 s to 4.92 s).
 
 What a user would see differ:
 
@@ -1285,8 +1330,9 @@ What a user would see differ:
 
 The two first poses' working ends are 15.3 mm apart. With fewer frames the
 tracker's jump at the cut is no longer caught, and the bite is read from the
-wrong part of the clip. Tracking every frame stays the default; `--sample-fps
-12` halves the time and can be used for a first look, at that cost.
+wrong part of the clip. Tracking every frame stays the default. `--sample-fps
+12` halves the time, but on this clip its instants, its scoop point and its
+short list were wrong, so its results cannot be trusted.
 
 **The fresh 30-frame track against the committed landmarks.** The track above
 was made by the package's tracker; the committed landmarks
@@ -1303,7 +1349,8 @@ as hitting the trunk at the clip's first instant turns on fractions of a
 millimetre. Holders for the three feasible poses here, with the example band
 at its suggested scale: with the clip's hand all three are refused (the
 bridge goes 4.5 to 4.6 mm into the model hand); with the default hand A and B
-are refused (3.7 and 2.7 mm) and C is built, but its replay hits the forearm,
+are refused (3.7 and 2.7 mm) and C is built (its handle seat 72 mm from the
+band), but its replay hits the forearm,
 3.6 mm deep, in the load phase at 0.67 s. As on the committed landmarks, no
 pose that fits the movement gives a holder that builds and clears the body.
 
