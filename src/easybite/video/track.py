@@ -151,7 +151,8 @@ def track_lines(track: Track) -> list[str]:
         lines.append(f"Range of {joint}: {lo:.0f} to {hi:.0f} degrees.")
 
     lines += [f"Load instant: {bite.load_time_s:.2f} s.", f"Mouth instant: {bite.mouth_time_s:.2f} s.",
-              f"Table plane: {(bite.table_height_m - _hips_m(track)) * _CM_PER_M:.1f} cm above the hips."]
+              f"Table: {(bite.table_height_m - _hips_m(track)) * _CM_PER_M:.1f} cm above the hips, just under the "
+              f"lowest point the hand or the food reached."]
     before, after = moved.trimmed_s
     if before > 0 or after > 0:
         lines.append(f"Trimmed: {before:.2f} s at the start and {after:.2f} s at the end of the clip, which could "

@@ -19,9 +19,14 @@ clip's start; finger angles are degrees.
   food point, carried with the palm, is lowest (a tie goes to the latest).
   **Load window:** ±``load_window_s``, ending before the mouth window.
 - **Scoop point:** the carried food point at the load instant. **Table
-  plane:** ``table_below_scoop_mm`` under it. **Table edge:** ``[scene]
-  edge_distance_cm``, pushed out until no instant has the wrist or the palm
-  below the table plane and beyond the edge.
+  plane:** ``table_below_scoop_mm`` under the lowest point reached, over all
+  grid instants, by the carried food point, the model's palm slab (its
+  corner spheres) and its forearm (the capsule from the elbow to the
+  wrist): the real table is at or below everything the food and the hand
+  did. Food can sit above the table (in a tall bowl, with the hand resting
+  beside it), so the scoop alone does not set the plane. The fingers are
+  left out: their posture is itself found from the bite. **Table edge:**
+  ``[scene] edge_distance_cm``, level 1's default.
 - **Hand posture:** each finger angle's median over the detected raw frames
   of the carry, with its spread (the 75th minus the 25th percentile).
 
@@ -62,14 +67,22 @@ def _stature_m(sim: SimModel) -> float:
 
 
 def _sites(sim: SimModel, Q: np.ndarray) -> dict[str, np.ndarray]:
-    """The wrist, palm and mouth positions (N, 3) and the palm frame (N, 3, 3) at each posture of ``Q``."""
-    out = {"wrist": [], "palm": [], "mouth": [], "palm_frame": []}
+    """The elbow, wrist, palm and mouth positions (N, 3) and the palm frame (N, 3, 3) at each posture of ``Q``."""
+    out = {"elbow": [], "wrist": [], "palm": [], "mouth": [], "palm_frame": []}
     for q in Q:
         sim.set_q(q)
-        for name in ("wrist", "palm", "mouth"):
+        for name in ("elbow", "wrist", "palm", "mouth"):
             out[name].append(sim.site_pos(name))
         out["palm_frame"].append(sim.site_mat("palm"))
     return {key: np.array(value) for key, value in out.items()}
+
+
+def _lowest_reached(sim: SimModel, sites: dict[str, np.ndarray], carried: np.ndarray) -> float:
+    """The lowest height, over all instants, of the carried food point, the palm slab and the forearm capsule."""
+    spheres = sites["palm"][:, None, :] + np.einsum("nij,kj->nki", sites["palm_frame"], sim.hand.palm_spheres)
+    palm = float(spheres[:, :, 2].min()) - sim.hand.palm_sphere_radius
+    forearm = float(min(sites["elbow"][:, 2].min(), sites["wrist"][:, 2].min())) - sim.dims.forearm_radius
+    return min(float(carried[:, 2].min()), palm, forearm)
 
 
 def _typed_instant(times: np.ndarray, typed: float, flag: str) -> int:
@@ -168,12 +181,9 @@ def find_bite(sim: SimModel, retarget: Retarget, raw: RawTrack, defaults: dict, 
                                np.where(times <= load_window[1] + _TIME_TOLERANCE_S, "load", "carry")))
 
     scoop = carried[load].copy()
-    table_height = float(scoop[2] - number(defaults, "video", "table_below_scoop_mm", least="zero") / _MM_PER_M)
+    below = number(defaults, "video", "table_below_scoop_mm", least="zero") / _MM_PER_M
+    table_height = _lowest_reached(sim, sites, carried) - below
     edge = number(defaults, "scene", "edge_distance_cm", least="zero") / _CM_PER_M
-    for name in ("wrist", "palm"):
-        below = sites[name][:, 2] < table_height
-        if below.any():
-            edge = max(edge, float(sites[name][below, 0].max() - sim.dims.trunk_half_depth))
 
     posture, spread, warnings = _hand_posture(retarget, raw, load_window[1], mouth_window[0], defaults)
     return Bite(mouth_time_s=float(times[mouth]), load_time_s=float(times[load]), mouth_window_s=mouth_window,

@@ -115,7 +115,8 @@ def test_what_track_prints(synthetic_track):
     assert f"Mouth instant: {t.bite.mouth_time_s:.2f} s." in lines
     sim = build(kinematic_config(t.height_cm, t.body))
     hips = sim.data.xpos[sim.model.body("trunk").id][2]                         # the trunk body's world z
-    assert f"Table plane: {100 * (t.bite.table_height_m - hips):.1f} cm above the hips." in lines
+    assert (f"Table: {100 * (t.bite.table_height_m - hips):.1f} cm above the hips, just under the lowest point "
+            f"the hand or the food reached.") in lines
     assert not any(line.startswith("Warning") or line.startswith("Trimmed") for line in lines)
 
 
@@ -172,3 +173,18 @@ def test_the_test_clips_first_frames_are_left_out_as_a_jump(test_clip_track):
     assert t.retarget.jump_frames >= 4 and t.retarget.trimmed_s[0] > 0.1
     assert t.bite.load_time_s >= t.raw.times_s[0] + 1.0 and 4.4 <= t.bite.mouth_time_s <= 5.0
     assert any("jumped" in line for line in track_lines(t))
+
+
+def test_the_test_clips_table_is_under_the_hand_and_the_food(test_clip_track):
+    """The child scoops from a tall bowl with the hand beside it: the plane is under the palm and forearm too."""
+    t = test_clip_track
+    b = t.bite
+    sim = build(kinematic_config(t.height_cm, t.body))
+    r, fr = sim.hand.palm_sphere_radius, sim.dims.forearm_radius
+    for q in t.retarget.Q:
+        sim.set_q(q)
+        palm, frame = sim.site_pos("palm"), sim.site_mat("palm")
+        assert min((palm + frame @ c)[2] for c in sim.hand.palm_spheres) - r >= b.table_height_m
+        assert min(sim.site_pos("elbow")[2], sim.site_pos("wrist")[2]) - fr >= b.table_height_m
+    assert b.table_height_m < b.scoop_point_m[2]
+    assert b.edge_distance_m == pytest.approx(load_defaults()["scene"]["edge_distance_cm"].value / 100)

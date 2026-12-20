@@ -547,7 +547,7 @@ the repository); its values were tried there on the test clip
 | `video.finger_iqr_warn_deg` | 35 | estimate | Not checked. | estimate |
 | `video.mouth_window_s` | 0.15 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.load_window_s` | 0.3 | estimate | Not checked; the motion spike's value. | estimate |
-| `video.table_below_scoop_mm` | 10 | estimate | Not checked. | estimate |
+| `video.table_below_scoop_mm` | 10 | estimate | Not checked. The table plane lies this far under the lowest point of the food, the palm and the forearm. | estimate |
 | `video.load_tilt_max_deg` | 45 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.n_sobol` | 4096 | benchmark | Not looked up: the motion spike's number of poses, which searched the test clip in minutes. | verified |
 | `video.n_hand_screen` | 250 | benchmark | Not looked up: the motion spike's number of poses whose hand clearance is checked, chosen for run time. | verified |

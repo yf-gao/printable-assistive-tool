@@ -1123,6 +1123,18 @@ was not measured for this file).
 **Instants:** load 1.27 s, mouth 4.77 s; the finger posture is taken over
 the carry between them.
 
-**Table plane:** 22.6 cm above the hips (the hips 50.2 cm above the floor,
-the plane 72.8 cm); the table edge is pushed out to 28.3 cm in front of the
-trunk.
+**Table plane:** 12.9 cm above the hips (the hips 50.2 cm above the floor,
+the plane 63.1 cm), 10.8 cm under the scoop point; the table edge is level
+1's default, 10 cm in front of the trunk. The palm slab comes down to 2.9 cm
+above the plane (at 6.50 s) and the forearm to 1.0 cm, at the elbow (at
+6.03 s), which sets the plane. The first rule put the plane 1 cm under the
+scoop point (22.6 cm above the hips) and pushed the edge out to 28.3 cm,
+where the food could not be scooped from it: the child scoops from a tall
+bowl with the hand resting beside it at about the rim, and later reaches
+lower, so the plane now lies 1 cm under the lowest point of the food, the
+palm and the forearm over the whole movement, and the edge stays where it
+is. The lowest points are not over the table: at 6.03 s the elbow is beside
+the trunk, 9 cm behind its front, and at 6.50 s the palm is 2 cm short of
+the edge.
+Counting only points beyond the edge would put the plane at 14.0 cm above
+the hips.

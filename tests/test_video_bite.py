@@ -12,12 +12,28 @@ from video_fixtures import Q, defaults, facts, sim, times, track_parts  # noqa: 
 from video_standins import KNOWN_POSE, parts_of, parts_of_resting_arm, synthetic_raw
 
 
+def _lowest_point(sim, Q, food_point_palm_m) -> float:
+    """The lowest height the food point, the palm slab's corner spheres or the forearm's ends reach over ``Q``."""
+    lowest = np.inf
+    for q in Q:
+        sim.set_q(q)
+        palm, frame = sim.site_pos("palm"), sim.site_mat("palm")
+        food = palm + frame @ food_point_palm_m
+        corners = [palm + frame @ c for c in sim.hand.palm_spheres]
+        lowest = min(lowest, food[2], min(c[2] for c in corners) - sim.hand.palm_sphere_radius,
+                     sim.site_pos("elbow")[2] - sim.dims.forearm_radius,
+                     sim.site_pos("wrist")[2] - sim.dims.forearm_radius)
+    return float(lowest)
+
+
 def test_the_known_bite_is_found(sim, track_parts, facts, defaults):          # facts from synthetic_movement
     b = find_bite(sim, *track_parts, defaults)
     assert abs(b.mouth_time_s - facts["mouth_time_s"]) <= 1 / 30 + 1e-9
     assert abs(b.load_time_s - facts["load_time_s"]) <= 1 / 30 + 1e-9
     np.testing.assert_allclose(b.scoop_point_m, facts["scoop_point_m"], atol=0.003)
-    assert b.table_height_m == pytest.approx(b.scoop_point_m[2] - 0.010)
+    assert b.table_height_m == pytest.approx(_lowest_point(sim, track_parts[0].Q, b.food_point_palm_m) - 0.010,
+                                             abs=1e-12)
+    assert b.edge_distance_m == pytest.approx(defaults["scene"]["edge_distance_cm"].value / 100)
     sim.set_pose(KNOWN_POSE)
     known = pose_matrix(KNOWN_POSE)[:3, :3] @ sim.utensil.working_point + pose_matrix(KNOWN_POSE)[:3, 3]
     np.testing.assert_allclose(b.food_point_palm_m, known, atol=0.003)
@@ -27,7 +43,8 @@ def test_the_known_bite_is_found(sim, track_parts, facts, defaults):          # 
 def test_moving_an_instant_moves_the_bite(sim, track_parts, defaults):
     a = find_bite(sim, *track_parts, defaults)
     b = find_bite(sim, *track_parts, defaults, mouth_time_s=a.mouth_time_s - 0.3)
-    assert not np.allclose(a.food_point_palm_m, b.food_point_palm_m) and a.table_height_m != b.table_height_m
+    assert not np.allclose(a.food_point_palm_m, b.food_point_palm_m)
+    assert not np.allclose(a.scoop_point_m, b.scoop_point_m)
 
 
 def test_fingers_are_taken_over_the_carry_only(sim, times, Q, defaults):
