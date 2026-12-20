@@ -8,6 +8,8 @@ is searched, scored and given a holder on: the person's height and arm from
 the track, the healthy condition (the clip is the condition), the track's
 ``[body]`` fractions, the hand posture selected, the user's other settings,
 and a table at the clip's table plane and edge, with no dish.
+``tracked_holder`` builds level 1's holder for a pose on that run and
+replays it on the adjusted movement of the recorded bite (spec 5.9).
 """
 
 from __future__ import annotations
@@ -16,9 +18,13 @@ from collections.abc import Mapping
 from typing import Literal
 
 from easybite.evaluate import RunConfig
+from easybite.holder.assemble import Holder, HolderRequest, generate_holder
+from easybite.holder.replay import Replay, replay
 from easybite.person import Person
+from easybite.pose import Pose
 from easybite.scene import SceneSetup
 from easybite.values import ConfigError
+from easybite.video.optimize import Prepared, TrackedPoseResult, score_pose
 from easybite.video.types import Track
 
 HAND_POSTURES: tuple[str, ...] = ("clip", "default")
@@ -70,3 +76,21 @@ def tracked_config(track: Track, utensil: str = "spoon", hand_posture: Literal["
     return RunConfig(person=Person(height_cm=float(track.height_cm), arm=track.arm), conditions=("healthy",),
                      overrides=(*_body_overrides(track.body), *hand, *tuple(overrides)), utensil=utensil,
                      scene=scene, check_hand=check_hand)
+
+
+def tracked_holder(prepared: Prepared, pose: Pose, request: HolderRequest
+                   ) -> tuple[Holder, Replay | None, TrackedPoseResult]:
+    """The holder for ``pose`` on ``prepared``'s run, its replay on the recorded bite, and the pose's score.
+
+    The holder is built whatever the pose's status: its status and reason
+    travel with the score. When it is built and the pose is not rejected, it
+    is replayed on the adjusted movement (``to_movement("adjusted")``): the
+    one that completes the bite with this pose, which for a feasible pose
+    differs from the recorded one by at most ``[video] tube_max_rms_deg``.
+    Otherwise there is no replay (``None``).
+    """
+    result = score_pose(prepared, pose)
+    holder = generate_holder(prepared.cfg, pose, request)
+    if holder.outcome != "built" or result.status == "rejected":
+        return holder, None, result
+    return holder, replay(prepared.cfg, holder, [result.to_movement("adjusted")]), result
