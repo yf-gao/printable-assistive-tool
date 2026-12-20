@@ -87,7 +87,9 @@ def test_setup_shows_each_licence_asks_once_for_each_and_fetches_every_file(fold
         assert name in text and url in text
     assert len(ask.asked) == 3 and all(name in q for (name, _), q in zip(licences, ask.asked))
     wanted = setup.sources("dinov3")
-    assert [(s.repository, s.revision, folder / s.folder) for s in wanted] == fetch.calls
+    # The files pinned by SHA-256 are fetched into the staging folder, the rest straight into their own.
+    assert [(s.repository, s.revision, folder / (f"{setup.STAGING}/{s.folder}" if s.sha256 else s.folder))
+            for s in wanted] == fetch.calls
     assert {s.revision for s in wanted} >= {"b5c765a0d89d789985e186d396315e7590887b94",
                                            "6876159a11b4df116f30f667f8c9888617df0751",
                                            "11aaa346c7204874a1cbafe3d39a979080b2c55a"}
@@ -103,14 +105,82 @@ def test_setup_says_what_it_trusts_before_anything_else(folder):
             "your own user's permissions, so fetch them only if you trust their source.") in out.getvalue()
 
 
+WEIGHTS = Path("weights") / "sam-3d-body-dinov3"
+
+
+def _source_of(name: str) -> setup.Source:
+    return next(s for s in setup.sources("dinov3") if name in s.files)
+
+
+def _run(fetch, ask=None) -> None:
+    setup.run_setup("dinov3", ask=ask or Answers(True, True, True), out=io.StringIO(), fetch=fetch,
+                    logged_in=lambda: True)
+
+
+def _nothing_unverified_left(folder: Path, name: str) -> None:
+    """None of the files of ``name``'s source is under its final name, no staging is left, and the folder is refused."""
+    assert not any((folder / WEIGHTS / other).exists() for other in _source_of(name).files)
+    assert not (folder / setup.STAGING).exists()
+    with pytest.raises(ConfigError, match="easybite track-setup"):
+        Sam3dBackend("dinov3").check_ready(folder)
+
+
 @pytest.mark.parametrize("name", ["model.ckpt", "model_config.yaml", "assets/mhr_model.pt"])
-def test_a_fetched_file_with_other_bytes_is_refused_and_removed(folder, name):
+def test_a_fetched_file_with_other_bytes_never_takes_its_final_name(folder, name):
+    (folder / WEIGHTS).mkdir(parents=True)
+    (folder / WEIGHTS / "model.ckpt").write_bytes(b"an unchecked copy from before")
     with pytest.raises(ConfigError) as e:
-        setup.run_setup("dinov3", ask=Answers(True, True, True), out=io.StringIO(), fetch=StandInFetch(wrong=(name,)),
-                        logged_in=lambda: True)
-    path = folder / "weights" / "sam-3d-body-dinov3" / name
-    assert str(e.value) == f"The downloaded file {path} does not match its pinned SHA-256, so it was removed."
-    assert not path.exists()
+        _run(StandInFetch(wrong=(name,)))
+    source = _source_of(name)
+    assert str(e.value) == (f"The downloaded file {name} from {source.repository} does not match the pinned "
+                            f"SHA-256, so nothing of {source.what} was kept.")
+    _nothing_unverified_left(folder, name)
+    _run(StandInFetch())                                 # a second, clean run
+    Sam3dBackend("dinov3").check_ready(folder)
+
+
+def test_every_file_that_does_not_match_is_named(folder):
+    with pytest.raises(ConfigError) as e:
+        _run(StandInFetch(wrong=("model.ckpt", "model_config.yaml")))
+    assert "The downloaded files model.ckpt, model_config.yaml from facebook/sam-3d-body-dinov3 do not match" in \
+        str(e.value)
+    _nothing_unverified_left(folder, "model.ckpt")
+
+
+class InterruptedFetch(StandInFetch):
+    """Writes the first file of the weights, then is interrupted, as Ctrl-C during the next download would."""
+
+    def __call__(self, source, folder):
+        if source.host != "huggingface":
+            return super().__call__(source, folder)
+        (folder / source.files[0]).parent.mkdir(parents=True, exist_ok=True)
+        (folder / source.files[0]).write_bytes(stand_in_bytes(source.files[0]))
+        raise KeyboardInterrupt
+
+
+def test_an_interrupted_download_leaves_nothing_under_a_final_name(folder):
+    with pytest.raises(KeyboardInterrupt):
+        _run(InterruptedFetch())
+    _nothing_unverified_left(folder, "model.ckpt")
+    _run(StandInFetch())                                 # a second, clean run
+    Sam3dBackend("dinov3").check_ready(folder)
+
+
+def test_a_staging_folder_left_by_a_killed_run_is_removed_at_the_next_start(folder):
+    left = folder / setup.STAGING / "tmp123" / "model.ckpt"
+    left.parent.mkdir(parents=True)
+    left.write_bytes(b"half a download")
+    with pytest.raises(ConfigError, match="not accepted"):
+        _run(StandInFetch(), ask=Answers(False))
+    assert not (folder / setup.STAGING).exists()
+
+
+def test_files_already_in_place_and_matching_are_not_fetched_again(folder):
+    _run(StandInFetch())
+    again = StandInFetch()
+    _run(again)
+    assert "facebook/sam-3d-body-dinov3" not in [repository for repository, _, _ in again.calls]
+    Sam3dBackend("dinov3").check_ready(folder)
 
 
 def test_the_vith_backbone_is_refused_before_anything_else(folder):

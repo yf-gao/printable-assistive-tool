@@ -26,10 +26,16 @@ folder, for the backbone ``B``::
 ``required_files`` lists what ``Sam3dBackend.check_ready`` looks for, and
 ``layout`` where each part is. Each source tree is checked against a digest
 of its pinned commit (``source_digest``), the detector against its SHA-256,
-before it takes its place. ``run_setup`` checks the files from Hugging Face
-(``Source.sha256``) after each fetch, and removes one that does not match.
-A fetch that fails leaves the files before it in place, and the files of
-that source unchanged.
+before it takes its place. The files from Hugging Face are fetched into a
+staging folder, ``.staging`` in the models folder, and none of them takes
+its final name until ``model.ckpt``, ``model_config.yaml`` and
+``assets/mhr_model.pt`` have matched their pinned SHA-256
+(``Source.sha256``); the weights' ``LICENSE``, a text with no digest, moves
+with them. On a mismatch, an error or an interruption the staging folder is
+removed, and a staging folder left by a run that was killed is removed at
+the start of the next. A source whose final files already match is not
+fetched again; one whose final files do not is removed before it is
+fetched. A fetch that fails leaves the sources before it in place.
 
 ``run_setup`` fetches through ``fetch`` and checks the login through
 ``logged_in``, two small functions that a test replaces. The real ones,
@@ -40,6 +46,7 @@ themselves; nothing heavy is imported when this module is.
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import sys
 import tarfile
@@ -168,15 +175,42 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def check_fetched(source: Source, folder: Path) -> None:
-    """Remove each file of ``source.sha256`` under ``folder`` that does not match, with a ``ConfigError`` naming it."""
-    for name, sha256 in source.sha256:
-        path = folder / name
-        if not path.is_file():
-            continue                      # missing_files names it afterwards
-        if _file_sha256(path) != sha256:
-            path.unlink()
-            raise ConfigError(f"The downloaded file {path} does not match its pinned SHA-256, so it was removed.")
+STAGING = ".staging"
+
+
+def _verified(source: Source, folder: Path) -> bool:
+    """Whether every file of ``source`` is in ``folder`` and each pinned one matches its SHA-256."""
+    pinned = dict(source.sha256)
+    return all((folder / name).is_file() and (name not in pinned or _file_sha256(folder / name) == pinned[name])
+               for name in source.files)
+
+
+def _fetch_verified(source: Source, final: Path, staging: Path, fetch: Callable[[Source, Path], None]) -> None:
+    """Fetch ``source`` into a folder under ``staging``, check it, and only then move its files into ``final``.
+
+    Whatever happens, ``staging`` is removed afterwards; on a refusal or a
+    failure none of the source's files is left under its final name.
+    """
+    if _verified(source, final):
+        return
+    for name in source.files:                       # an earlier, unchecked copy is not kept
+        (final / name).unlink(missing_ok=True)
+    shutil.rmtree(staging, ignore_errors=True)
+    work = staging / source.folder
+    work.mkdir(parents=True)
+    try:
+        fetch(source, work)
+        if absent := [name for name in source.files if not (work / name).is_file()]:
+            raise ConfigError(f"Downloading {source.what} from {source.repository} gave no {', '.join(absent)}.")
+        if wrong := [name for name, sha256 in source.sha256 if _file_sha256(work / name) != sha256]:
+            raise ConfigError(f"The downloaded {'files' if len(wrong) > 1 else 'file'} {', '.join(wrong)} from "
+                              f"{source.repository} {'do' if len(wrong) > 1 else 'does'} not match the pinned "
+                              f"SHA-256, so nothing of {source.what} was kept.")
+        for name in source.files:
+            (final / name).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(work / name, final / name)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def unpack_source(archive: Path, dest: Path, members: tuple[str, ...] | None, digest: str) -> None:
@@ -299,9 +333,13 @@ def run_setup(backbone: str, *, ask: Callable[[str], bool] = _ask, out: TextIO =
 
     A backbone not supported, a licence refused or the login missing is a
     ``ConfigError`` saying which, before anything is fetched; so is a fetched
-    file whose SHA-256 is not the pinned one (``check_fetched``).
+    file whose SHA-256 is not the pinned one. ``fetch(source, folder)`` puts
+    the source's files in ``folder``: for a source with pinned files that is a
+    staging folder (``_fetch_verified``), otherwise its final folder.
     """
     wanted = sources(backbone)
+    folder = models_dir()
+    shutil.rmtree(folder / STAGING, ignore_errors=True)       # left by a run that was killed
     print(TRUST, file=out)
     print("The tracker's files are not part of easybite. They come from Meta and OpenMMLab under these licences; "
           "read each one before you accept it.", file=out)
@@ -316,11 +354,12 @@ def run_setup(backbone: str, *, ask: Callable[[str], bool] = _ask, out: TextIO =
         weights = next(s.repository for s in wanted if s.host == "huggingface")
         raise ConfigError(f"You are not logged in to Hugging Face: ask for access on "
                           f"https://huggingface.co/{weights}, run 'hf auth login', then 'easybite track-setup' again.")
-    folder = models_dir()
     for s in wanted:
         print(f"\nFetching {s.what} from {s.repository} at {s.revision}.", file=out, flush=True)
-        fetch(s, folder / s.folder)
-        check_fetched(s, folder / s.folder)
+        if s.sha256:
+            _fetch_verified(s, folder / s.folder, folder / STAGING, fetch)
+        else:
+            fetch(s, folder / s.folder)
     if missing := missing_files(folder, backbone):
         raise ConfigError(f"After the download these files are still missing from {folder}: {', '.join(missing)}.")
     print(f"\nThe tracker's files are in {folder}.", file=out)
