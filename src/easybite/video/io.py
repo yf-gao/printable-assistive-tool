@@ -165,8 +165,11 @@ def _track_dict(track: Track) -> dict:
     for k in ("fell_back", "typed"):
         if k in track.body:
             raise ValueError(f"{k} is not a [body] fraction")
-    if "spread_deg" in bite.hand_posture:
-        raise ValueError("spread_deg is not a finger")
+    for name, table in (("hand_posture", bite.hand_posture), ("posture_spread_deg", bite.posture_spread_deg)):
+        _check_keys(table, _FINGER_COLUMNS, name)
+        for k, n in _FINGER_COLUMNS.items():
+            if np.asarray(table[k]).shape != (n,):
+                raise ValueError(f"{name}[{k!r}] must hold {n} angles, got {table[k]!r}")
     _check_keys(ret.error_series, ERROR_SERIES, "error_series")
     _check_keys(ret.finger_deg, _FINGER_COLUMNS, "finger_deg")
     _check_keys(ret.observed_range_deg, JOINTS, "observed_range_deg")
@@ -185,8 +188,8 @@ def _track_dict(track: Track) -> dict:
         "body": {**{k: _scalar(v, k) for k, v in track.body.items()},
                  "fell_back": [str(k) for k in track.body_fell_back],
                  "typed": [str(k) for k in track.body_typed]},
-        "hand_posture": {**{k: _flat(v) for k, v in bite.hand_posture.items()},
-                         "spread_deg": {k: _flat(v) for k, v in bite.posture_spread_deg.items()}},
+        "hand_posture": {**{k: _flat(bite.hand_posture[k]) for k in _FINGER_COLUMNS},
+                         "spread_deg": {k: _flat(bite.posture_spread_deg[k]) for k in _FINGER_COLUMNS}},
         "retarget": {
             "fps": fps,
             "joints": list(JOINTS),
@@ -391,7 +394,11 @@ def _read_retarget(f: _File, T: int) -> Retarget:
 
 
 def _posture(f: _File, *keys: str, skip: str | None = None) -> dict[str, list[float]]:
-    return {k: f.floats(*keys, k, shape=(None,)).tolist() for k in f.table(*keys) if k != skip}
+    """Each finger's angles and the thumb's at ``keys``: 3 for a finger, 4 for the thumb, nothing else."""
+    for k in f.table(*keys):
+        if k != skip and k not in _FINGER_COLUMNS:
+            f.fail(f"{'.'.join([*keys, k])} is not one of {', '.join(_FINGER_COLUMNS)}")
+    return {k: f.floats(*keys, k, shape=(n,)).tolist() for k, n in _FINGER_COLUMNS.items()}
 
 
 def _read_bite(f: _File, N: int) -> Bite:

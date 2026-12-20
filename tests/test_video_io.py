@@ -105,13 +105,15 @@ def test_the_file_has_the_spec_layout(tmp_path, small_track):
     assert d["bite"]["scoop_point_cm"] == [35.0, -10.0, 81.0]
 
 
+# Each pattern matches only the sentence for its own change: every refusal names the file and says
+# "easybite", so a bare key word such as "bite" would match any of them.
 @pytest.mark.parametrize("change, words", [
-    (lambda d: d.update(format=2), "track the clip again"),
-    (lambda d: d.pop("bite"), "bite"),
-    (lambda d: d["landmarks"]["joints"].pop("wrist_right"), "wrist_right"),
-    (lambda d: d["retarget"]["q_deg"][2].pop(), "q_deg"),
-    (lambda d: d["person"].update(arm="both"), "arm"),
-])
+    (lambda d: d.update(format=2), r"format 2, which this version of easybite cannot read; track the clip again\."),
+    (lambda d: d.pop("bite"), r"it has no bite\.$"),
+    (lambda d: d["landmarks"]["joints"].pop("wrist_right"), r"it has no landmarks\.joints\.wrist_right\.$"),
+    (lambda d: d["retarget"]["q_deg"][2].pop(), r"retarget\.q_deg should be 5 rows of 11 numbers\.$"),
+    (lambda d: d["person"].update(arm="both"), r"person\.arm should be right or left\.$"),
+], ids=["format", "no bite", "no wrist_right", "short q_deg row", "arm"])
 def test_a_bad_track_file_is_refused(tmp_path, small_track, change, words):
     write_track(tmp_path / "t.json", small_track)
     d = json.loads((tmp_path / "t.json").read_text())
@@ -119,6 +121,33 @@ def test_a_bad_track_file_is_refused(tmp_path, small_track, change, words):
     (tmp_path / "t.json").write_text(json.dumps(d))
     with pytest.raises(ConfigError, match=words):
         read_track(tmp_path / "t.json")
+
+
+@pytest.mark.parametrize("keys", [("hand_posture",), ("hand_posture", "spread_deg")], ids=".".join)
+@pytest.mark.parametrize("change, words", [
+    (lambda t: t.pop("thumb"), r"it has no {}\.thumb\.$"),
+    (lambda t: t.update(index=[1.0]), r"{}\.index should be 3 numbers\.$"),
+    (lambda t: t.update(toe=[2.0]), r"{}\.toe is not one of index, middle, ring, little, thumb\.$"),
+], ids=["no thumb", "one index angle", "a toe"])
+def test_a_bad_hand_posture_is_refused(tmp_path, small_track, keys, change, words):
+    write_track(tmp_path / "t.json", small_track)
+    d = json.loads((tmp_path / "t.json").read_text())
+    table = d
+    for k in keys:
+        table = table[k]
+    change(table)
+    (tmp_path / "t.json").write_text(json.dumps(d))
+    with pytest.raises(ConfigError, match=words.format(r"\.".join(keys))):
+        read_track(tmp_path / "t.json")
+
+
+@pytest.mark.parametrize("field", ["hand_posture", "posture_spread_deg"])
+def test_a_bad_hand_posture_is_not_written(tmp_path, small_track, field):
+    for table in ({k: v for k, v in getattr(small_track.bite, field).items() if k != "thumb"},
+                  getattr(small_track.bite, field) | {"index": [1.0]}):
+        track = dataclasses.replace(small_track, bite=dataclasses.replace(small_track.bite, **{field: table}))
+        with pytest.raises(ValueError, match=field):
+            write_track(tmp_path / "t.json", track)
 
 
 def test_a_file_that_is_not_json_is_refused(tmp_path):
