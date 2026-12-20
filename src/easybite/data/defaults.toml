@@ -448,7 +448,10 @@ first_frame_previous_weight = { value = 0.02, source = "estimate" }
 # and at the load, the utensil below the table, the offset from the palm, the
 # bridge's length out of the palm and toward the thumb, how far the hand and
 # the body are from their targets, and leaving the search bounds; the
-# refinement takes at most refine_max_iterations iterations. Stage 2 (the
+# refinement takes at most refine_max_iterations iterations and stops when
+# the cost changes by less than refine_ftol or the pose by less than
+# refine_xtol (relative), and refined poses closer than merge_distance in
+# [search] thinning units are one. Stage 2 (the
 # spike's tracked_tube_verification) weighs staying on the tracked movement,
 # reaching the mouth and the scoop, keeping the utensil level, inside its cone
 # and above the table, and solves at every tube_key_step-th instant; each
@@ -481,6 +484,9 @@ body_target_mm        = { value = 3, source = "estimate" }
 body_scale_mm         = { value = 4, source = "estimate" }
 bounds_weight         = { value = 50, source = "estimate" }
 refine_max_iterations = { value = 60, source = "benchmark" }
+refine_ftol           = { value = 1e-3, source = "benchmark" }
+refine_xtol           = { value = 1e-2, source = "benchmark" }
+merge_distance        = { value = 0.08, source = "benchmark" }
 tube_track_weight     = { value = 2.0, source = "estimate" }
 tube_mouth_weight     = { value = 400, source = "estimate" }
 tube_scoop_weight     = { value = 250, source = "estimate" }

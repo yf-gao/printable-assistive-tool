@@ -74,8 +74,8 @@ _COST_KEYS = ("mouth_gap_scale_mm", "scoop_gap_scale_mm", "cone_weight", "cone_s
               "tube_level_weight", "tube_cone_weight", "tube_table_weight", "tube_key_step", "tube_tolerance",
               "tube_max_evaluations")
 _SCALES = {key for key in _COST_KEYS if "_scale_" in key} | {"tube_key_step", "tube_tolerance", "tube_max_evaluations"}
-_BODY_PAIRS = (("utensil", "trunk"), ("utensil", "table"))
-_HEAD_PAIR = (("utensil", "head"),)
+BODY_PAIRS = (("utensil", "trunk"), ("utensil", "table"))
+HEAD_PAIR = (("utensil", "head"),)
 
 
 # --- the results ---------------------------------------------------------------------------------------------
@@ -140,7 +140,7 @@ class TrackedPoseResult:
 # --- the track's kinematics and what the cost reads ------------------------------------------------------------
 
 @dataclass(frozen=True, eq=False)
-class _Plan:
+class Plan:
     """The bite's instants as grid indices and masks, its targets, and the settings the cost and stage 2 use."""
 
     mouth: int
@@ -189,7 +189,7 @@ class Prepared:
     f_mouth: np.ndarray            # (N, 3)
 
     @cached_property
-    def _plan(self) -> _Plan:
+    def plan(self) -> Plan:
         d, bite, kind = self.defaults, self.track.bite, self.sim.utensil.kind
         times = np.asarray(self.track.retarget.times_s, dtype=float)
         table = {"video.cost": d["video"].get("cost")}
@@ -197,7 +197,7 @@ class Prepared:
              for key in _COST_KEYS}
         mouth_window, load_window = _window(times, bite.mouth_window_s), _window(times, bite.load_window_s)
         carry = np.array([p == "carry" for p in bite.phases])
-        return _Plan(
+        return Plan(
             mouth=int(np.argmin(np.abs(times - bite.mouth_time_s))),
             load=int(np.argmin(np.abs(times - bite.load_time_s))),
             mouth_window=mouth_window, load_window=load_window, carry=carry, spill=carry | mouth_window,
@@ -234,7 +234,7 @@ def _angle_deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     return np.degrees(np.arccos(np.clip(np.sum(a * b, axis=-1), -1.0, 1.0)))
 
 
-def _geometry(plan: _Plan, p: np.ndarray, axes: np.ndarray, press: np.ndarray | None, p_mouth: np.ndarray,
+def _geometry(plan: Plan, p: np.ndarray, axes: np.ndarray, press: np.ndarray | None, p_mouth: np.ndarray,
               f_mouth: np.ndarray) -> dict[str, float]:
     """The gaps (mm), angles (degrees) and the working end's depth under the table (mm) along one movement."""
     window = np.flatnonzero(plan.mouth_window)
@@ -256,7 +256,7 @@ def _geometry(plan: _Plan, p: np.ndarray, axes: np.ndarray, press: np.ndarray | 
 
 def path_cost(prepared: Prepared, x: np.ndarray) -> float:
     """Stage 1's cost of the pose ``x`` (the six pose numbers, mm and degrees) on the recorded movement."""
-    plan, x = prepared._plan, np.asarray(x, dtype=float)
+    plan, x = prepared.plan, np.asarray(x, dtype=float)
     p, axes, press = _working_end(prepared.sim, Pose(*(float(v) for v in x)), prepared.p_palm, prepared.R_palm)
     m, g = _geometry(plan, p, axes, press, prepared.p_mouth, prepared.f_mouth), plan.g
     bridge = (max(0.0, x[1] - plan.bridge_out_mm) / g["bridge_out_scale_mm"]
@@ -288,7 +288,7 @@ def _tube_bounds(prepared: Prepared) -> tuple[np.ndarray, np.ndarray]:
 
 def _adjusted(prepared: Prepared) -> np.ndarray:
     """Stage 2 for the pose set on the model: the recorded movement changed as little as makes the bite exact."""
-    plan, g, sim = prepared._plan, prepared._plan.g, prepared.sim
+    plan, g, sim = prepared.plan, prepared.plan.g, prepared.sim
     Q = np.asarray(prepared.track.retarget.Q, dtype=float)
     lo, hi = _tube_bounds(prepared)
     free = lo < hi                                           # a joint the bounds pin is not moved
@@ -348,7 +348,7 @@ def in_mouth_zone(offset: np.ndarray, forward: np.ndarray, zone: tuple[float, fl
 def _head_counts_at(prepared: Prepared, pose: Pose, kinematics: tuple) -> np.ndarray:
     p_palm, R_palm, p_mouth, f_mouth = kinematics
     p, _, _ = _working_end(prepared.sim, pose, p_palm, R_palm)
-    plan = prepared._plan
+    plan = prepared.plan
     return ~plan.mouth_window & ~in_mouth_zone(p - p_mouth, f_mouth, plan.mouth_zone)
 
 
@@ -377,7 +377,7 @@ def _clearances(prepared: Prepared, Q: np.ndarray, head: np.ndarray, known: dict
     out: dict[str, tuple[float, int]] = {"trunk": (math.inf, 0), "head": (_MM_PER_M * DISTMAX_M, 0),
                                          "table": (math.inf, 0)}
     for i, q in enumerate(Q):
-        pairs = _BODY_PAIRS + _HEAD_PAIR if head[i] else _BODY_PAIRS
+        pairs = BODY_PAIRS + HEAD_PAIR if head[i] else BODY_PAIRS
         key = q.tobytes() + bytes([len(pairs)])
         if key not in known:
             known[key] = _MM_PER_M * prepared.sim.distances(q, pairs)
@@ -391,7 +391,7 @@ def _metrics(prepared: Prepared, pose: Pose, kinematics: tuple, hand_mm: float,
              clearances: dict[str, tuple[float, int]]) -> PathMetrics:
     p_palm, R_palm, p_mouth, f_mouth = kinematics
     p, axes, press = _working_end(prepared.sim, pose, p_palm, R_palm)
-    m = _geometry(prepared._plan, p, axes, press, p_mouth, f_mouth)
+    m = _geometry(prepared.plan, p, axes, press, p_mouth, f_mouth)
     return PathMetrics(m["mouth_gap_mm"], m["scoop_gap_mm"], m["mouth_cone_deg"], m["mouth_tilt_deg"],
                        m["carry_max_tilt_deg"], m["carry_rms_tilt_deg"],
                        {"hand": hand_mm, **{key: clearances[key][0] for key in ("trunk", "head", "table")}})

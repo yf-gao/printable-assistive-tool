@@ -617,6 +617,9 @@ then stage 2's, from the motion spike's `geometry_score`, refinement and
 | `video.cost.body_scale_mm` | 4 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.bounds_weight` | 50 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.refine_max_iterations` | 60 | benchmark | Not looked up: the motion spike's Powell `maxiter`, chosen for run time. | verified |
+| `video.cost.refine_ftol` | 0.001 | benchmark | Not looked up: the motion spike's Powell `ftol`, chosen for run time. | verified |
+| `video.cost.refine_xtol` | 0.01 | benchmark | Not looked up: the motion spike's Powell `xtol`, chosen for run time. | verified |
+| `video.cost.merge_distance` | 0.08 | benchmark | Not looked up: the motion spike's distance, in `search.thin_unit_mm` and `search.thin_unit_deg`, under which two refined poses are one. | verified |
 | `video.cost.tube_track_weight` | 2 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.tube_mouth_weight` | 400 | estimate | Not checked; ten times the motion spike's value, so that stage 2 reaches its target unless a joint's bound stops it. | estimate |
 | `video.cost.tube_scoop_weight` | 250 | estimate | Not checked; ten times the motion spike's value, so that stage 2 reaches its target unless a joint's bound stops it. | estimate |
