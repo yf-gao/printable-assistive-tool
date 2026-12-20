@@ -14,9 +14,15 @@ left arm is mirrored elsewhere):
 - ``mouth_forward``, ``mouth_up``: the x and z of the mouth from the
   shoulders' midpoint, in the head's frame.
 
-A fraction farther than ``[video] proportion_max_change`` (relative) from
-the ``[body]`` default falls back to it and is named; a typed fraction
-replaces the clip's last and is never a fallback.
+A segment length (``upper_arm``, ``forearm``, ``shoulder_half_width``,
+``hand_length``) farther than ``[video] proportion_max_change`` (relative)
+from its ``[body]`` default falls back to it and is named. The mouth's
+position (``mouth_up``, ``mouth_forward``) is a small offset whose default
+is itself an estimate, and the clip's value is the one consistent with the
+head's nod the fit uses: it falls back only when it is farther than
+``[video] mouth_max_shift`` of stature from the default. A value the clip
+does not give (not finite) always falls back. A typed fraction replaces the
+clip's last and is never a fallback.
 
 ``trunk_frames`` and ``head_frames`` are in the world frame (x forward, y
 to the person's left, z up), through the rotation ``R`` of
@@ -37,6 +43,8 @@ from easybite.video.types import RawTrack
 
 BODY_KEYS: tuple[str, ...] = ("upper_arm", "forearm", "shoulder_half_width", "hand_length", "mouth_up",
                               "mouth_forward")
+# The keys of the mouth's position, held to an absolute limit; the others are segment lengths, held to a relative one.
+_MOUTH_KEYS: tuple[str, ...] = ("mouth_up", "mouth_forward")
 # The landmarks along the hand's length: the wrist, then the middle finger from its knuckle to its tip.
 _HAND_PATH = ("wrist_right", "middle_mcp_right", "middle_pip_right", "middle_dip_right", "middle_tip_right")
 
@@ -117,13 +125,16 @@ def body_fractions(raw: RawTrack, R: np.ndarray, defaults: dict,
     """
     _check_typed(typed)
     largest = number(defaults, "video", "proportion_max_change", least="zero")
+    mouth_shift = number(defaults, "video", "mouth_max_shift", least="zero")
     fractions: dict[str, float] = {}
     fell_back: list[str] = []
     for key, value in _measured(raw, R, defaults).items():
         default = number(defaults, "body", key, least="positive")
+        close = (abs(value - default) <= mouth_shift if key in _MOUTH_KEYS
+                 else abs(value / default - 1.0) <= largest)
         if key in typed:
             fractions[key] = float(typed[key])
-        elif math.isfinite(value) and abs(value / default - 1.0) <= largest:
+        elif math.isfinite(value) and close:
             fractions[key] = value
         else:
             fractions[key] = default

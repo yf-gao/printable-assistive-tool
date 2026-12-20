@@ -10,6 +10,7 @@ import pytest
 
 from easybite.evaluate import build
 from easybite.values import ConfigError, load_defaults
+from easybite.video.bite import CARRY_TOO_SHORT
 from easybite.video.io import read_landmarks
 from easybite.video.retarget import mirrored
 from easybite.video.run import kinematic_config, tracked_config
@@ -24,6 +25,12 @@ DATA = Path(__file__).resolve().parent / "data" / "video"
 def synthetic_track():
     """The standard synthetic clip's track at 170 cm, right arm, made once for this module."""
     return make_track(standard_raw(), 170.0, "right", load_defaults())
+
+
+@pytest.fixture(scope="module")
+def test_clip_track():
+    """The test clip's track: the committed landmarks of Eating-test.mp4, a child 115 cm tall, right arm."""
+    return make_track(read_landmarks(DATA / "eating_test_landmarks.json"), 115.0, "right", load_defaults())
 
 
 def test_a_synthetic_clip_becomes_a_track(defaults, clip, facts):
@@ -137,3 +144,11 @@ def test_the_test_clip_meets_the_retargeting_gate(defaults):                  # 
     assert np.median(e["wrist_to_mouth_mm"]) <= 10.0
     assert e["wrist_to_mouth_mm"][i] <= 15.0
     assert np.median(e["palm_orientation_deg"]) <= 3.0
+
+
+def test_the_test_clips_bite_is_found_at_the_raised_hand(test_clip_track):
+    """The child starts bent over the bowl, the wrist as near the mouth as at the bite: the hand must be raised."""
+    b = test_clip_track.bite
+    assert 4.4 <= b.mouth_time_s <= 5.0 and b.load_time_s <= b.mouth_time_s - 1.0
+    assert CARRY_TOO_SHORT not in b.warnings                                 # the fingers come from the carry
+    assert set(b.phases) == {"load", "carry", "mouth", "return"}

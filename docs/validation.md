@@ -1041,62 +1041,90 @@ The committed landmarks of `Eating-test.mp4` (`tests/data/video/eating_test_land
 track by `video.track.make_track` at 115 cm, right arm, with the packaged
 defaults and the `[video.fit]` weights as first set (palm 3, wrist to mouth
 60, trunk 2, nod 2, arm directions 1, previous frame 0.12, first frame 0.02).
-The test is `test_the_test_clip_meets_the_retargeting_gate` in
-`tests/test_video_track.py`; making the track takes about 1.3 s. Measured
+The tests are `test_the_test_clip_meets_the_retargeting_gate` and
+`test_the_test_clips_bite_is_found_at_the_raised_hand` in
+`tests/test_video_track.py`; making the track takes about 1.2 s. Measured
 2026-12-20.
+
+The first run found the mouth instant at 0.23 s, not at the bite: the child
+starts bent over the bowl with the wrist as near the mouth as at the bite,
+and a palm above the 40th percentile of its height counted as raised; it
+also refused the clip's mouth position (`mouth_forward` 0.035 of stature,
+59% from the default, beyond the 35% kept for every proportion). So a
+raised hand is now one above half of the palm's height range
+(`[video] raised_palm_fraction`), and the mouth's position falls back only
+when it is more than 0.06 of stature from the default
+(`[video] mouth_max_shift`). The numbers below are after both changes.
 
 **The retargeting gate (spec 7.2.2): passes, with no weight changed.**
 
 | measure | allowed | measured |
 |---|---|---|
-| wrist to mouth, median | 10 mm | 2.2 mm |
-| wrist to mouth, at the mouth instant found | 15 mm | 13.7 mm |
-| palm orientation, median | 3° | 1.2° |
+| wrist to mouth, median | 10 mm | 2.1 mm |
+| wrist to mouth, at the mouth instant | 15 mm | 8.1 mm |
+| palm orientation, median | 3° | 1.1° |
 
 Every fit error, median and 95th percentile over the 222 instants, and at the
-mouth instant found (0.23 s):
+mouth instant (4.77 s):
 
-| target | median | 95th percentile | at 0.23 s |
+| target | median | 95th percentile | at 4.77 s |
 |---|---|---|---|
-| palm orientation | 1.2° | 4.4° | 4.6° |
-| wrist to mouth | 2.2 mm | 19.6 mm | 13.7 mm |
-| trunk orientation | 3.0° | 5.7° | 2.2° |
-| upper arm direction | 12.9° | 17.1° | 11.6° |
-| forearm direction | 9.8° | 14.0° | 11.2° |
+| palm orientation | 1.1° | 4.4° | 1.1° |
+| wrist to mouth | 2.1 mm | 19.8 mm | 8.1 mm |
+| trunk orientation | 1.1° | 2.9° | 1.0° |
+| upper arm direction | 4.8° | 10.3° | 5.3° |
+| forearm direction | 6.4° | 11.7° | 3.4° |
 
-What gives way is what spec 5.6 expects: the limb directions, by about 10°
-to 13° (at most 26° for the upper arm and 16° for the forearm), because the
-model's shoulder does not move on its trunk. No joint comes within 1° of its
-bound at any instant.
+What gives way is what spec 5.6 expects, the limb directions, and less than
+in the first run (upper arm 12.9° and forearm 9.8° median then, with the
+default mouth position): the clip's own mouth position agrees with the rest
+of the clip. The largest errors are in the first frames, where the fit
+starts. No joint comes within 1° of its bound at any instant:
 
-**The mouth instant found is not the bite.** The child starts the clip bent
-over the bowl, and in the first second the wrist is as close to the mouth
-(about 170 mm) as at the bite itself, around 4.8 s, when the hand is
-raised. With `[video] raised_palm_percentile` at 40 the first second counts
-as "raised", so the mouth instant is found at 0.23 s and the load instant at
-0.00 s, and the carry between them is too short to measure the fingers (the
-finger posture is then taken over the whole clip, with that warning). With
-the percentile at 50 or more, or `--mouth-time 4.77`, the mouth instant is
-4.77 s and the load instant 1.27 s; the wrist-to-mouth error there is 8.6 mm,
-within the gate, and the palm's 1.1°. The gate's at-the-mouth number above is
-therefore measured at the wrong instant; it passes at both.
-
-**Proportions** (fractions of stature; centimetres at 115 cm):
-
-| key | from the clip | used |
+| joint | observed | bounds of the fit |
 |---|---|---|
-| upper_arm | 0.152 | 0.152 (17.5 cm) |
-| forearm | 0.146 | 0.146 (16.8 cm) |
-| shoulder_half_width | 0.099 | 0.099 (11.4 cm) |
-| hand_length | 0.091 | 0.091 (10.5 cm) |
-| mouth_up | 0.095 | 0.095 (11.0 cm) |
-| mouth_forward | 0.035 | **0.085 (9.8 cm), the default**: the clip's value is 59% below it, beyond `proportion_max_change` (35%) |
+| trunk_lean_forward | −7° to 33° | −55° to 90° |
+| trunk_lean_side | −6° to 1° | −65° to 65° |
+| trunk_twist | −8° to 31° | −75° to 75° |
+| neck_bend | 8° to 44° | −75° to 75° |
+| shoulder_plane | −40° to 65° | −60° to 160° |
+| shoulder_lift | 15° to 77° | −30° to 180° |
+| shoulder_rotation | −49° to 32° | −120° to 100° |
+| elbow_bend | 69° to 130° | −30° to 180° |
+| forearm_rotation | −19° to 31° | −110° to 110° |
+| wrist_bend | −31° to 13° | −100° to 110° |
+| wrist_side | −8° to 23° | −50° to 60° |
+
+**Proportions** (fractions of stature; centimetres at 115 cm), all from the
+clip, none fell back:
+
+| key | from the clip | default |
+|---|---|---|
+| upper_arm | 0.152 (17.5 cm) | 0.186 |
+| forearm | 0.146 (16.8 cm) | 0.146 |
+| shoulder_half_width | 0.099 (11.4 cm) | 0.129 |
+| hand_length | 0.091 (10.5 cm) | 0.108 |
+| mouth_up | 0.095 (11.0 cm) | 0.078 |
+| mouth_forward | 0.035 (4.0 cm) | 0.085 |
 
 **Camera pitch:** 12.5° down, measured from the person (the camera's drift
 was not measured for this file).
 
-**Instants:** load 0.00 s, mouth 0.23 s as found (1.27 s and 4.77 s at the
-bite itself).
+**Instants:** mouth 4.77 s; load 0.00 s, the clip's first instant, where the
+food point carried with the palm is lowest (2.5 cm below its next low, at
+1.4 s). The finger posture is taken over the carry between them.
 
-**Table plane:** 19.7 cm above the hips as found (18.7 cm with the load at
-1.27 s).
+**Table plane:** 20.2 cm above the hips (the hips 50.2 cm above the floor,
+the plane 70.4 cm); the table edge is pushed out to 27.3 cm in front of the
+trunk.
+
+**The load instant is very likely an artefact of the clip's first four
+frames.** Up to 0.10 s the tracker puts the wrist 38 cm from the mouth; at
+0.13 s, one frame later, it is 17 cm away, 9 cm further forward and 5 cm
+higher, a jump no hand makes in a thirtieth of a second. The fit's largest
+errors are there (wrist to mouth 107 mm and palm 30° at 0.13 s), and the
+lowest food point at 0.00 s comes from those frames. With them left out
+(marked undetected, so trimmed), the instants are 1.27 s and 4.77 s, the
+table plane is 22.7 cm above the hips, the edge 28.3 cm, and the gate's
+numbers barely move (2.0 mm, 8.2 mm at the mouth, 1.1°). Nothing in the
+pipeline drops such a jump yet; `--start 0.14` would.

@@ -362,20 +362,22 @@ strap_room_mm           = { value = 4, source = "estimate" }
 # frames per second and its joint angles are put on an even grid at
 # retarget_fps. A clip is refused when the tracker finds the person in fewer
 # than min_detection_coverage of its frames or loses them for longer than
-# max_gap_s. The angles are smoothed over savgol_window_s. A body proportion
+# max_gap_s. The angles are smoothed over savgol_window_s. A segment length
 # measured in the clip that differs from the height-based one by more than
-# proportion_max_change (a fraction) falls back to the height-based one. A
-# camera that turned more than camera_drift_warn_deg, or finger angles whose
-# spread over the carry is wider than finger_iqr_warn_deg, gives a warning.
+# proportion_max_change (a fraction of it) falls back to the height-based one;
+# the mouth's position falls back when it is more than mouth_max_shift (a
+# fraction of stature) from the height-based one. A camera that turned more
+# than camera_drift_warn_deg, or finger angles whose spread over the carry is
+# wider than finger_iqr_warn_deg, gives a warning.
 # The mouth window is mouth_window_s each side of the mouth instant and the
 # load window load_window_s each side of the load instant; there is no bite
 # when the wrist never comes closer to the mouth than bite_max_wrist_mouth
-# (a fraction of stature) while the hand is raised, its palm at or above the
-# raised_palm_percentile percentile of its height. The finger posture is
-# taken over the carry when it holds at least min_carry_frames detected
-# frames, otherwise over the whole clip. The table plane lies
-# table_below_scoop_mm under the scoop point; at the load the utensil may
-# tilt at most load_tilt_max_deg. The search draws n_sobol poses, checks the
+# (a fraction of stature) while the hand is raised, its palm at or above
+# raised_palm_fraction of the way from its lowest height to its highest. The
+# finger posture is taken over the carry when it holds at least
+# min_carry_frames detected frames, otherwise over the whole clip. The table
+# plane lies table_below_scoop_mm under the scoop point; at the load the
+# utensil may tilt at most load_tilt_max_deg. The search draws n_sobol poses, checks the
 # hand on the best n_hand_screen and refines from the best n_refine_starts,
 # testing collisions at collision_sample_frames instants; each pose's
 # inverse kinematics takes at most ik_max_evaluations evaluations. The
@@ -391,6 +393,7 @@ min_detection_coverage   = { value = 0.80, source = "estimate" }
 max_gap_s                = { value = 0.50, source = "estimate" }
 savgol_window_s          = { value = 0.37, source = "estimate" }
 proportion_max_change    = { value = 0.35, source = "estimate" }
+mouth_max_shift          = { value = 0.06, source = "estimate" }
 camera_drift_warn_deg    = { value = 5.0, source = "estimate" }
 finger_iqr_warn_deg      = { value = 35.0, source = "estimate" }
 mouth_window_s           = { value = 0.15, source = "estimate" }
@@ -408,7 +411,7 @@ tube_max_rms_deg         = { value = 8.0, source = "estimate" }
 tube_max_joint_deg       = { value = 20.0, source = "estimate" }
 tube_max_reach_mm        = { value = 5.0, source = "estimate" }
 bite_max_wrist_mouth     = { value = 0.30, source = "estimate" }
-raised_palm_percentile   = { value = 40, source = "benchmark" }
+raised_palm_fraction     = { value = 0.5, source = "estimate" }
 min_carry_frames         = { value = 3, source = "estimate" }
 ik_max_evaluations       = { value = 60, source = "benchmark" }
 

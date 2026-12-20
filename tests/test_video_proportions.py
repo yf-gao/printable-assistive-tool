@@ -37,6 +37,27 @@ def test_a_wild_fraction_falls_back_and_is_named(defaults, clip):
     assert "forearm" in fell_back and got["forearm"] == defaults["body"]["forearm"].value
 
 
+def _mouth_moved_forward(clip, by: float):
+    """``clip`` with its mouth moved ``by`` of stature along the head's forward axis at every frame."""
+    R, _ = world_rotation(clip)
+    forward = head_frames(clip, R)[:, :, 0] @ R                        # the head's x in the camera's frame
+    clip.joints["mouth"] = clip.joints["mouth"] + by * clip.stature_m * forward
+    return clip
+
+
+def test_the_mouths_position_is_kept_from_the_clip(defaults, clip):
+    default = defaults["body"]["mouth_forward"].value                  # 0.085
+    clip = _mouth_moved_forward(clip, 0.035 - default)
+    got, fell_back = body_fractions(clip, world_rotation(clip)[0], defaults)
+    assert got["mouth_forward"] == pytest.approx(0.035, abs=0.001) and fell_back == ()
+
+
+def test_a_mouth_far_from_the_default_falls_back_and_is_named(defaults, clip):
+    clip = _mouth_moved_forward(clip, 0.07)
+    got, fell_back = body_fractions(clip, world_rotation(clip)[0], defaults)
+    assert fell_back == ("mouth_forward",) and got["mouth_forward"] == defaults["body"]["mouth_forward"].value
+
+
 def test_a_typed_fraction_wins(defaults, clip):
     got, _ = body_fractions(clip, world_rotation(clip)[0], defaults, typed={"forearm": 0.2})
     assert got["forearm"] == 0.2

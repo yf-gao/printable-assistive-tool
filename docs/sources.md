@@ -540,6 +540,7 @@ the repository); its values were tried there on the test clip
 | `video.max_gap_s` | 0.5 | estimate | Not checked. | estimate |
 | `video.savgol_window_s` | 0.37 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.proportion_max_change` | 0.35 | estimate | Not checked. | estimate |
+| `video.mouth_max_shift` | 0.06 | estimate | Not checked. | estimate |
 | `video.camera_drift_warn_deg` | 5 | estimate | Not checked. | estimate |
 | `video.finger_iqr_warn_deg` | 35 | estimate | Not checked. | estimate |
 | `video.mouth_window_s` | 0.15 | estimate | Not checked; the motion spike's value. | estimate |
@@ -557,7 +558,7 @@ the repository); its values were tried there on the test clip
 | `video.tube_max_joint_deg` | 20 | estimate | Not checked. | estimate |
 | `video.tube_max_reach_mm` | 5 | estimate | Not checked. | estimate |
 | `video.bite_max_wrist_mouth` | 0.3 | estimate | Not checked. | estimate |
-| `video.raised_palm_percentile` | 40 | benchmark | Not looked up: the motion spike's rule for a raised hand (the palm at or above this percentile of its height), which found the mouth instant of the test clip. | verified |
+| `video.raised_palm_fraction` | 0.5 | estimate | Not checked. | estimate |
 | `video.min_carry_frames` | 3 | estimate | Not checked. | estimate |
 | `video.ik_max_evaluations` | 60 | benchmark | Not looked up: the motion spike's `max_nfev` for its least-squares fits, chosen for run time. | verified |
 

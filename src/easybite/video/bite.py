@@ -8,9 +8,12 @@ person's left, z up); the food point is in the palm frame (x toward the
 fingers, y out of the palm, z toward the thumb); times are seconds from the
 clip's start; finger angles are degrees.
 
-- **Mouth instant:** among the grid instants where the palm is at or above
-  the ``raised_palm_percentile`` percentile of its height, the one with the
-  smallest wrist-to-mouth distance. **Mouth window:** ±``mouth_window_s``.
+- **Mouth instant:** among the grid instants where the hand is raised, the
+  one with the smallest wrist-to-mouth distance. The hand is raised when the
+  palm is at or above ``lowest + raised_palm_fraction × (highest − lowest)``
+  of its heights over the grid instants: a share of the height range, which
+  does not depend on how long the hand dwells low or high. **Mouth
+  window:** ±``mouth_window_s``.
 - **Food point:** the mouth in the palm frame at the mouth instant.
 - **Load instant:** the grid instant before the mouth window at which the
   food point, carried with the palm, is lowest (a tie goes to the latest).
@@ -42,7 +45,7 @@ CARRY_TOO_SHORT = "The carry is too short to measure the fingers; the finger pos
 HAND_CHANGED = "The hand changed shape while carrying (up to {d:.0f} degrees); the finger posture is its middle value."
 # Times closer than this are the same instant: window edges fall on grid instants up to rounding.
 _TIME_TOLERANCE_S = 1e-9
-_PERCENTILE_MAX = 100.0
+_FRACTION_MAX = 1.0
 _SPREAD_PERCENTILES = (25.0, 75.0)
 _MM_PER_M = 1000.0
 _CM_PER_M = 100.0
@@ -80,12 +83,13 @@ def _typed_instant(times: np.ndarray, typed: float, flag: str) -> int:
 
 def _mouth_instant(sim: SimModel, sites: dict[str, np.ndarray], defaults: dict) -> int:
     """The wrist's closest approach to the mouth while the palm is raised; too far is ``NO_BITE``."""
-    percentile = number(defaults, "video", "raised_palm_percentile", least="zero")
-    if percentile > _PERCENTILE_MAX:
-        raise ConfigError(f"video.raised_palm_percentile must be at most {_PERCENTILE_MAX:g}, got {percentile:g}")
+    fraction = number(defaults, "video", "raised_palm_fraction", least="zero")
+    if fraction > _FRACTION_MAX:
+        raise ConfigError(f"video.raised_palm_fraction must be at most {_FRACTION_MAX:g}, got {fraction:g}")
     farthest = number(defaults, "video", "bite_max_wrist_mouth", least="positive") * _stature_m(sim)
     height = sites["palm"][:, 2]
-    raised = np.flatnonzero(height >= np.percentile(height, percentile))
+    lowest, highest = float(height.min()), float(height.max())
+    raised = np.flatnonzero(height >= min(lowest + fraction * (highest - lowest), highest))   # never empty
     distance = np.linalg.norm(sites["wrist"][raised] - sites["mouth"][raised], axis=1)
     best = int(np.argmin(distance))
     if distance[best] > farthest:
