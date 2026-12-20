@@ -35,9 +35,12 @@ millimetres, as the settings' names say.
    one is, the list is empty and the message is again
    ``NOTHING_CLEARS_THE_HAND``, the only way the list can be empty); the rest are
    sorted by status (feasible, needs adjustment, infeasible), then by stage
-   2's RMS change, then by stage 1's cost, and thinned to ``[search]
-   shortlist`` by the same rule from the best; the short list keeps that
-   order, best first.
+   2's RMS change, then by stage 1's cost, and cut to ``[search] shortlist``
+   one status at a time (``_cut``): each status fills the places still free,
+   its best pose first if nothing is chosen yet, then again and again its
+   pose farthest from every pose already chosen, of this status or a better
+   one. A worse status never takes a place while a better one has a pose
+   left. The short list is best first: by status, then by rank.
 
 ``progress(done, total, words)`` is called after the sweep, after the hand
 screen and after each refinement; ``cancel`` is looked at at the same points
@@ -164,6 +167,29 @@ def _thin(X: np.ndarray, k: int, units: np.ndarray) -> list[int]:
     return chosen
 
 
+def _cut(X: np.ndarray, statuses: list[str], k: int, units: np.ndarray) -> list[int]:
+    """Indices of at most ``k`` rows of ``X``, one status at a time from the best, in rank order.
+
+    ``X`` holds the poses (n, 6) sorted by status, then by rank, ``statuses``
+    their statuses. Each status fills the places still free: its first row
+    when nothing is chosen yet, then again and again its row farthest from
+    every row chosen so far, distances divided by ``units``; ties go to the
+    earlier row.
+    """
+    x, chosen = X / units, []
+    for status in sorted(set(statuses), key=_STATUS_ORDER.get):
+        tier = [i for i, st in enumerate(statuses) if st == status]
+        while tier and len(chosen) < k:
+            if chosen:
+                nearest = [min(np.linalg.norm(x[i] - x[j]) for j in chosen) for i in tier]
+                i = tier[int(np.argmax(nearest))]
+            else:
+                i = tier[0]
+            chosen.append(i)
+            tier.remove(i)
+    return sorted(chosen)
+
+
 def _refinement_cost(prepared: Prepared, s: _Settings) -> Callable[[np.ndarray], float]:
     """The refinement's cost of six pose numbers: stage 1's cost and the hand, body and bounds penalties."""
     sim, Q = prepared.sim, np.asarray(prepared.track.retarget.Q, dtype=float)
@@ -249,8 +275,8 @@ def search(prepared: Prepared, *, baseline: Pose | None = None,
 
     judged = [r for r in (score_pose(prepared, _pose(x)) for x in _merged(refined, s)) if r.status != "rejected"]
     ranked = sorted(judged, key=_rank)
-    chosen = _thin(np.array([_vector(r.pose) for r in ranked]).reshape(-1, len(s.units)), s.shortlist, s.units)
-    shortlist = tuple(ranked[i] for i in sorted(chosen))
+    X_ranked = np.array([_vector(r.pose) for r in ranked]).reshape(-1, len(s.units))
+    shortlist = tuple(ranked[i] for i in _cut(X_ranked, [r.status for r in ranked], s.shortlist, s.units))
     baseline_result = score_pose(prepared, baseline) if baseline is not None else None
     # Every count is at least 1 and score_pose drops a pose only for the hand, so an empty list means the hand.
     return TrackedSearchResult(shortlist=shortlist, baseline=baseline_result, n_sampled=len(X),

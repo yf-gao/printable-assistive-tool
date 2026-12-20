@@ -12,7 +12,7 @@ from easybite.pose import pose_matrix
 from easybite.values import load_defaults
 from easybite.video.optimize import prepare
 from easybite.video.run import tracked_config
-from easybite.video.search import NOTHING_CLEARS_THE_HAND, search
+from easybite.video.search import NOTHING_CLEARS_THE_HAND, _cut, search
 from easybite.video.track import make_track
 from video_standins import KNOWN_POSE, standard_raw
 
@@ -95,6 +95,21 @@ def test_the_short_list_is_best_first(searched):
     order = {"feasible": 0, "needs_adjustment": 1, "infeasible": 2}
     keys = [(order[r.status], r.change.rms_deg, r.cost) for r in searched[0].shortlist]
     assert keys == sorted(keys)
+
+
+def test_the_cut_never_lets_a_worse_status_displace_a_better_one():
+    rows = np.array([[d, 0, 0, 0, 0, 0] for d in (0, 1, 2, 3, 4, 5, 30)], dtype=float)
+    statuses = ["feasible"] * 6 + ["infeasible"]
+    chosen = _cut(rows, statuses, 5, np.ones(6))
+    assert len(chosen) == 5 and 6 not in chosen and chosen == sorted(chosen)
+
+
+def test_the_cut_fills_the_free_places_from_the_next_statuses_in_order():
+    rows = np.array([[d, 0, 0, 0, 0, 0] for d in (0, 1, 10, 11, 50, 20, 40)], dtype=float)
+    statuses = ["feasible", "feasible", "needs_adjustment", "needs_adjustment", "infeasible", "infeasible",
+                "infeasible"]
+    assert _cut(rows, statuses, 5, np.ones(6)) == [0, 1, 2, 3, 4]   # the infeasible row farthest from those chosen
+    assert _cut(rows, statuses, 3, np.ones(6)) == [0, 1, 3]         # the farther needs_adjustment row
 
 
 def test_progress_after_the_sweep_the_screen_and_each_refinement(prepared, searched):
