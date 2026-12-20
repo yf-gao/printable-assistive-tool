@@ -557,6 +557,8 @@ the repository); its values were tried there on the test clip
 | `video.tube_max_joint_deg` | 20 | estimate | Not checked. | estimate |
 | `video.tube_max_reach_mm` | 5 | estimate | Not checked. | estimate |
 | `video.bite_max_wrist_mouth` | 0.3 | estimate | Not checked. | estimate |
+| `video.raised_palm_percentile` | 40 | benchmark | Not looked up: the motion spike's rule for a raised hand (the palm at or above this percentile of its height), which found the mouth instant of the test clip. | verified |
+| `video.min_carry_frames` | 3 | estimate | Not checked. | estimate |
 | `video.ik_max_evaluations` | 60 | benchmark | Not looked up: the motion spike's `max_nfev` for its least-squares fits, chosen for run time. | verified |
 
 ### video.fit
