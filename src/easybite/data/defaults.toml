@@ -478,7 +478,9 @@ bridge_weight         = { value = 0.35, source = "estimate" }
 bridge_out_scale_mm   = { value = 15, source = "estimate" }
 bridge_thumb_scale_mm = { value = 20, source = "estimate" }
 hand_weight           = { value = 8.0, source = "estimate" }
-hand_target_mm        = { value = 2, source = "estimate" }
+# hand_target_mm: the room the search keeps between the utensil and the hand,
+# for the holder's pocket wall ([holder] wall_mm) and its clearances.
+hand_target_mm        = { value = 5, source = "estimate" }
 body_weight           = { value = 3.0, source = "estimate" }
 body_target_mm        = { value = 3, source = "estimate" }
 body_scale_mm         = { value = 4, source = "estimate" }

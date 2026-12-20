@@ -611,7 +611,7 @@ then stage 2's, from the motion spike's `geometry_score`, refinement and
 | `video.cost.bridge_out_scale_mm` | 15 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.bridge_thumb_scale_mm` | 20 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.hand_weight` | 8 | estimate | Not checked; the motion spike's value. | estimate |
-| `video.cost.hand_target_mm` | 2 | estimate | Not checked; the motion spike's value. | estimate |
+| `video.cost.hand_target_mm` | 5 | estimate | Not checked: the room kept beside the hand for the holder's pocket wall (`holder.wall_mm`, 2.4 mm) and its clearances; the motion spike's 2 mm left every short-listed pose on the test clip without room for the pocket. | estimate |
 | `video.cost.body_weight` | 3 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.body_target_mm` | 3 | estimate | Not checked; the motion spike's value. | estimate |
 | `video.cost.body_scale_mm` | 4 | estimate | Not checked; the motion spike's value. | estimate |
