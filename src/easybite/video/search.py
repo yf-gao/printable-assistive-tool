@@ -13,7 +13,7 @@ millimetres, as the settings' names say.
    more than ``[search] hand_overlap_mm`` is dropped (the rule ``score_pose``
    rejects by). Without ``cfg.check_hand`` every screened pose passes. When
    none passes, the short list is empty and the message is
-   ``NOTHING_CLEARS_THE_HAND``.
+   ``NOTHING_CLEARS_THE_HAND``: nothing is refined.
 3. **Starts.** The poses that pass are thinned to ``n_refine_starts`` by
    level 1's thinning rule: the cheapest first, then again and again the
    pose farthest from those chosen, offsets in ``[search] thin_unit_mm`` and
@@ -31,7 +31,9 @@ millimetres, as the settings' names say.
    pose leaves it. The refined pose is clipped to the bounds.
 5. **Short list.** Refined poses within ``merge_distance`` of each other, in
    thinning units, are one (the lower refined cost is kept); each that is
-   left is judged by ``score_pose``; a rejected pose is dropped; the rest are
+   left is judged by ``score_pose``; a rejected pose is dropped (when every
+   one is, the list is empty and the message is again
+   ``NOTHING_CLEARS_THE_HAND``, the only way the list can be empty); the rest are
    sorted by status (feasible, needs adjustment, infeasible), then by stage
    2's RMS change, then by stage 1's cost, and thinned to ``[search]
    shortlist`` by the same rule from the best; the short list keeps that
@@ -248,7 +250,8 @@ def search(prepared: Prepared, *, baseline: Pose | None = None,
     judged = [r for r in (score_pose(prepared, _pose(x)) for x in _merged(refined, s)) if r.status != "rejected"]
     ranked = sorted(judged, key=_rank)
     chosen = _thin(np.array([_vector(r.pose) for r in ranked]).reshape(-1, len(s.units)), s.shortlist, s.units)
+    shortlist = tuple(ranked[i] for i in sorted(chosen))
     baseline_result = score_pose(prepared, baseline) if baseline is not None else None
-    return TrackedSearchResult(shortlist=tuple(ranked[i] for i in sorted(chosen)), baseline=baseline_result,
-                               n_sampled=len(X), n_hand_rejected=n_hand_rejected,
-                               message="" if len(passed) else NOTHING_CLEARS_THE_HAND)
+    # Every count is at least 1 and score_pose drops a pose only for the hand, so an empty list means the hand.
+    return TrackedSearchResult(shortlist=shortlist, baseline=baseline_result, n_sampled=len(X),
+                               n_hand_rejected=n_hand_rejected, message="" if shortlist else NOTHING_CLEARS_THE_HAND)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import threading
 
 import numpy as np
@@ -62,6 +63,25 @@ def test_the_baseline_is_scored_beside_the_list(prepared):
 
 def test_nothing_clears_a_fist(prepared_fist):
     out = search(prepared_fist)
+    assert out.shortlist == () and out.message == NOTHING_CLEARS_THE_HAND
+
+
+@pytest.fixture
+def prepared_hand_after_screen(prepared, monkeypatch):
+    """The same track on a hand that every screened pose clears and every later pose passes 50 mm into.
+
+    The screen asks ``hand_clearance`` once for each of the ``n_hand_screen`` cheapest poses; every later call
+    (the refinement and the full judgement) answers an overlap, so every refined pose is rejected.
+    """
+    calls = itertools.count()
+    screened = int(prepared.defaults["video"]["n_hand_screen"].value)
+    monkeypatch.setattr(prepared.sim, "hand_clearance", lambda: 0.010 if next(calls) < screened else -0.050)
+    return prepared
+
+
+def test_every_refined_pose_through_the_hand_says_so(prepared_hand_after_screen):
+    out = search(prepared_hand_after_screen)
+    assert out.n_hand_rejected == 0
     assert out.shortlist == () and out.message == NOTHING_CLEARS_THE_HAND
 
 

@@ -1135,3 +1135,37 @@ beside it at about the rim, and later reaches lower. So the plane now lies
 1 cm under the lowest point over the table (in front of its near edge) of
 the food, the palm and the forearm over the whole movement, and the edge
 stays where it is.
+
+## Video: the search on the test clip
+
+`easybite.video.search.search` on the test clip's track
+(`make_track(read_landmarks("tests/data/video/eating_test_landmarks.json"),
+115.0, "right", load_defaults())`), with a spoon and `tracked_config(track)`,
+once with the clip's hand posture and once with the default one. Timed by
+hand on an AMD Ryzen 9 9900X, Python 3.12, one thread. Measured 2026-12-20.
+The packaged settings: 4096 poses sampled, the 250 cheapest screened for
+the hand, 8 starts refined, a short list of 5.
+
+| hand posture | search (s) | model and kinematics (s) | screened poses through the hand | refined poses after merging |
+|---|---|---|---|---|
+| clip | 2.4 | 0.03 | 66 of 250 | 3 |
+| default | 2.3 | 0.03 | 62 of 250 | 3 |
+
+Both hand postures give the same short list, best first. Pose numbers are
+`toward_fingers_mm, out_of_palm_mm, toward_thumb_mm,
+swing_toward_fingers_deg, tilt_up_deg, roll_deg`; gaps are the working
+end's distances from the mouth and the scoop point, recorded and after
+stage 2; carry tilt is the largest and the RMS tilt over the carry and the
+mouth window; the change is stage 2's RMS change and its largest joint
+change. No pose has a warning.
+
+| pose | status | reason | mouth gap (mm) | scoop gap (mm) | carry tilt, largest / RMS (°) | change RMS (°) | largest change |
+|---|---|---|---|---|---|---|---|
+| (-34.6, 5.0, 58.4, 0.0, -23.2, 27.1) | feasible | The recorded movement works with this pose. | 11.9 → 0.0 | 14.7 → 0.0 | 38.6 / 23.4 → 18.5 / 15.2 | 1.13 | 6.84° shoulder lift at 1.93 s |
+| (-27.6, 16.2, 48.5, 0.0, -20.0, 27.1) | feasible | The recorded movement works with this pose. | 15.7 → 0.0 | 15.7 → 0.0 | 41.3 / 25.7 → 19.3 / 15.3 | 1.35 | 7.68° forearm rotation at 1.93 s |
+| (-20.5, 19.6, 46.4, 0.0, -21.9, 27.1) | infeasible | The utensil hits the trunk at 0.1 s. | 17.8 → 0.0 | 22.5 → 0.0 | 39.7 / 24.3 → 18.8 / 15.2 | 1.22 | 7.17° forearm rotation at 1.93 s |
+
+The eight starts converge on three poses (all with the swing at its lower
+bound and the roll near 27°), so the short list has three, not five. Level
+1's search of one condition takes hours; this takes seconds because a pose
+is scored along a movement that is already known.
