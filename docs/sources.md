@@ -559,7 +559,9 @@ the repository); its values were tried there on the test clip
 | `video.tube_max_rms_deg` | 8 | estimate | Not checked. | estimate |
 | `video.tube_max_joint_deg` | 20 | estimate | Not checked. | estimate |
 | `video.tube_max_reach_mm` | 5 | estimate | Not checked. | estimate |
-| `video.mouth_zone_mm` | 80 | estimate | Not checked. | estimate |
+| `video.mouth_zone_mm` | 80 | estimate | Not checked; how far in front of the mouth's plane the mouth's zone reaches. | estimate |
+| `video.mouth_depth_mm` | 40 | estimate | Not checked; how far behind the mouth's plane the mouth's zone reaches. | estimate |
+| `video.mouth_radius_mm` | 40 | estimate | Not checked; the mouth's zone's radius around the face's forward axis. | estimate |
 | `video.bite_max_wrist_mouth` | 0.3 | estimate | Not checked. | estimate |
 | `video.raised_palm_fraction` | 0.5 | estimate | Not checked. | estimate |
 | `video.min_carry_frames` | 3 | estimate | Not checked. | estimate |

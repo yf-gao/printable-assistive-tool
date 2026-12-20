@@ -389,8 +389,10 @@ strap_room_mm           = { value = 4, source = "estimate" }
 # and bridge_thumb_target_mm toward the thumb. Stage 2 lets the joints move
 # at most tube_rom_margin_deg beyond the healthy ranges, tube_max_rms_deg
 # RMS and tube_max_joint_deg at any joint, and the hand tube_max_reach_mm
-# from where it should be. A working end within mouth_zone_mm of the mouth
-# is at the mouth: the utensil's distance to the head does not count there.
+# from where it should be. A working end in the mouth's own zone, a cylinder
+# along the face's forward axis through the mouth, mouth_radius_mm around
+# it, from mouth_depth_mm behind the mouth's plane to mouth_zone_mm in
+# front, is in the mouth: the utensil's distance to the head does not count.
 [video]
 sample_fps               = { value = 30.0, source = "benchmark" }
 retarget_fps             = { value = 30.0, source = "definition" }
@@ -418,6 +420,8 @@ tube_max_rms_deg         = { value = 8.0, source = "estimate" }
 tube_max_joint_deg       = { value = 20.0, source = "estimate" }
 tube_max_reach_mm        = { value = 5.0, source = "estimate" }
 mouth_zone_mm            = { value = 80, source = "estimate" }
+mouth_depth_mm           = { value = 40, source = "estimate" }
+mouth_radius_mm          = { value = 40, source = "estimate" }
 bite_max_wrist_mouth     = { value = 0.30, source = "estimate" }
 raised_palm_fraction     = { value = 0.5, source = "estimate" }
 min_carry_frames         = { value = 3, source = "estimate" }

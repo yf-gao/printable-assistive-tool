@@ -24,9 +24,14 @@ and degrees, as their names say.
 - **Status** (``score_pose``): the exact clearances (``SimModel.distances``)
   at every instant, on the recorded and on the adjusted movement, and one
   sentence. A spoon in the mouth is inside the head for as long as it stays
-  there, so the head counts only where ``head_counts`` says: outside the
-  mouth window and with the working end farther than ``[video]
-  mouth_zone_mm`` from the mouth at that instant. The recorded numbers and the adjusted numbers are both kept and
+  there, and it goes in through the mouth, so the head does not count in the
+  mouth window nor while the working end is in the mouth's own zone
+  (``in_mouth_zone``): a cylinder along the face's forward axis through the
+  mouth site, ``[video] mouth_radius_mm`` around it, from ``mouth_depth_mm``
+  behind the mouth's plane to ``mouth_zone_mm`` in front. The limit that
+  remains: while the working end is there, a handle touching the face is not
+  seen (the holder itself is tested against the head at every instant by the
+  replay). The recorded numbers and the adjusted numbers are both kept and
   never replace each other. The table plane is a stand-in for a table nobody
   measured: coming near it is a warning, never a status.
 """
@@ -152,7 +157,7 @@ class _Plan:
     load_tol_deg: float            # a spoon's up side from world up, or a fork's press direction from down
     bridge_out_mm: float
     bridge_thumb_mm: float
-    mouth_zone_m: float            # within this of the mouth, the working end is at the mouth: the head does not count
+    mouth_zone: tuple[float, float, float]   # metres behind the mouth's plane, off the face's axis, in front
 
 
 def _kinematics(sim: SimModel, Q: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -204,7 +209,8 @@ class Prepared:
             else number(d, "bite", "fork_press_tolerance_deg", least="zero"),
             bridge_out_mm=number(d, "video", "bridge_out_target_mm", least="zero"),
             bridge_thumb_mm=number(d, "video", "bridge_thumb_target_mm", least="zero"),
-            mouth_zone_m=number(d, "video", "mouth_zone_mm", least="zero") / _MM_PER_M)
+            mouth_zone=tuple(number(d, "video", key, least="zero") / _MM_PER_M
+                             for key in ("mouth_depth_mm", "mouth_radius_mm", "mouth_zone_mm")))
 
 
 def prepare(track: Track, cfg: RunConfig) -> Prepared:
@@ -325,18 +331,32 @@ def _adjusted(prepared: Prepared) -> np.ndarray:
 
 # --- measuring and the status -------------------------------------------------------------------------------------
 
+def in_mouth_zone(offset: np.ndarray, forward: np.ndarray, zone: tuple[float, float, float]) -> np.ndarray:
+    """(N,) bool: whether each working end is in the mouth's own zone.
+
+    ``offset`` (N, 3) is the working end minus the mouth site, ``forward``
+    (N, 3) the face's unit forward direction, ``zone`` the depth behind the
+    mouth's plane, the radius around the face's forward axis and the reach
+    in front, metres: a cylinder along that axis through the mouth site.
+    """
+    depth, radius, front = zone
+    ahead = np.sum(offset * forward, axis=1)
+    off_axis = np.linalg.norm(offset - ahead[:, None] * forward, axis=1)
+    return (-ahead <= depth) & (off_axis <= radius) & (ahead <= front)
+
+
 def _head_counts_at(prepared: Prepared, pose: Pose, kinematics: tuple) -> np.ndarray:
-    p_palm, R_palm, p_mouth, _ = kinematics
+    p_palm, R_palm, p_mouth, f_mouth = kinematics
     p, _, _ = _working_end(prepared.sim, pose, p_palm, R_palm)
     plan = prepared._plan
-    return ~plan.mouth_window & (np.linalg.norm(p - p_mouth, axis=1) > plan.mouth_zone_m)
+    return ~plan.mouth_window & ~in_mouth_zone(p - p_mouth, f_mouth, plan.mouth_zone)
 
 
 def head_counts(prepared: Prepared, pose: Pose, Q: np.ndarray | None = None) -> np.ndarray:
     """(N,) bool: the instants at which the utensil's distance to the head counts, for ``pose`` along ``Q``.
 
-    It counts outside the mouth window wherever the working end is farther
-    than ``[video] mouth_zone_mm`` from the mouth site at that instant. ``Q``
+    It counts outside the mouth window wherever the working end is outside
+    the mouth's own zone (``in_mouth_zone``) at that instant. ``Q``
     is a movement on the track's grid; ``None`` is the recorded movement,
     whose kinematics ``prepare`` computed (no MuJoCo call). Another ``Q`` is
     played on ``prepared.sim``.

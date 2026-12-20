@@ -10,7 +10,7 @@ import pytest
 from easybite.condition import JOINTS
 from easybite.pose import POSE_FIELDS, Pose, shifted
 from easybite.values import load_defaults
-from easybite.video.optimize import FEASIBLE, head_counts, path_cost, prepare, score_pose
+from easybite.video.optimize import FEASIBLE, head_counts, in_mouth_zone, path_cost, prepare, score_pose
 from easybite.video.run import tracked_config
 from easybite.video.track import make_track
 from video_standins import KNOWN_POSE, standard_raw
@@ -134,3 +134,41 @@ def test_a_utensil_through_the_head_away_from_the_mouth_is_a_hit(synthetic_track
     r = score_pose(p, KNOWN_POSE)
     assert r.status == "infeasible" and r.reason == "The utensil hits the head at 3.6 s."
     assert r.recorded.clearance_mm["head"] < 0.0 and r.adjusted.clearance_mm["head"] < 0.0
+
+
+def _held_at_mouth(track):
+    """``track`` with the mouth instant's posture held from 2.7 s to 3.3 s, and the held instants outside its window."""
+    mouth = int(np.argmin(np.abs(track.retarget.times_s - track.bite.mouth_time_s)))
+    held_track = _with_postures(track, 2.7, 3.3, track.retarget.Q[mouth])
+    times = held_track.retarget.times_s
+    window = (times >= track.bite.mouth_window_s[0] - 1e-9) & (times <= track.bite.mouth_window_s[1] + 1e-9)
+    held = (times >= 2.7 - 1e-9) & (times <= 3.3 + 1e-9)
+    return held_track, held & ~window
+
+
+@pytest.mark.parametrize("pose", [Pose(35.1, 6.9, 38.6, 2.0, 20.7, 5.7), Pose(8.9, 37.1, 29.6, 19.1, 37.5, -49.8)])
+def test_a_utensil_pushed_into_the_face_near_the_mouth_is_a_hit(synthetic_track, pose):
+    # The working end is within 80 mm of the mouth but 40 mm or more behind the face: in the nose or the cheek.
+    track, held_outside = _held_at_mouth(synthetic_track)
+    p = prepare(track, tracked_config(track, check_hand=False))
+    assert held_outside.any() and head_counts(p, pose)[held_outside].all()
+    assert score_pose(p, pose).status != "feasible"
+
+
+def test_a_spoon_in_the_mouth_is_exempt(synthetic_track):
+    track, held_outside = _held_at_mouth(synthetic_track)
+    p = prepare(track, tracked_config(track))
+    assert not head_counts(p, KNOWN_POSE)[held_outside].any()
+    assert score_pose(p, KNOWN_POSE).status == "feasible"
+
+
+@pytest.mark.parametrize("ahead_mm, off_mm, inside", [
+    (-39.9, 0.0, True), (-40.1, 0.0, False),          # depth behind the mouth's plane
+    (0.0, 39.9, True), (0.0, 40.1, False),            # distance off the face's forward axis
+    (79.9, 0.0, True), (80.1, 0.0, False),            # distance in front
+    (-39.9, 39.9, True), (79.9, 39.9, True)])
+def test_the_mouths_zone_is_a_cylinder_along_the_face(ahead_mm, off_mm, inside):
+    forward = np.array([[np.cos(0.3), np.sin(0.3), 0.0]])
+    across = np.array([[-np.sin(0.3), np.cos(0.3), 0.0]])
+    offset = (ahead_mm * forward + off_mm * across) / 1000.0
+    assert in_mouth_zone(offset, forward, (0.040, 0.040, 0.080))[0] == inside
