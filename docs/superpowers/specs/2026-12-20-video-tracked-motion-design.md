@@ -1158,8 +1158,12 @@ clip") have what the page showed.
   what it had and the group shows the sentence.
 - The plan's "mouth marker at the clip's first instant" case gives the
   command line's `--load-time ... must be before the mouth window` sentence,
-  not the one for no time before the mouth: the two thumbs of one range
-  cannot cross, so the load instant is always typed with it.
+  not the one for no time before the mouth (`NO_TIME_BEFORE_MOUTH`), which
+  the time line cannot produce. Dragging one marker past the other swaps
+  their roles (Quasar's range, from the library's source; not seen in a
+  browser), so the lower marker is always the load instant and the upper
+  one the mouth instant: a mouth marker at the clip's start has the load
+  marker there too, and both instants are typed.
 - A video holder's lines are the holder's own lines, then the pose's status
   ("Status: ..."), as `holder --track` prints them; the tracking warnings
   are shown once, in the results' notes, and not repeated under the holder
@@ -1192,10 +1196,10 @@ clip") have what the page showed.
 - Video settings (`--set`, `--no-hand-check`, `--sample-fps`, `track
   --set body.*`, a typed camera pitch) cannot be changed on the page.
 - Nobody has looked at the page in a browser: every check went through
-  NiceGUI's simulated user. From the sources: Quasar's range swaps the two
-  thumbs' roles when one is dragged past the other, and the page types each
-  thumb by its position after release; the thumbs' labels change on
-  release, not during a drag. Unseen: the greyed "Upload a clip" button,
+  NiceGUI's simulated user. From the library's source: Quasar's range
+  swaps the two thumbs' roles when one is dragged past the other, and the
+  page types each thumb by its position after release; the thumbs' labels
+  change on release, not during a drag. Unseen: the greyed "Upload a clip" button,
   the tracking progress bar, the dialog's layout and the badge's place.
 - The `--load-time` sentence for both markers at the test clip's first
   instant names a mouth window "which starts at -0.02 s", a time before the

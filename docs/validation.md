@@ -1504,12 +1504,15 @@ the project's environment, which has no video extra, so
 OpenCV); the baseline before the interface was built (1279 passed, no skip)
 had the extra installed.
 
-**Not seen.** Nobody has looked at the page in a browser. Not seen
-therefore: what Quasar's range sends when one thumb is dragged past the
-other (whether it pushes the other along or swaps them), the thumbs' labels
-during a drag (the server sets them, so they should change on release), the
-greyed "Upload a clip" button, the tracking progress bar, the dialog's
-layout and the badge's place.
+**Not seen.** Nobody has looked at the page in a browser. What Quasar's
+range does when one thumb is dragged past the other is known from the
+library's source (the `QRange` drag code in NiceGUI's `quasar.umd.js`), not
+seen in a browser: the two thumbs swap roles, and its `change` event, sent
+on release, carries the lower value as `min` and the upper as `max`, which
+the page types as the load and the mouth instant. Not seen therefore: the
+thumbs' labels during a drag (the server sets them, so they should change
+on release), the greyed "Upload a clip" button, the tracking progress bar,
+the dialog's layout and the badge's place.
 
 ## Video: tests with people
 
