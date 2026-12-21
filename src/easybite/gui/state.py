@@ -606,6 +606,10 @@ class RunState:
     started_at: float | None = None         # time.monotonic() at the start; only for the elapsed time shown
     extra: dict | None = None               # what the report keeps besides the rows, as the command line writes it
     message: str = ""                       # why the last run gave no results (a mistake in the setup, a failure)
+    # A video run's VideoRun (gui/video.py, typed loosely so that this module does not import it); None for a run
+    # of the setup. What its progress says in words.
+    video: object | None = None
+    progress_words: str = ""
 
 
 @dataclass
@@ -622,6 +626,7 @@ class HolderState:
     running: bool = False
     result: PoseResult | None = None
     error: str = ""
+    notes: dict | None = None               # a video run's holder notes (video.report.holder_notes), else None
 
 
 def can_generate(run: RunState, hs: HolderState) -> bool:
