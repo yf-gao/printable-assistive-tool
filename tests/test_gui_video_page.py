@@ -125,10 +125,12 @@ async def test_opening_a_track_file_enters_video_mode(user, pages, synthetic_tra
 
 async def test_the_locked_groups_show_the_track_and_come_back_on_clear(user, pages, synthetic_track_file):
     await user.open("/")
-    set_number(user, "Height", 150); tick(user, "bowl")
+    set_number(user, "Height", 150); set_number(user, "Weight", 90); tick(user, "bowl")
+    weight = _element(user, "number", "Weight")
     await open_track_file(user, synthetic_track_file)
     await user.should_see(BADGE)
     (page,) = pages
+    assert not weight.visible                       # a video run is kinematic: the weight plays no part
     height, bowl = _element(user, "number", "Height"), _element(user, "checkbox", "bowl")
     assert height.value == 170 and not height.enabled
     assert bowl.value is False and not bowl.enabled
@@ -140,6 +142,7 @@ async def test_the_locked_groups_show_the_track_and_come_back_on_clear(user, pag
     click(user, CLEAR_VIDEO)
     await user.should_not_see(BADGE)
     assert height.value == 150 and height.enabled
+    assert weight.visible and weight.enabled and weight.value == 90
     assert bowl.value is True and bowl.enabled
     assert _named(user, MARKER_NAME) == []
     assert _dish_drawn(user)

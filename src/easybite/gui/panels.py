@@ -402,9 +402,11 @@ class SetupPanel:
         ``values`` are by ``GuiState`` field name (``height_cm``, ``arm`` and
         the table's numbers); a locked field not named keeps showing the
         state's value. While locked no condition and no dish is ticked, "edit
-        values" is closed and the scoop tick boxes are hidden. With ``None``
-        every field shows the state's own value again, as it was; nothing
-        happens when nothing was locked. The state is never changed here.
+        values" is closed and the scoop tick boxes are hidden, and so is
+        Weight: it only scales the model's masses, and a video run is
+        kinematic, so it plays no part. With ``None`` every field shows the
+        state's own value again, as it was, Weight included; nothing happens
+        when nothing was locked. The state is never changed here.
         """
         if values is None and self._locked is None:
             return
@@ -417,6 +419,7 @@ class SetupPanel:
             for name in _LOCKED_NUMBERS:
                 self._numbers[name].value = shown[name]
                 self._numbers[name].set_enabled(not locked)
+            self._numbers["weight_kg"].set_visibility(not locked)
             self._arm.value = shown["arm"]
             self._arm.set_enabled(not locked)
             for name, box in self._condition_boxes.items():
