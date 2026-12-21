@@ -1498,6 +1498,12 @@ with the extra installed from uv's cache with the network off (`uv sync
 afterwards). The test asserts and does not print, so its numbers are not
 recorded here. No `/tmp/easybite-video-*` folder was left after it.
 
+The whole suite's run in the same task (1362 passed, 1 skipped) was made in
+the project's environment, which has no video extra, so
+`tests/test_video_backend.py` was skipped as a whole (its tests need
+OpenCV); the baseline before the interface was built (1279 passed, no skip)
+had the extra installed.
+
 **Not seen.** Nobody has looked at the page in a browser. Not seen
 therefore: what Quasar's range sends when one thumb is dragged past the
 other (whether it pushes the other along or swaps them), the thumbs' labels

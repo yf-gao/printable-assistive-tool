@@ -31,7 +31,8 @@ from nicegui import background_tasks, ui
 from nicegui.elements.upload_files import SmallFileUpload
 from nicegui.testing.user_simulation import user_simulation
 
-from conftest import button, choose, click, downloaded_names, open_track_file, runs, set_number, table  # noqa: F401
+from conftest import (TEST_CLIP_LANDMARKS, button, choose, click, downloaded_names, open_track_file, runs,  # noqa: F401
+                      set_number, table)
 from easybite.gui import app as gui_app
 from easybite.gui import tracking, videopanel
 from easybite.gui.state import GuiState, run_pose
@@ -53,7 +54,6 @@ from video_standins import parts_of_resting_arm, standard_raw, standard_sim
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_CLIP = ROOT / "external" / "motion-spike" / "videos" / "Eating-test.mp4"
-TEST_CLIP_LANDMARKS = ROOT / "tests" / "data" / "video" / "eating_test_landmarks.json"
 MISSING = ("The tracker's files are missing from /nowhere/models: sam-3d-body-dinov3/model.ckpt. "
            "Run 'easybite track-setup'.")
 

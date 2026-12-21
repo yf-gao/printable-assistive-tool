@@ -117,8 +117,8 @@ limit changes the movement; **edit values** lets you change its numbers,
 and **Save as my condition** keeps them. **Export reference file** and
 **Save report** save the files described in [docs/files.md](docs/files.md).
 The **VIDEO** group, under CONDITIONS, tracks a phone clip or opens a track
-file and then scores, searches and builds holders on the person's recorded
-movement (see "A holder from a phone clip" below).
+file and then scores, searches and builds holders on the person's movement
+from the clip (see "A holder from a phone clip" below).
 
 ## The same example from the command line
 

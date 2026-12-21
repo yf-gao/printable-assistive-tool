@@ -37,6 +37,8 @@ from easybite.utensil import example_utensil
 from easybite.values import load_defaults, with_overrides
 
 TEST_POSE = Pose(0, 15, 20, 20, 0, 0)
+# The committed landmarks of the test clip, Eating-test.mp4 (a seated child, 115 cm, right arm).
+TEST_CLIP_LANDMARKS = Path(__file__).resolve().parent / "data" / "video" / "eating_test_landmarks.json"
 CONFIG_DIR_ENV = "EASYBITE_CONFIG_DIR"
 
 

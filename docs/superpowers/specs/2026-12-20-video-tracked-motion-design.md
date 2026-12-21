@@ -1054,7 +1054,12 @@ feasible poses whose holders are all refused.
 **What was built.** `easybite gui` has a VIDEO group under CONDITIONS
 (`src/easybite/gui/video.py`, `tracking.py`, `videopanel.py`,
 `videopage.py`, with branch points in `app.py`, `results.py`, `panels.py`,
-`scene3d.py` and `state.py`). Every line of 5.12 is there: "Upload a clip"
+`scene3d.py` and `state.py`). Every line of 5.12 is there as the decisions
+below qualify it (a standing notice for a missing extra only, missing model
+files said when "Track" is pressed; the results run again after a dragged
+marker only when they are a finished video run of the same track and
+nothing is running; the time
+line spans the tracked part of the clip, not the whole clip): "Upload a clip"
 (`.mp4`, `.mov`, 150 MB) with a dialog for the height and the arm, and
 "Open a track file"; a standing notice without the video extra; tracking in
 the background with the tracker's progress ("Tracking frame 1 of 222"),
@@ -1090,12 +1095,12 @@ clip") have what the page showed.
 2. *Start and end:* the clip dialog has two optional fields, in seconds,
    because the refusal sentences tell the user to trim with `--start` and
    `--end`.
-3. *Two downloads in the VIDEO group:* the track file, so that minutes of
+3. *Two downloads in the VIDEO group:* the track file, so two minutes of
    tracking are not lost with the page, and, when the tracker ran, its
    landmarks.
 4. *A warnings column:* it shows how many warnings a pose has; the sentences
-   are in the opened row with the reason and both sets of numbers, where
-   there is room for them.
+   are in the opened row with the reason and both sets of numbers. The plan
+   gave no reason.
 5. *Dragging a marker* finds the bite again and, if the results shown are a
    video run's and nothing is running, starts the same kind of run again: a
    video score or search takes seconds.
@@ -1107,13 +1112,12 @@ clip") have what the page showed.
    during tracking shows its progress and opens its track when it finishes.
 8. *Which movement plays:* a watched row plays its adjusted movement first,
    the one its status and its holder's replay are about; the caption always
-   names which one is playing, so the adjusted movement is never passed off
-   as the recorded one.
+   names which one is playing.
 9. *Cancel:* a cancelled video search gives no rows (the video search returns
    nothing when cancelled), and the page says so.
 10. *Before any run* a loaded track is drawn as its recorded movement, paused
-    at the mouth instant, with the utensil at the typed pose, captioned as
-    not a result: the user sees the person's bite before choosing a pose.
+    at the mouth instant, with the utensil at the typed pose. The plan gave
+    no reason.
 11. *Missing model files* are reported when "Track" is pressed, with the
     tracker's own sentence, not by a standing notice: checking earlier would
     load the tracker's module into the page. A missing video extra is a
@@ -1184,3 +1188,8 @@ clip") have what the page showed.
   4.78 s"); and the `--load-time` sentence for both markers at the test
   clip's first instant names a window starting at -0.02 s, a time before the
   tracked part of the clip.
+- The whole suite's run in this plan's last task (1362 passed, 1 skipped)
+  was made in an environment without the video extra, so
+  `tests/test_video_backend.py` was skipped as a whole (its tests need
+  OpenCV); the baseline before this plan (1279 passed, no skip) had the extra
+  installed. The extra was not installed into the project's environment.

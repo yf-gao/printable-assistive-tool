@@ -16,10 +16,11 @@ much it changed).
 The utensil in the clip is not tracked. The clip is used for how the hand and
 body move, not for how the old utensil was held.
 
-Everything on this page can be done from the command line or in the
-interface (`easybite gui`, the VIDEO group): "In the interface" near the end
-of this page says what the page shows and what it leaves to the command
-line.
+Most of this page can also be done in the interface (`easybite gui`, the
+VIDEO group): tracking a clip, opening a track or landmarks file, scoring,
+searching and building a holder. What cannot (`easybite track-setup`, the
+video settings, the frame rate, a typed camera pitch, among others) is listed
+under "What the interface does not offer", near the end of this page.
 
 > These results come from a model that uses typical condition values which
 > have not been validated on people with these conditions. This is not a
@@ -728,7 +729,9 @@ are those the commands give for the same track.
   the background, without the graphics card. On this computer, opening
   `tests/data/video/eating_test_landmarks.json` with **Height of the
   person** 115 and **Right arm** showed "Fitting the movement" and opened
-  `eating_test_landmarks.track.json` about 2 s after **Track** was pressed.
+  `eating_test_landmarks.track.json` 1.6 s after **Track** was pressed
+  (9.1 s in an earlier run, for a reason not found; see
+  [validation.md](validation.md), "Video: the interface on the test clip").
 
 ### What a loaded track changes
 
@@ -745,10 +748,14 @@ track file**.
   values** is closed. Weight is hidden: it only scales the model's masses,
   and a run on a track moves the model as recorded, so it plays no part.
   Your own setup is not changed: **Clear video** brings it back as it was.
-  UTENSIL, HOLDER and POSE work as without a clip.
+  UTENSIL works as without a clip, except that its "pitch scoop" and "roll
+  scoop" tick boxes are hidden (the command line refuses `--scoop` with
+  `--track` too); HOLDER and POSE work as without a clip.
 - **The 3D view** shows the person's body at the table, no dish, a small
   marker at the place the food was taken from, and the recorded movement
-  with the utensil at the typed pose, paused at the mouth instant, under
+  with the utensil at the typed pose, paused at the playback frame nearest
+  the mouth instant (on the test clip "mouth, 4.78 s", for a mouth instant
+  of 4.77 s), under
   "The recorded movement with the utensil at the typed pose: not a result.".
 - **Hand posture**: "From the clip" (chosen at first) or "Default", the
   choice `--hand-posture clip` and `--hand-posture default` make. The hand
@@ -774,8 +781,9 @@ hand posture. The search always scores the typed pose too, as `your pose`
 to a few minutes. Cancel keeps nothing." While it runs it shows its steps
 ("Step 3 of 10: Refined start 1 of 8."); a score says "Scoring this pose
 along the tracked movement". On the test clip's landmarks, the search took
-about 2 s from the page, as from the command line, and scoring one pose less
-than a second. A cancelled search keeps nothing: "The search was cancelled;
+2.2 s from the page, as long as from the command line, and scoring one pose
+less than a second (in an earlier run 17 s and 1 s, for a reason not found;
+see [validation.md](validation.md)). A cancelled search keeps nothing: "The search was cancelled;
 a cancelled video search keeps no results."
 
 The table has the terminal's columns and one more, how many warnings each
@@ -829,7 +837,8 @@ or "A, recorded movement".
 holder --track` does, with the HOLDER group's band options and the hand
 posture the results were found with, and replays it on the pose's adjusted
 movement. Under the buttons come the holder's lines, then the pose's status
-as the command line's `holder` prints it. On the test clip, for A (about 2 s):
+as the command line's `holder` prints it. On the test clip, for A (1.5 s;
+5.4 s in the earlier run):
 
 ```
 The bridge goes 4.6 mm into the model hand, deeper than the band's own overlap (1.8 mm).
@@ -863,6 +872,11 @@ All four are personal data, as "The track file" above says.
   `--no-hand-check` (the page always checks the hand), `--sample-fps` (the
   page uses the packaged `[video] sample_fps`, 30 frames a second) and
   `track --set body.*` or a typed camera pitch.
+- **The scoop styles.** "pitch scoop" and "roll scoop" are hidden in video
+  mode: the scoop is the one in the clip, and `--scoop` is refused with
+  `--track`.
+- **`easybite track-setup`**: fetching the tracker's files is done from the
+  command line only.
 - **Export reference file** and the ghost pose: a run on a track has one
   movement, and `--export-reference` is refused with `--track` too.
 - **The `vith` backbone**, which this version does not support anywhere.

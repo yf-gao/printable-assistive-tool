@@ -22,14 +22,13 @@ import json
 import threading
 import time
 import zipfile
-from pathlib import Path
 
 import numpy as np
 import pytest
 from nicegui import ui
 
-from conftest import (_element, button, choose, click, downloaded_names, open_expansion, open_track_file,  # noqa: F401
-                      runs, set_number, stand_ins, table, tick)
+from conftest import (TEST_CLIP_LANDMARKS, _element, button, choose, click, downloaded_names, open_expansion,  # noqa: F401
+                      open_track_file, runs, set_number, stand_ins, table, tick)
 from easybite.gui import app as gui_app
 from easybite.gui import video as gui_video
 from easybite.gui.results import ResultsTable
@@ -1062,8 +1061,6 @@ async def test_tracking_warnings_are_on_the_page_once_with_a_holder_shown(user, 
 
 
 # --- the test clip's landmarks (Task 9) ------------------------------------------------------------------
-
-TEST_CLIP_LANDMARKS = Path(__file__).resolve().parent / "data" / "video" / "eating_test_landmarks.json"
 
 
 @pytest.mark.slow
