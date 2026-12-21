@@ -427,3 +427,20 @@ def holder_object_count(user) -> int:
     from nicegui import ui
     (scene,) = user.find(kind=ui.scene).elements
     return sum(o.name == "holder" for o in scene.objects.values())
+
+
+# --- the video group ------------------------------------------------------------------------------------
+
+async def open_track_file(user, path: Path) -> None:
+    """Open the file at ``path`` with "Open a track file", as an upload brings it, and wait until it is handled."""
+    import asyncio
+
+    from nicegui import background_tasks, ui
+    from nicegui.elements.upload_files import SmallFileUpload
+
+    from easybite.gui.videopanel import TRACK_FILE_UPLOAD
+    (upload,) = user.find(kind=ui.upload, marker=TRACK_FILE_UPLOAD).elements
+    before = set(background_tasks.running_tasks)
+    with user:
+        await upload.handle_uploads([SmallFileUpload(path.name, "application/json", path.read_bytes())])
+    await asyncio.gather(*(background_tasks.running_tasks - before))     # the upload is handled in the background

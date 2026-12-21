@@ -9,6 +9,12 @@ The HOLDER group (clip, scale factor, closed end, band position, "edit
 holder settings", the fit line) writes the ``holder_*`` fields and calls
 ``on_holder_change`` instead, since a holder field changes the band and
 nothing else (the page then calls ``show_band`` with what it worked out).
+
+The VIDEO group goes directly under CONDITIONS; the page builds it there
+through the ``video`` callback. In video mode the page calls ``lock`` with
+the values a track decides: the PERSON, CONDITIONS and DISH groups then show
+them, read-only, and the state keeps what was typed for when the track is
+cleared (``lock(None)``).
 """
 
 from __future__ import annotations
@@ -30,6 +36,8 @@ from easybite.values import ConfigError
 
 MOVEMENT_NOTE = "Changing these changes how the simulated person moves, not only the order of the list."
 _TABLE_FIELDS = ("seat_height_cm", "table_height_cm", "edge_distance_cm")
+# The number fields of the PERSON and DISH groups, which a track makes read-only (``lock``).
+_LOCKED_NUMBERS = ("height_cm", "weight_kg", "from_edge_cm", "sideways_cm", "radius_cm", *_TABLE_FIELDS)
 # Number fields of the state: (field, label, unit).
 _PERSON = (("height_cm", "Height", "cm"), ("weight_kg", "Weight", "kg"))
 _DISH = (("from_edge_cm", "From table edge", "cm"), ("sideways_cm", "Sideways", "cm"),
@@ -55,11 +63,17 @@ class SetupPanel:
     """The setup column of one page, for ``state``."""
 
     def __init__(self, state: GuiState, on_change: Callable[[], None],
-                 on_holder_change: Callable[[], None] | None = None) -> None:
+                 on_holder_change: Callable[[], None] | None = None,
+                 video: Callable[[], None] | None = None) -> None:
         self.state = state
         self._on_change = on_change
         self._on_holder_change = on_holder_change or on_change
+        self._video = video
         self._quiet = False
+        self._showing = False                   # fields are being set to show values, not typed: keep nothing
+        self._locked: dict[str, object] | None = None
+        self._condition_boxes: dict[str, ui.checkbox] = {}
+        self._dish_boxes: dict[str, ui.checkbox] = {}
         self._numbers: dict[str, ui.number] = {}
         self._pose_numbers: dict[str, ui.number] = {}
         self._edit_numbers: dict[str, ui.number] = {}
@@ -75,8 +89,8 @@ class SetupPanel:
         with ui.row().classes("w-full no-wrap gap-2"):
             for name, label, unit in _PERSON:
                 self._number(name, label, unit)
-        ui.radio(["right", "left"], value=self.state.arm,
-                 on_change=lambda e: self._set("arm", e.value)).props("inline dense")
+        self._arm = ui.radio(["right", "left"], value=self.state.arm,
+                             on_change=lambda e: self._set("arm", e.value)).props("inline dense")
 
         _heading("CONDITIONS")
         self._conditions = ui.column().classes("w-full gap-0")
@@ -90,6 +104,9 @@ class SetupPanel:
                     .classes("grow")
                 ui.button("Save", on_click=self._save_condition).props("flat dense")
             self._message("save")
+
+        if self._video is not None:
+            self._video()                       # the VIDEO group, built by the page
 
         _heading("UTENSIL")
         with ui.row().classes("w-full items-center no-wrap gap-2"):
@@ -122,8 +139,9 @@ class SetupPanel:
         _heading("DISH")
         with ui.row().classes("gap-2"):
             for kind in DISHES:
-                ui.checkbox(kind, value=kind in self.state.dishes,
-                            on_change=lambda e, kind=kind: self._dish_ticked(kind, e.value)).props("dense")
+                self._dish_boxes[kind] = ui.checkbox(
+                    kind, value=kind in self.state.dishes,
+                    on_change=lambda e, kind=kind: self._dish_ticked(kind, e.value)).props("dense")
         self._message("dishes")
         for name, label, unit in _DISH:
             self._number(name, label, unit)
@@ -236,6 +254,7 @@ class SetupPanel:
 
     def _render_conditions(self) -> None:
         self._conditions.clear()
+        self._condition_boxes = {}
         with self._conditions:
             for name in list_presets():
                 if name == "healthy":
@@ -245,8 +264,9 @@ class SetupPanel:
                 except ConfigError as e:
                     ui.label(f"{name}: {e}").classes("text-negative text-sm")
                     continue
-                ui.checkbox(title, value=name in self.state.ticked_conditions,
-                            on_change=lambda e, name=name: self._condition_ticked(name, e.value)).props("dense")
+                self._condition_boxes[name] = ui.checkbox(
+                    title, value=name in self.state.ticked_conditions,
+                    on_change=lambda e, name=name: self._condition_ticked(name, e.value)).props("dense")
 
     def _render_values(self) -> None:
         self._values.clear()
@@ -274,6 +294,8 @@ class SetupPanel:
                         self._sources[row.key] = ui.label(row.source).classes("text-xs text-grey-7 w-28 text-right")
 
     def _condition_ticked(self, name: str, ticked: bool) -> None:
+        if self._showing:
+            return
         ticked_now = [c for c in self.state.ticked_conditions if c != name]
         self.state.ticked_conditions = ticked_now + [name] if ticked else ticked_now
         try:
@@ -308,7 +330,7 @@ class SetupPanel:
         return {**{kind: kind for kind in KINDS}, **{str(p): p.stem for p in uploaded_utensils()}}
 
     def _utensil_chosen(self, e: events.ValueChangeEventArguments) -> None:
-        self._scoops.set_visibility(utensil_kind(e.value) != "fork")
+        self._scoops.set_visibility(self._locked is None and utensil_kind(e.value) != "fork")
         self._set("utensil", e.value)
 
     async def _uploaded(self, e: events.MultiUploadEventArguments) -> None:
@@ -346,6 +368,8 @@ class SetupPanel:
     # --- dish ---------------------------------------------------------------------------------------
 
     def _dish_ticked(self, kind: str, ticked: bool) -> None:
+        if self._showing:
+            return
         chosen = set(self.state.dishes) | {kind} if ticked else set(self.state.dishes) - {kind}
         self._set("dishes", [d for d in DISHES if d in chosen])
 
@@ -370,9 +394,49 @@ class SetupPanel:
         finally:
             self._quiet = False
 
+    # --- video mode ---------------------------------------------------------------------------------
+
+    def lock(self, values: dict[str, object] | None) -> None:
+        """Make the PERSON, CONDITIONS and DISH groups read-only and show ``values`` in them; ``None`` undoes it.
+
+        ``values`` are by ``GuiState`` field name (``height_cm``, ``arm`` and
+        the table's numbers); a locked field not named keeps showing the
+        state's value. While locked no condition and no dish is ticked, "edit
+        values" is closed and the scoop tick boxes are hidden. With ``None``
+        every field shows the state's own value again, as it was; nothing
+        happens when nothing was locked. The state is never changed here.
+        """
+        if values is None and self._locked is None:
+            return
+        self._locked = dict(values) if values is not None else None
+        locked = values is not None
+        shown = {**{name: getattr(self.state, name) for name in _LOCKED_NUMBERS}, "arm": self.state.arm,
+                 **(values or {})}
+        self._showing = True
+        try:
+            for name in _LOCKED_NUMBERS:
+                self._numbers[name].value = shown[name]
+                self._numbers[name].set_enabled(not locked)
+            self._arm.value = shown["arm"]
+            self._arm.set_enabled(not locked)
+            for name, box in self._condition_boxes.items():
+                box.value = not locked and name in self.state.ticked_conditions
+                box.set_enabled(not locked)
+            for kind, box in self._dish_boxes.items():
+                box.value = not locked and kind in self.state.dishes
+                box.set_enabled(not locked)
+            if locked:
+                self._values_expansion.value = False
+            self._values_expansion.set_enabled(not locked)
+            self._scoops.set_visibility(not locked and utensil_kind(self.state.utensil) != "fork")
+        finally:
+            self._showing = False
+
     # --- changes and mistakes -----------------------------------------------------------------------
 
     def _set(self, name: str, value) -> None:
+        if self._showing:
+            return
         setattr(self.state, name, value)
         if name.startswith("holder_"):
             self._holder_changed()

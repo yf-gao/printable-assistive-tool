@@ -55,6 +55,11 @@ differ), and "Download holder files" gives its zip (only while that pose is
 still the one watched). Watching another pose, or
 starting a run, clears it and the band is drawn again. What a page holds of it
 is its ``HolderState``.
+
+**Video mode.** "Open a track file" in the VIDEO group (under CONDITIONS)
+puts the page in video mode until "Clear video": ``refresh`` then hands over
+to the page's ``VideoPage``, which draws the track's recorded bite with the
+PERSON, CONDITIONS and DISH groups showing, read-only, what the track gives.
 """
 
 from __future__ import annotations
@@ -80,6 +85,7 @@ from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, H
                                 can_generate, can_play, can_start, clamp_dish, first_to_watch, frames_for, holder_shape,
                                 idle_posture, is_playable, playback_times, point_label, reference_zip, report_files,
                                 run_pose, to_config, to_holder_request)
+from easybite.gui.videopage import VideoPage
 from easybite.holder.assemble import Holder, generate_holder
 from easybite.holder.output import HOLDER_ZIP, holder_zip
 from easybite.holder.replay import Replay, movements_from_file, replay
@@ -309,9 +315,11 @@ class _Page:
         self.hs = HolderState()                 # the holder generated for the watched pose (or being generated)
         self._generated = None                  # its mesh to draw (palm frame, metres), if built
         self._in_run_view = False               # the view shows a run's model (not the setup's idle one)
+        self.video = VideoPage(self)            # video mode: built first, its group is built inside the setup column
         with ui.row().classes("w-full no-wrap items-start gap-4"):
             with ui.card().classes("w-96 shrink-0"):
-                self.panel = SetupPanel(state, on_change=self.refresh, on_holder_change=self.update_band)
+                self.panel = SetupPanel(state, on_change=self.refresh, on_holder_change=self.update_band,
+                                        video=self.video.build_group)
                 self.panel.search_hint.set_text(SEARCH_HINT)
             with ui.column().classes("grow min-w-0 gap-4"):
                 with ui.card().classes("w-full p-1"):
@@ -341,8 +349,13 @@ class _Page:
     def refresh(self) -> bool:
         """Rebuild the model from the setup and draw it in its starting posture; on a mistake, show it and stop.
 
+        While a track is loaded, the track's run is drawn instead (``VideoPage.refresh``).
         Returns whether the setup was drawn.
         """
+        if self.video.active:
+            return self.video.refresh()
+        self.panel.lock(None)
+        self.view.show_marker(None)
         try:
             cfg = to_config(self.state)
             try:
@@ -643,6 +656,7 @@ class _Page:
         cfg = run_state.cfg
         sim = self._model(cfg)
         sim.set_pose(r.pose)
+        self.view.show_marker(None)
         self.view.rebuild(sim, cfg.person.arm)
         self._in_run_view = True
         self._set_shape(self._band_mesh())
