@@ -14,7 +14,9 @@ and sideways, in metres), before any correction; a click on a dot through
 ``Playback`` is the row of controls under the view: it steps through the
 frames of a bite at ``PLAYBACK_FPS`` frames a second, at the chosen speed
 (1× plays the bite in its own time), draws a second pose's frames as a
-ghost at the same instant, and names the phase and the scoop style.
+ghost at the same instant, and names the phase and the scoop style. It can
+start paused at a chosen frame, and can offer a switch between two
+movements of the same bite (``variants``).
 
 The palm reference is drawn too (spec 5.3): three short labelled arrows
 at the palm frame's origin, toward the fingers, out of the palm and toward
@@ -25,6 +27,10 @@ hides them.
 The holder's band is drawn too (``set_holder_shape``): one STL object in the
 palm frame, in metres, placed at ``SimModel.palm_pose`` in every frame shown
 and kept across rebuilds, so it follows the hand through a bite.
+
+A model whose setup has no dish (a movement taken from a clip) is drawn
+with its table and no dish. The scoop point of such a movement is drawn as
+one small sphere (``show_marker``), kept across rebuilds as the holder is.
 
 The model is always of a right arm; for a left arm everything is drawn
 mirrored in y (``state.view_transform``), the palm arrows included.
@@ -38,7 +44,7 @@ import atexit
 import hashlib
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -66,6 +72,9 @@ PALM_AXES = (("toward fingers", 0, "#c62828"), ("out of palm", 1, "#2e7d32"), ("
 PALM_AXES_BOX = "palm axes"
 HOLDER_NAME = "holder"
 HOLDER_COLOUR, HOLDER_OPACITY = "#ef6c00", 0.85
+MARKER_RADIUS_M = 0.008
+MARKER_COLOUR = "#1565c0"
+MARKER_NAME = "scoop point"
 _ARROW_LENGTH_M, _ARROW_RADIUS_M, _HEAD_LENGTH_M, _HEAD_RADIUS_M = 0.06, 0.0015, 0.01, 0.004
 
 _mesh_folder: Path | None = None
@@ -134,6 +143,8 @@ class SceneView:
         self._holder_mesh: trimesh.Trimesh | None = None      # the band, palm frame, metres
         self._holder = None                                   # its scene object
         self._palm: tuple | None = None                       # the palm frame as last shown: (position, rotation)
+        self._marker_position: np.ndarray | None = None       # the scoop point, world frame of the right-arm model
+        self._marker = None                                   # its scene object
 
     # --- building -----------------------------------------------------------------------------------
 
@@ -144,7 +155,7 @@ class SceneView:
         recreated when what would be drawn is the same as before.
         """
         geoms = [g for g in sim.visual_geoms() if _group(g.name) not in _DISH_GROUPS]
-        dishes = self._dish_geoms(sim)
+        dishes = {} if sim.setup.no_dish else self._dish_geoms(sim)
         mirrored = arm == "left"
         urls = {g.name: mesh_url(g.mesh, mirrored) for g in geoms if g.kind == "mesh"}
         dish_urls = {g.name: mesh_url(g.mesh, mirrored) for parts in dishes.values() for g, _, _ in parts
@@ -159,7 +170,7 @@ class SceneView:
         self._signature = signature
         self.scene.delete_objects()
         self._objects, self._ghosts, self._dishes, self._dots = {}, {}, {}, []
-        self._holder = None                       # deleted with the rest
+        self._holder = self._marker = None        # deleted with the rest
         self._kinds = {g.name: g for g in geoms}
         with self.scene:
             for g in geoms:
@@ -168,6 +179,7 @@ class SceneView:
                     self._ghosts[g.name] = self._create(g, urls.get(g.name), ghost=True).visible(False)
             self._axes = self._palm_arrows(mirrored) if "hand/palm" in self._kinds else []
             self._draw_holder()
+            self._draw_marker()
             for kind, parts in dishes.items():
                 with self.scene.group() as group:
                     for g, p, R in parts:
@@ -234,6 +246,28 @@ class SceneView:
             p, rot = view_transform(self._arm, *self._palm)
             self._holder.move(*p)
             self._holder.rotate_R(rot)
+
+    def show_marker(self, position_m: Sequence[float] | None) -> None:
+        """Draw the scoop point as a small sphere at ``position_m`` (world frame, metres), replacing the one drawn.
+
+        ``None`` draws none. The position is of the right-arm model; for a
+        left arm it is drawn mirrored like everything else, and it is kept
+        across rebuilds.
+        """
+        self._marker_position = None if position_m is None else np.array(position_m, dtype=float)
+        if self._marker is not None:
+            self._marker.delete()
+            self._marker = None
+        if self._sim is not None:
+            with self.scene:
+                self._draw_marker()
+
+    def _draw_marker(self) -> None:
+        if self._marker_position is None or self._marker is not None:
+            return
+        p, _ = view_transform(self._arm, self._marker_position, np.eye(3))
+        self._marker = self.scene.sphere(MARKER_RADIUS_M, 16, 12).with_name(MARKER_NAME) \
+            .material(MARKER_COLOUR).move(*p)
 
     def _show_axes(self) -> None:
         for obj in self._axes:
@@ -360,12 +394,16 @@ class Playback:
     ``load`` gives it a bite's frames (and optionally a ghost's); ``nothing``
     shows why there is nothing to play and disables the controls; ``idle``
     goes back to the setup's starting posture. ``on_point_chosen`` is called
-    with a point's index when one is picked from the menu.
+    with a point's index when one is picked from the menu;
+    ``on_variant_chosen`` with a movement's key when one is picked from the
+    switch that ``variants`` shows.
     """
 
-    def __init__(self, view: SceneView, on_point_chosen: Callable[[int], None]) -> None:
+    def __init__(self, view: SceneView, on_point_chosen: Callable[[int], None],
+                 on_variant_chosen: Callable[[str], None] | None = None) -> None:
         self.view = view
         self._on_point_chosen = on_point_chosen
+        self._on_variant_chosen = on_variant_chosen
         self._frames: list[dict] = []
         self._ghost: list[dict] | None = None
         self._times: list[float] = []
@@ -378,6 +416,7 @@ class Playback:
             self.play_button = ui.button(icon="play_arrow", on_click=self.toggle).props("flat round dense")
             self.slider = ui.slider(min=0, max=0, value=0, on_change=self._scrubbed).classes("grow")
             self.speed = ui.select(list(SPEEDS), value="1×", label="speed").props("dense").classes("w-24")
+            self.variant = ui.toggle({}, on_change=self._variant_chosen).props("dense no-caps")
             self.points = ui.select({}, label="Food position", on_change=self._point_chosen) \
                 .props("dense").classes("w-80")
         self.caption = ui.label(IDLE_CAPTION).classes("text-sm text-grey-8 px-2")
@@ -400,45 +439,64 @@ class Playback:
         self._frames, self._ghost = [], None
         self._enable(False)
         self.points.set_visibility(False)
+        self.variant.set_visibility(False)
         self.reason.set_visibility(False)
         self.caption.set_text(IDLE_CAPTION)
         self._pose("")
 
     def choices(self, options: dict[int, str], chosen: int) -> None:
-        """The tested points of the watched pose, by index, and the one chosen."""
+        """The tested points of the watched pose, by index, and the one chosen; no points hides the menu."""
         self._quiet = True
         try:
-            self.points.set_options(options, value=chosen)
+            self.points.set_options(options, value=chosen if options else None)
         finally:
             self._quiet = False
-        self.points.set_visibility(True)
+        self.points.set_visibility(bool(options))
+
+    def variants(self, options: dict[str, str] | None, chosen: str | None = None) -> None:
+        """The movements that can be played, by key with their names, and the one chosen; none hides the switch.
+
+        Setting the switch here does not call ``on_variant_chosen``; the
+        user choosing another does.
+        """
+        self._quiet = True
+        try:
+            self.variant.set_options(options or {}, value=chosen if options else None)
+        finally:
+            self._quiet = False
+        self.variant.set_visibility(bool(options))
 
     def _pose(self, words: str) -> None:
         self.pose_line.set_text(f"Pose (palm frame): {words}" if words else "")
         self.pose_line.set_visibility(bool(words))
 
     def load(self, title: str, frames: list[dict], times: list[float], phases: list[str], scoop: str,
-             ghost: list[dict] | None = None, pose: str = "") -> None:
-        """Play ``frames`` (with ``ghost``'s at the same instants) from the start.
+             ghost: list[dict] | None = None, pose: str = "", start_at: int = 0, autoplay: bool = True) -> None:
+        """Show ``frames`` (with ``ghost``'s at the same instants) from frame ``start_at``, playing if ``autoplay``.
 
         ``times`` and ``phases`` give each frame's instant (s) and phase;
         ``scoop`` names the scoop style ("" for a fork); ``pose`` is the
         watched pose's six numbers in words, shown under the caption.
+        Without ``autoplay`` the frame is shown paused.
         """
         self._pose(pose)
         self._frames, self._ghost, self._title = frames, ghost, title
         self._times, self._phases, self._scoop = list(times), list(phases), scoop
-        self._position = 0.0
+        start = min(max(int(start_at), 0), len(frames) - 1)
+        self._position = float(start)
         self._quiet = True
         try:
-            self.slider.value = 0
+            self.slider.value = start
             self.slider.max = len(frames) - 1
         finally:
             self._quiet = False
         self._enable(True)
         self.reason.set_visibility(False)
-        self._show(0)
-        self.play()
+        self._show(start)
+        if autoplay:
+            self.play()
+        else:
+            self.stop()
 
     def nothing(self, title: str, reason: str, pose: str = "") -> None:
         """There is no movement to play for what is watched: say why, disable the controls."""
@@ -477,6 +535,10 @@ class Playback:
     def _point_chosen(self, e) -> None:
         if not self._quiet and e.value is not None:
             self._on_point_chosen(int(e.value))
+
+    def _variant_chosen(self, e) -> None:
+        if not self._quiet and e.value is not None and self._on_variant_chosen is not None:
+            self._on_variant_chosen(str(e.value))
 
     def _show(self, i: int) -> None:
         i = min(max(i, 0), len(self._frames) - 1)

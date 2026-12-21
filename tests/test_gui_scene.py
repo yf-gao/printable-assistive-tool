@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import sys
+from dataclasses import replace
 from importlib import resources
 
 import numpy as np
@@ -17,8 +18,12 @@ from nicegui.elements.upload_files import SmallFileUpload
 
 from conftest import _element, choose, edit, example_clip_files, holder_object_count, open_expansion, set_number, tick
 from easybite.condition import list_presets
+from easybite.evaluate import build as build_model
 from easybite.gui import app as gui_app
 from easybite.gui.panels import MOVEMENT_NOTE
+from easybite.gui import scene3d
+from easybite.gui.state import GuiState, to_config
+from easybite.scene import SceneSetup
 from easybite.values import NOTICE
 
 
@@ -420,6 +425,136 @@ async def test_a_bad_clip_upload_shows_the_libraries_message_and_is_not_kept(use
                                      SmallFileUpload("c.toml", "text/plain", toml.replace(b'"mm"', b'"m"'))])
     await _band_shows(user, "check units")
     assert not (tmp_path / "clips").exists()
+
+
+# --- a recorded movement: no dish, the scoop marker, a paused start, two movements ----------------------
+
+def _setup_model(no_dish: bool = False):
+    """The page's starting setup built as a model, with no dish if asked."""
+    cfg = to_config(GuiState())
+    return build_model(replace(cfg, scene=SceneSetup(no_dish=True)) if no_dish else cfg)
+
+
+async def _parts_page(user, path: str, **playback_args) -> dict:
+    """Open a page of its own at ``path`` with one ``SceneView`` and its ``Playback``; returns them by name."""
+    parts: dict = {}
+
+    @ui.page(path)
+    def _page() -> None:
+        parts["view"] = scene3d.SceneView(on_dish_moved=lambda from_edge_m, sideways_m: None)
+        parts["playback"] = scene3d.Playback(parts["view"], on_point_chosen=lambda index: None, **playback_args)
+
+    await user.open(path)
+    return parts
+
+
+def _named(user, name: str) -> list:
+    return [o for o in _scene(user).objects.values() if o.name == name]
+
+
+async def test_a_scene_without_a_dish_is_drawn_without_one(user):
+    parts = await _parts_page(user, "/no-dish")
+    sim = _setup_model(no_dish=True)
+    assert sim.setup.no_dish
+    with user:
+        parts["view"].rebuild(sim, "right")
+    names = {o.name for o in _scene(user).objects.values()}
+    assert "plate" not in names and "bowl" not in names
+    assert not any(n.startswith(("rim/", "dish_floor/")) for n in names if n)
+    assert {"table/top", "hand/palm", "utensil/hull0"} <= names
+
+
+async def test_the_scoop_marker_is_drawn_where_it_is_put_and_survives_a_rebuild(user):
+    parts = await _parts_page(user, "/marker")
+    view = parts["view"]
+    with user:
+        view.rebuild(_setup_model(no_dish=True), "right")
+        view.show_marker((0.4, -0.1, 0.8))
+    (marker,) = _named(user, scene3d.MARKER_NAME)
+    assert (marker.x, marker.y, marker.z) == pytest.approx((0.4, -0.1, 0.8))
+    assert marker.args[0] == pytest.approx(scene3d.MARKER_RADIUS_M) and marker.color == scene3d.MARKER_COLOUR
+    with user:
+        view.rebuild(_setup_model(), "right")          # another model: the scene is made again
+    assert "plate" in {o.name for o in _scene(user).objects.values()}
+    (marker,) = _named(user, scene3d.MARKER_NAME)
+    assert (marker.x, marker.y, marker.z) == pytest.approx((0.4, -0.1, 0.8))
+    with user:
+        view.show_marker(None)
+    assert _named(user, scene3d.MARKER_NAME) == []
+    with user:
+        view.rebuild(_setup_model(no_dish=True), "right")
+    assert _named(user, scene3d.MARKER_NAME) == []
+
+
+async def test_the_scoop_marker_is_mirrored_for_a_left_arm(user):
+    parts = await _parts_page(user, "/marker-left")
+    view, sim = parts["view"], _setup_model(no_dish=True)
+    with user:
+        view.rebuild(sim, "left")
+        view.show_marker((0.4, -0.1, 0.8))
+    (marker,) = _named(user, scene3d.MARKER_NAME)
+    assert (marker.x, marker.y, marker.z) == pytest.approx((0.4, 0.1, 0.8))
+    with user:
+        view.rebuild(sim, "right")                     # the same marker, drawn for a right arm again
+    (marker,) = _named(user, scene3d.MARKER_NAME)
+    assert (marker.x, marker.y, marker.z) == pytest.approx((0.4, -0.1, 0.8))
+
+
+def _bite(sim, n: int = 12) -> tuple[list[dict], list[float], list[str]]:
+    """``n`` frames of the setup's starting posture, their instants (s) and phases."""
+    frame = sim.frame(sim.neutral_q())
+    return [frame] * n, [0.1 * i for i in range(n)], ["reach"] * n
+
+
+async def test_playback_can_start_paused_at_a_frame(user):
+    parts = await _parts_page(user, "/paused")
+    view, playback, sim = parts["view"], parts["playback"], _setup_model(no_dish=True)
+    frames, times, phases = _bite(sim)
+    with user:
+        view.rebuild(sim, "right")
+        playback.load("Recorded movement", frames, times, phases, "", start_at=7, autoplay=False)
+    assert not playback.playing
+    assert playback.slider.value == 7 and playback.slider.max == len(frames) - 1
+    assert playback.caption.text == f"Recorded movement: reach, {times[7]:.2f} s"
+    assert playback.play_button.props["icon"] == "play_arrow"
+    with user:
+        playback.load("Recorded movement", frames, times, phases, "")      # the defaults: from the start, playing
+    assert playback.playing and playback.slider.value == 0
+
+
+async def test_the_variant_switch_is_hidden_until_given_and_reports_the_choice(user):
+    chosen: list[str] = []
+    parts = await _parts_page(user, "/variants", on_variant_chosen=chosen.append)
+    playback = parts["playback"]
+    toggle = playback.variant
+    assert isinstance(toggle, ui.toggle) and not toggle.visible
+    with user:
+        playback.variants({"recorded": "recorded", "adjusted": "adjusted"}, "adjusted")
+    assert toggle.visible and toggle.value == "adjusted" and chosen == []
+    assert user.find(kind=ui.toggle).elements == {toggle}                     # shown now
+    assert toggle.parent_slot.parent is playback.play_button.parent_slot.parent      # in the controls row
+    with user:
+        toggle.value = "recorded"
+    assert chosen == ["recorded"]
+    with user:
+        playback.variants(None)
+    assert not toggle.visible
+    with user:
+        playback.variants({"recorded": "recorded", "adjusted": "adjusted"}, "recorded")
+        assert toggle.visible
+        playback.idle()
+    assert not toggle.visible and chosen == ["recorded"]
+
+
+async def test_no_tested_points_hides_the_menu(user):
+    parts = await _parts_page(user, "/no-points")
+    playback = parts["playback"]
+    with user:
+        playback.choices({0: "first point", 1: "second point"}, 1)
+    assert playback.points.visible and playback.points.value == 1
+    with user:
+        playback.choices({}, 0)
+    assert not playback.points.visible
 
 
 # --- starting -------------------------------------------------------------------------------------------
