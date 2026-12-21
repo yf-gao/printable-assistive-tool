@@ -349,6 +349,7 @@ class SceneView:
 
         A state is ``"untested"`` (the default), ``"found"``, ``"not_found"``
         or ``"error"``. The dots sit at the food surface of the first ticked dish.
+        No points clears the dots, on a scene without a dish too.
         """
         assert self._sim is not None, "rebuild first"
         states = states or ["untested"] * len(points)
@@ -357,6 +358,8 @@ class SceneView:
         for dot in self._dots:
             dot.delete()
         self._dots = []
+        if not points:
+            return                            # nothing to draw: the dish is not asked for (a scene may have none)
         food_z = self._sim.dish_shape().food_surface_m + DOT_RADIUS_M
         with self.scene:
             for (from_edge_m, sideways_m), state in zip(points, states):

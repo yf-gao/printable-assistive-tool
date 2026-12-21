@@ -500,6 +500,27 @@ async def test_the_scoop_marker_is_mirrored_for_a_left_arm(user):
     assert (marker.x, marker.y, marker.z) == pytest.approx((0.4, -0.1, 0.8))
 
 
+def _dots(user) -> list:
+    return [o for o in _scene(user).objects.values() if (o.name or "").startswith("point/")]
+
+
+async def test_no_points_can_be_shown_on_a_scene_without_a_dish(user):
+    parts = await _parts_page(user, "/no-dish-points")
+    view = parts["view"]
+    with user:
+        view.rebuild(_setup_model(), "right")
+        view.show_points([(0.20, 0.0), (0.25, 0.05)])
+    assert len(_dots(user)) == 2
+    with user:
+        view.show_points([])                           # a dish scene: the dots are cleared as before
+    assert _dots(user) == []
+    with user:
+        view.show_points([(0.20, 0.0)])
+        view.rebuild(_setup_model(no_dish=True), "right")
+        view.show_points([])
+    assert _dots(user) == []
+
+
 def _bite(sim, n: int = 12) -> tuple[list[dict], list[float], list[str]]:
     """``n`` frames of the setup's starting posture, their instants (s) and phases."""
     frame = sim.frame(sim.neutral_q())
