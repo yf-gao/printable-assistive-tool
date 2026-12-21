@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import io
 import json
+import re
 import threading
 import time
 import zipfile
@@ -31,7 +32,7 @@ from conftest import (TEST_CLIP_LANDMARKS, _element, button, choose, click, down
                       open_track_file, runs, set_number, stand_ins, table, tick)
 from easybite.gui import app as gui_app
 from easybite.gui import video as gui_video
-from easybite.gui.results import ResultsTable
+from easybite.gui.results import SEARCHING_VIDEO, ResultsTable
 from easybite.gui.scene3d import IDLE_CAPTION, MARKER_NAME
 from easybite.gui.state import (RUN_IN_PROGRESS, GuiState, HolderState, holder_lines, pose_label, run_pose, to_config,
                                 to_holder_request)
@@ -930,7 +931,7 @@ async def test_the_downloaded_video_holder_is_the_command_lines(user, pages, syn
     assert json.loads(archive.read("holder.json"))["video"]["replay_line"] == notes["replay_line"]
 
 
-async def test_a_rejected_poses_holder_is_built_without_a_replay(user, pages, synthetic_track_file):
+async def test_a_rejected_poses_holder_is_refused_and_says_there_was_no_replay(user, pages, synthetic_track_file):
     # Review Focus 4. A rejected row is never watched, so the page offers no button for it: the holder is built as the
     # page's thread builds it (video_generate on the run), and the page is shown it as it would keep it. The pose is
     # rejected for the hand, which the holder also refuses (the same check), so it is not built and nothing is offered
@@ -945,20 +946,22 @@ async def test_a_rejected_poses_holder_is_built_without_a_replay(user, pages, sy
     assert replay_ is None and notes["replay_line"] == REJECTED_NO_REPLAY and notes["replayed_on"] is None
     assert notes["status"] == "rejected" and notes["reason"] == r.reason
     assert holder.outcome == "refused" and holder.reason == r.reason and mesh is None
-    state.watching = YOUR_POSE                      # were it watched
-    page.hs, page._generated = HolderState(YOUR_POSE, holder, None, False, r, "", notes), mesh
-    with user:
-        page._render(state)
-    lines = _holder_lines(page)
-    assert lines == [*holder_lines(page.hs), _status_line(r)]
-    assert lines[:len(holder.warnings) + 2] == [holder.reason, *holder.warnings, REJECTED_NO_REPLAY]
-    assert not any(sentence in lines for sentence in (CLEAR, CLEAR_NO_DISH, NO_MOVEMENT, NOT_BUILT))
-    (first, *_) = [e for e in page.results.holder_box.descendants() if isinstance(e, ui.label)]
-    assert "text-negative" in first.classes                             # a holder that was not built
-    assert not page.results.download_holder_button.enabled
-    with pytest.raises(ConfigError, match="generate a holder for the watched pose"):
-        await page._holder_files()
-    state.watching = None
+    state.watching = YOUR_POSE                      # were it watched; the server's run state, so put back below
+    try:
+        page.hs, page._generated = HolderState(YOUR_POSE, holder, None, False, r, "", notes), mesh
+        with user:
+            page._render(state)
+        lines = _holder_lines(page)
+        assert lines == [*holder_lines(page.hs), _status_line(r)]
+        assert lines[:len(holder.warnings) + 2] == [holder.reason, *holder.warnings, REJECTED_NO_REPLAY]
+        assert not any(sentence in lines for sentence in (CLEAR, CLEAR_NO_DISH, NO_MOVEMENT, NOT_BUILT))
+        (first, *_) = [e for e in page.results.holder_box.descendants() if isinstance(e, ui.label)]
+        assert "text-negative" in first.classes                             # a holder that was not built
+        assert not page.results.download_holder_button.enabled
+        with pytest.raises(ConfigError, match="generate a holder for the watched pose"):
+            await page._holder_files()
+    finally:
+        state.watching = None
 
 
 async def test_generating_does_not_disturb_the_run_or_the_view(user, pages, synthetic_track_file, monkeypatch):
@@ -1058,6 +1061,75 @@ async def test_tracking_warnings_are_on_the_page_once_with_a_holder_shown(user, 
     archive = zipfile.ZipFile(io.BytesIO((await user.download.next(timeout=30)).content))
     assert downloaded_names == [HOLDER_ZIP]
     assert jumped in archive.read("README.txt").decode("utf-8")      # the files still name it, as the command line's do
+
+
+# --- after the final review ------------------------------------------------------------------------------
+
+async def test_the_idle_caption_reads_as_a_title_before_the_phase_and_the_time(user, pages, synthetic_track_file):
+    assert IDLE_VIDEO_CAPTION == "Recorded movement, utensil at the typed pose (not a result)"
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    (page,) = pages
+    track = page.video.prepared.track
+    _, times, phases = movement_frames(page.sim, track.retarget.times_s, track.retarget.Q, track.bite.phases)
+    mouth = int(np.argmin(np.abs(np.asarray(times) - track.bite.mouth_time_s)))
+    assert page.playback.caption.text == f"{IDLE_VIDEO_CAPTION}: {phases[mouth]}, {times[mouth]:.2f} s"
+    assert phases[mouth] == "mouth"
+
+
+async def test_a_video_searchs_first_line_says_it_is_searching(user, pages, synthetic_track_file, monkeypatch):
+    release = threading.Event()
+
+    def no_step_yet(prepared, *, baseline=None, progress=None, cancel=None):
+        release.wait(30)
+
+    monkeypatch.setattr(gui_app, "tracked_search", no_step_yet)
+    try:
+        await user.open("/"); await open_track_file(user, synthetic_track_file)
+        click(user, "Search for best poses")
+        (page,) = pages
+        assert runs().state.running and runs().state.progress == (0, 0)
+        assert re.fullmatch(rf"{SEARCHING_VIDEO} · \d+:\d\d:\d\d elapsed", page.results.progress_text.text)
+        await user.should_see(SEARCHING_VIDEO)
+        await user.should_not_see("Step 0 of 0")
+        click(user, "Cancel")
+        await finished()
+    finally:
+        release.set()
+
+
+async def test_a_reopened_track_keeps_its_name_in_the_badge_and_the_holders_command(user, pages, synthetic_track_file,
+                                                                                   tmp_path):
+    reopened = tmp_path / "dinner.track.json"           # the page's own track, downloaded and opened again
+    reopened.write_bytes(synthetic_track_file.read_bytes())
+    await _run_track(user, reopened, pose=KNOWN_POSE)
+    (page,) = pages
+    assert page.video.setup.track_path.name == "dinner.track.json"
+    assert page.video.group._file.text == "dinner.track.json"
+    click(user, "Generate holder for your pose")
+    await _generated(page)
+    assert page.hs.holder.outcome == "built"
+    assert page.hs.notes["score_command"].startswith("easybite score --track dinner.track.json ")
+
+
+async def test_the_dish_numbers_are_hidden_in_video_mode_and_come_back_on_clear(user, pages, synthetic_track_file):
+    await user.open("/")
+    typed = {"From table edge": 20, "Sideways": 5, "Variation radius": 2}
+    for label, value in typed.items():
+        set_number(user, label, value)
+    fields = {label: _element(user, "number", label) for label in typed}
+    await open_track_file(user, synthetic_track_file)
+    await user.should_see(BADGE)
+    for field in fields.values():
+        assert not field.visible                    # a track has no dish: the numbers play no part
+    for kind in ("plate", "bowl"):
+        box = _element(user, "checkbox", kind)
+        assert box.visible and box.value is False and not box.enabled      # "no dish"
+    assert _element(user, "number", "Table height").visible                # the track's table, shown
+    click(user, CLEAR_VIDEO)
+    await user.should_not_see(BADGE)
+    for label, field in fields.items():
+        assert field.visible and field.enabled and field.value == typed[label]
+    assert _element(user, "checkbox", "plate").value is True
 
 
 # --- the test clip's landmarks (Task 9) ------------------------------------------------------------------

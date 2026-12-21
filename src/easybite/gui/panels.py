@@ -38,6 +38,8 @@ MOVEMENT_NOTE = "Changing these changes how the simulated person moves, not only
 _TABLE_FIELDS = ("seat_height_cm", "table_height_cm", "edge_distance_cm")
 # The number fields of the PERSON and DISH groups, which a track makes read-only (``lock``).
 _LOCKED_NUMBERS = ("height_cm", "weight_kg", "from_edge_cm", "sideways_cm", "radius_cm", *_TABLE_FIELDS)
+# Those a track makes play no part, hidden while locked: the weight and the dish's numbers.
+_HIDDEN_WHEN_LOCKED = ("weight_kg", "from_edge_cm", "sideways_cm", "radius_cm")
 # Number fields of the state: (field, label, unit).
 _PERSON = (("height_cm", "Height", "cm"), ("weight_kg", "Weight", "kg"))
 _DISH = (("from_edge_cm", "From table edge", "cm"), ("sideways_cm", "Sideways", "cm"),
@@ -403,11 +405,12 @@ class SetupPanel:
         ``values`` are by ``GuiState`` field name (``height_cm``, ``arm`` and
         the table's numbers); a locked field not named keeps showing the
         state's value. While locked no condition and no dish is ticked, "edit
-        values" is closed and the scoop tick boxes are hidden, and so is
-        Weight: it only scales the model's masses, and a video run is
-        kinematic, so it plays no part. With ``None`` every field shows the
-        state's own value again, as it was, Weight included; nothing happens
-        when nothing was locked. The state is never changed here.
+        values" is closed and the scoop tick boxes are hidden, and so are
+        Weight (it only scales the model's masses, and a video run is
+        kinematic) and the dish's three numbers (a track has no dish): they
+        play no part. With ``None`` every field shows the state's own value
+        again, as it was, those hidden included; nothing happens when nothing
+        was locked. The state is never changed here.
         """
         if values is None and self._locked is None:
             return
@@ -420,7 +423,8 @@ class SetupPanel:
             for name in _LOCKED_NUMBERS:
                 self._numbers[name].value = shown[name]
                 self._numbers[name].set_enabled(not locked)
-            self._numbers["weight_kg"].set_visibility(not locked)
+            for name in _HIDDEN_WHEN_LOCKED:
+                self._numbers[name].set_visibility(not locked)
             self._arm.value = shown["arm"]
             self._arm.set_enabled(not locked)
             for name, box in self._condition_boxes.items():

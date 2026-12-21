@@ -31,7 +31,8 @@ the instants typed are refused they stay where the user put them, and the
 refusal is shown under the time line (``show_timeline_error``).
 
 An uploaded file is written, under its own name made safe
-(``video.safe_name``; a landmarks file keeps its ``.landmarks``), into a new
+(``video.safe_name``; a landmarks file keeps its ``.landmarks``, a track
+file its ``.track``), into a new
 folder inside the server's temporary folder (``new_folder``, which
 ``tracking.Tracking`` gives), removed when the server stops.
 """
@@ -74,16 +75,21 @@ TRACK_HEIGHT = "Height of the person"
 TRACK_ARMS = {"right": "Right arm", "left": "Left arm"}
 TRACK_START = "Start"
 TRACK_END = "End"
-_LANDMARKS_SUFFIX = ".landmarks.json"
+# The endings an opened file keeps: the names the page's own jobs give their landmarks and their tracks.
+_KEPT_SUFFIXES = (".landmarks.json", ".track.json")
 
 
 def _kept_name(filename: str) -> str:
-    """An opened ``.json`` file's name made safe (``safe_name``), keeping a landmarks file's ``.landmarks``."""
+    """An opened ``.json`` file's name made safe (``safe_name``), keeping a trailing ``.landmarks`` or ``.track``.
+
+    The page's own ``dinner.track.json``, downloaded and opened again, stays
+    ``dinner.track.json``: the name its badge and a holder's score command give.
+    """
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
-    if not name.lower().endswith(_LANDMARKS_SUFFIX):
-        return safe_name(name, TRACK_TYPES, "track")
-    stem = safe_name(name[:-len(_LANDMARKS_SUFFIX)] + ".json", TRACK_TYPES, "track")[:-len(".json")]
-    return stem + _LANDMARKS_SUFFIX
+    for kept in _KEPT_SUFFIXES:
+        if name.lower().endswith(kept):
+            return safe_name(name[:-len(kept)] + ".json", TRACK_TYPES, "track")[:-len(".json")] + kept
+    return safe_name(name, TRACK_TYPES, "track")
 
 
 class VideoGroup:

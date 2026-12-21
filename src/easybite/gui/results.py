@@ -17,7 +17,8 @@ A video run (``RunState.video`` set) is drawn with ``VIDEO_COLUMNS`` and
 ``video_table_rows``, in the order its run gave (not sortable); its opened
 row lists the row's ``lines`` (the reason, both movements' numbers, the
 change and the warnings) under the pose's numbers, and has no tested
-points. A video search's progress is its steps in words. A video run has no
+points. A video search's progress is its steps in words (before its first
+step, ``SEARCHING_VIDEO``). A video run has no
 ghost and no reference file: neither is shown for it. A video run's holder
 says one line more under the buttons (``shown_holder_lines``): the pose's
 status and reason, as the command line's holder prints them. What was weak in
@@ -47,6 +48,7 @@ GHOST = "show second pose as ghost"
 PLACEHOLDER = "Score this pose or search for the best poses; the results appear here."
 SCORING = "Scoring this pose at every tested point"
 SCORING_VIDEO = "Scoring this pose along the tracked movement"
+SEARCHING_VIDEO = "Searching along the tracked movement"
 _DEFAULT_SORT = "sort_order"
 
 _HEADER = r"""
@@ -217,8 +219,12 @@ class ResultsPanel:
         if run.kind == "search":
             self.progress.props(remove="indeterminate")
             self.progress.value = done / total if total else 0.0
-            counted = (f"Step {done} of {total}: {run.progress_words}" if run.video is not None
-                       else f"Scored {done} of {total} poses")
+            if run.video is None:
+                counted = f"Scored {done} of {total} poses"
+            elif total:
+                counted = f"Step {done} of {total}: {run.progress_words}"
+            else:
+                counted = SEARCHING_VIDEO               # no step has been reported yet
             self.progress_text.set_text(f"{counted} · {elapsed} elapsed")
         else:
             self.progress.props("indeterminate")

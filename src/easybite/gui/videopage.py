@@ -54,7 +54,7 @@ from easybite.report import pose_words
 from easybite.values import ConfigError
 from easybite.video.optimize import Prepared, TrackedPoseResult
 
-IDLE_VIDEO_CAPTION = "The recorded movement with the utensil at the typed pose: not a result."
+IDLE_VIDEO_CAPTION = "Recorded movement, utensil at the typed pose (not a result)"
 SEARCH_HINT_VIDEO = "A video search takes seconds to a few minutes. Cancel keeps nothing."
 
 
