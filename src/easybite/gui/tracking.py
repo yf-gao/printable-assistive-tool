@@ -23,7 +23,12 @@ with a fresh folder (``new_folder``) for each uploaded file and each job,
 so a file keeps the user's own name and no job writes over another's. Clips,
 landmarks and tracks are personal: ``stop`` removes the folder when the
 server stops, after cancelling the job and waiting for it (and, should the
-server not stop cleanly, it is removed when the process exits).
+server not stop cleanly, it is removed when the process exits). A message
+a job gives names each of these files by its name, never by the folder.
+
+Each job started gets a number (``job``, read on the event loop right after
+a start that succeeded, and kept in its ``TrackJob``): a page opens the
+track of the job whose number it remembers, not of whichever job finished.
 """
 
 from __future__ import annotations
@@ -42,7 +47,7 @@ from nicegui import background_tasks
 from nicegui import run as threads
 
 from easybite.gui.state import STOP_WAIT_S
-from easybite.gui.video import VideoProgress
+from easybite.gui.video import VideoProgress, names_only
 from easybite.values import ConfigError, load_defaults, number
 from easybite.video import backend
 from easybite.video.io import read_landmarks, write_landmarks, write_track
@@ -69,6 +74,7 @@ class TrackJob:
     track_path: Path | None = None
     landmarks_path: Path | None = None      # the tracker's landmarks, once written
     serial: int = 0                         # goes up each time a job finishes with a track
+    job: int = 0                            # the job's number (``Tracking.job`` when it was started)
 
 
 def _track_clip(clip: Path, sample_fps: float, start_s: float | None, end_s: float | None, progress,
@@ -131,6 +137,7 @@ class Tracking:
     def __init__(self) -> None:
         self.state = TrackJob()
         self.version = 0
+        self.job = 0                            # the number of the last job started: it goes up with each
         self._folder: Path | None = None
         self._events: queue.Queue = queue.Queue()
         self._cancel = threading.Event()
@@ -153,7 +160,7 @@ class Tracking:
                    end_s: float | None) -> tuple[bool, str]:
         """Track ``clip`` from ``start_s`` to ``end_s`` and fit it for ``height_cm`` and ``arm``.
 
-        ``(False, why)`` while a job is running.
+        ``(False, why)`` while a job is running; once started, ``job`` is its number.
         """
         if self.state.running:
             return False, TRACKING_IN_PROGRESS
@@ -168,7 +175,7 @@ class Tracking:
 
         The file is read, and its frames chosen, before the job starts: a
         refusal there is ``(False, why)``, the file named by its name. So is
-        a job already running.
+        a job already running. Once started, ``job`` is its number.
         """
         if self.state.running:
             return False, TRACKING_IN_PROGRESS
@@ -178,13 +185,14 @@ class Tracking:
             if start_s is not None or end_s is not None:
                 raw = frames_between(raw, start_s, end_s)
         except ConfigError as e:
-            return False, str(e).replace(str(path), path.name)
+            return False, self._named(str(e).replace(str(path), path.name))
         self._begin(TrackJob(running=True, stage="fitting", words=FITTING, name=path.name), path,
                     _fit_job, raw, self.new_folder(), _stem(path), height_cm, arm)
         return True, ""
 
     def _begin(self, job: TrackJob, source: Path, work, *args) -> None:
-        job.serial = self.state.serial
+        self.job += 1
+        job.serial, job.job = self.state.serial, self.job
         self.state = job
         self._events, self._cancel = queue.Queue(), threading.Event()
         self._idle.clear()
@@ -217,15 +225,19 @@ class Tracking:
             except backend.Cancelled:
                 self._finish(None, TRACKING_CANCELLED)
             except ConfigError as e:
-                self._finish(None, str(e).replace(str(source), source.name))
+                self._finish(None, self._named(str(e).replace(str(source), source.name)))
             except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in a background task
-                self._finish(None, TRACKING_FAILED.format(error=f"{type(e).__name__}: {e}"))
+                self._finish(None, self._named(TRACKING_FAILED.format(error=f"{type(e).__name__}: {e}")))
             else:
                 self._finish(path, "")
         except Exception as e:      # noqa: BLE001 - _finish itself failed: the job must still end
             self.state.running = False
-            self.state.message = TRACKING_FAILED.format(error=f"{type(e).__name__}: {e}")
+            self.state.message = self._named(TRACKING_FAILED.format(error=f"{type(e).__name__}: {e}"))
             self.version += 1
+
+    def _named(self, message: str) -> str:
+        """``message`` naming each file of the server's folder by its name, and never the folder itself."""
+        return message if self._folder is None else names_only(message, self._folder)
 
     def drain(self) -> None:
         """Take the job's news off the queue: the tracker's progress, its landmarks written, the fitting begun."""

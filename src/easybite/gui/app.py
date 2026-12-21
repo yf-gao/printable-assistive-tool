@@ -77,8 +77,9 @@ file") hands a job to ``Tracking``, the server's one tracking job at a time
 (``gui.tracking``), which tracks and fits it in a thread. As with a run, each
 page's timer takes its news (``Tracking.drain``) and the VIDEO group shows it
 (``render_job``). When a job finishes with a track, the page that started it
-opens it, whatever it has loaded; any other page opens it only if it has no
-track loaded; a page opened after the job finished does not. When the server
+(by the job's number, ``Tracking.job``) opens it, whatever it has loaded;
+any other page opens it only if it has no track loaded; a page opened after
+the job finished does not. When the server
 stops, the job is cancelled and waited for, and the folder of clips,
 landmarks and tracks is removed.
 """
@@ -607,8 +608,9 @@ class _Page:
     def _poll_tracking(self) -> None:
         """Draw the tracking job if it changed; open the track of a job that just finished, if this page should.
 
-        The page that started the job opens its track whatever it has
-        loaded; another page only if it has no track loaded.
+        The page that started the job (its number is the one the page
+        remembers) opens its track whatever it has loaded; another page only
+        if it has no track loaded.
         """
         tracking, video = self.tracking, self.video
         tracking.drain()
@@ -618,11 +620,11 @@ class _Page:
             video.group.render_job(job)
         if job.serial != self._job_serial:
             self._job_serial = job.serial
-            mine, video.waiting = video.waiting, False
+            mine = video.waiting is not None and job.job == video.waiting
             if job.track_path is not None and (mine or not video.active):
                 video.open(job.track_path)
-        elif video.waiting and not job.running:
-            video.waiting = False               # the job this page started ended without a track
+        if video.waiting is not None and (job.job != video.waiting or not job.running):
+            video.waiting = None                # the job this page started has ended
 
     def _render(self, run_state: RunState) -> None:
         """Draw the results, first dropping a holder that is not for the pose watched now."""

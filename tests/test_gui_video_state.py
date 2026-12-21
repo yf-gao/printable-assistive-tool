@@ -137,6 +137,16 @@ def test_safe_name_keeps_no_part_of_a_path():
     assert safe_name(".mp4", CLIP_TYPES, "clip") == "clip.mp4"
 
 
+def test_names_only_names_each_file_and_leaves_the_folder_out(tmp_path):
+    folder = tmp_path / "easybite-video-abc"
+    inside = folder / "tmp1x_y" / "dinner.landmarks.json"
+    message = f"[Errno 28] No space left on device: '{inside}'; cannot write in {folder}, nor in {folder}/tmp1x_y."
+    assert video.names_only(message, folder) == ("[Errno 28] No space left on device: 'dinner.landmarks.json'; "
+                                                 "cannot write in , nor in tmp1x_y.")
+    elsewhere = f"{tmp_path}/easybite-video-abcdef/x.json and {tmp_path}/other.json"
+    assert video.names_only(elsewhere, folder) == elsewhere        # another folder, even one whose name starts so
+
+
 def test_locked_values_are_the_tracks(synthetic_track_file):
     prepared = video_prepared(_setup(synthetic_track_file), GuiState(height_cm=150.0, arm="left"))
     scene = prepared.cfg.scene

@@ -13,7 +13,7 @@ under the VIDEO group. A landmarks file is not a track: the group asks for
 the person's height and arm to fit it (``fit_landmarks``), as for an
 uploaded clip (``track_clip``); both hand the job to the server's
 ``Tracking``. The page that started a job opens its track when it finishes
-(``waiting``), whatever it has loaded (``app._Page.poll``).
+(``waiting``, the job's number), whatever it has loaded (``app._Page.poll``).
 
 ``refresh`` builds the run of the track as the command line's ``--track``
 does (``video.video_prepared``) and draws it on the page: the PERSON,
@@ -69,7 +69,7 @@ class VideoPage:
         self.variant = "adjusted"                   # the movement played of the watched row: a key of VARIANTS
         self._variant_of: TrackedPoseResult | None = None   # the row ``variant`` was chosen for
         self._instants: tuple | None = None         # the instants typed when the run was last drawn (load, mouth)
-        self.waiting = False                        # this page started the server's tracking job and opens its track
+        self.waiting: int | None = None             # the number of the tracking job this page started, to open
 
     @property
     def active(self) -> bool:
@@ -188,7 +188,7 @@ class VideoPage:
 
     def _started(self, outcome: tuple[bool, str]) -> tuple[bool, str]:
         if outcome[0]:
-            self.waiting = True
+            self.waiting = self.page.tracking.job    # the job just started: read before anything else can start one
             self.page.poll()
         return outcome
 

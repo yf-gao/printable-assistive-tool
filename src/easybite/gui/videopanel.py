@@ -14,8 +14,12 @@ notice gives the two commands (``NEEDS_EXTRA``). An uploaded clip, or a
 landmarks file the page is asked to fit (``ask_landmarks``), opens a dialog
 for the person's height, the arm and, optionally, the start and end in the
 clip; "Track" hands them to ``on_clip`` or ``on_landmarks``, which answer
-whether the job started and, if not, why (shown in the dialog). A file the
-dialog was closed on without a job is deleted. ``render_job`` shows the
+whether the job started and, if not, why (shown in the dialog); a height
+the program refuses (``person.body_dims``) starts nothing. A file the
+dialog was closed on without a job is deleted, and so is one the dialog was
+asking about when the page goes for good (NiceGUI deletes its client). A
+clip whose saving fails partway is deleted, and the dialog says why
+(``CLIP_NOT_SAVED``). ``render_job`` shows the
 server's tracking job: its progress, "Cancel tracking" in the tracking
 stage, why it ended without a track, and "Download the tracker's landmarks"
 when it wrote them.
@@ -47,8 +51,10 @@ from nicegui import events, ui
 from easybite.gui.panels import heading
 from easybite.gui.state import MAX_UPLOAD_BYTES
 from easybite.gui.tracking import TrackJob
-from easybite.gui.video import CLIP_TYPES, HAND_POSTURES, MAX_CLIP_BYTES, TRACK_TYPES, VideoSetup, safe_name, timeline
-from easybite.values import ConfigError
+from easybite.gui.video import (CLIP_TYPES, HAND_POSTURES, MAX_CLIP_BYTES, TRACK_TYPES, VideoSetup, names_only,
+                                safe_name, timeline)
+from easybite.person import Person, body_dims
+from easybite.values import ConfigError, load_defaults
 from easybite.video import backend
 from easybite.video.optimize import Prepared
 
@@ -69,6 +75,7 @@ DOWNLOAD_LANDMARKS = "Download the tracker's landmarks"
 CLIP_FILE_UPLOAD = "video-clip-upload"          # a marker, for tests
 CLIP_TOO_LARGE = f"The clip must be at most {MAX_CLIP_BYTES // 1_000_000} MB."
 HEIGHT_FIRST = "Type the person's height in centimetres first."
+CLIP_NOT_SAVED = "The clip could not be saved: {reason}"
 # The dialog that asks what a clip or a landmarks file cannot say.
 TRACK_DIALOG = "video-track-dialog"             # a marker, for tests
 TRACK_HEIGHT = "Height of the person"
@@ -140,6 +147,7 @@ class VideoGroup:
             .props("flat dense no-caps")
         self._download_landmarks.set_visibility(False)
         self._build_dialog()
+        ui.context.client.on_delete(self._drop_pending)    # the page has gone for good: so has the file it asked about
         self._loaded = ui.column().classes("w-full gap-1")
         with self._loaded:
             with ui.row().classes("w-full items-center no-wrap gap-2"):
@@ -301,29 +309,51 @@ class VideoGroup:
                 self.show_error(str(error))
                 return
             path = self._new_folder() / name
-            await e.file.save(path)             # written as it comes, not read into memory
+            try:
+                await e.file.save(path)         # written as it comes, not read into memory
+            except Exception as error:  # noqa: BLE001 - whatever stopped it, the part written is not kept
+                path.unlink(missing_ok=True)
+                reason = names_only(str(error), path.parent) or type(error).__name__
+                self._ask(path, landmarks=False, message=CLIP_NOT_SAVED.format(reason=reason))
+                return
         finally:
             e.sender.reset()
         self._ask(path, landmarks=False)
 
-    def _ask(self, path: Path, *, landmarks: bool) -> None:
-        """Open the dialog for the file at ``path``, in place of any file it was asking about."""
+    def _ask(self, path: Path, *, landmarks: bool, message: str = "") -> None:
+        """Open the dialog for the file at ``path``, in place of any file it was asking about.
+
+        With ``message`` (why the file could not be kept) the dialog says it
+        and asks about no file: "Track" then does nothing.
+        """
         self._drop_pending()
-        self._pending, self._pending_landmarks = path, landmarks
+        if not message:
+            self._pending, self._pending_landmarks = path, landmarks
         self._dialog_file.set_text(path.name)
-        self._dialog_message.set_visibility(False)
+        self._dialog_message.set_text(message)
+        self._dialog_message.set_visibility(bool(message))
         self._dialog.open()
 
     def _track(self) -> None:
-        """Hand the file and what was typed to the page ("Track"); close the dialog if the job started."""
+        """Hand the file and what was typed to the page ("Track"); close the dialog if the job started.
+
+        The height is checked first, as the rest of the program checks a
+        person's height: a height it refuses starts nothing.
+        """
         if self._pending is None:
             return
         if self._height.value is None:
             self._dialog_error(HEIGHT_FIRST)
             return
+        height_cm = float(self._height.value)
+        try:
+            body_dims(Person(height_cm=height_cm), load_defaults())
+        except ConfigError as error:
+            self._dialog_error(str(error))
+            return
         start_s, end_s = (None if field.value is None else float(field.value) for field in (self._start, self._end))
         start = self._on_landmarks if self._pending_landmarks else self._on_clip
-        started, message = start(self._pending, float(self._height.value), self._arm.value, start_s, end_s)
+        started, message = start(self._pending, height_cm, self._arm.value, start_s, end_s)
         if not started:
             self._dialog_error(message)
             return

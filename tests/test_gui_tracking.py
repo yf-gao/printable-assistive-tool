@@ -36,11 +36,12 @@ from conftest import (TEST_CLIP_LANDMARKS, button, choose, click, downloaded_nam
 from easybite.gui import app as gui_app
 from easybite.gui import tracking, videopanel
 from easybite.gui.state import GuiState, run_pose
-from easybite.gui.tracking import FITTING, TRACKING_CANCELLED, TRACKING_IN_PROGRESS
+from easybite.gui.tracking import FITTING, TRACKING_CANCELLED, TRACKING_FAILED, TRACKING_IN_PROGRESS
 from easybite.gui.video import CLIP_TYPES, safe_name
 from easybite.gui.videopanel import (BADGE, CANCEL_TRACKING, CLIP_FILE_UPLOAD, CLIP_TOO_LARGE, DOWNLOAD_LANDMARKS,
                                      DOWNLOAD_TRACK, HEIGHT_FIRST, TRACK, TRACK_ARMS, TRACK_DIALOG, TRACK_END,
                                      TRACK_HEIGHT, TRACK_START)
+from easybite.person import Person, body_dims
 from easybite.values import ConfigError, load_defaults, number
 from easybite.video import backend
 from easybite.video.backend import NEEDS_EXTRA, Cancelled
@@ -454,6 +455,110 @@ def test_the_interface_imports_no_tracker():
                           "print([m for m in ('torch','cv2','rtmlib','onnxruntime') if m in sys.modules])"],
                          capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
+
+
+# --- after the final review ------------------------------------------------------------------------------
+
+async def test_a_clip_left_in_the_dialog_is_deleted_with_its_page(user, tracker):
+    await user.open("/"); await upload_clip(user)
+    (clip,) = files_in(server().folder)
+    assert dialog(user).value                               # "Track" not pressed
+    first = user.client
+    await user.open("/")                                    # another page, so the first one can go
+    first.delete()                                          # as NiceGUI deletes a page whose browser has gone for good
+    assert not clip.exists() and tracker.calls == []
+
+
+class _FailingUpload(SmallFileUpload):
+    """An upload whose ``save`` writes a few bytes and then fails, as a full disk makes it."""
+
+    async def save(self, path) -> None:
+        Path(path).write_bytes(self._data[:4])
+        raise OSError(28, "No space left on device", str(path))
+
+
+async def test_a_clip_whose_save_fails_is_deleted_and_the_dialog_says_why(user, tracker):
+    await user.open("/")
+    upload = clip_upload(user)
+    before = set(background_tasks.running_tasks)
+    with user:
+        await upload.handle_uploads([_FailingUpload("dinner.mp4", "video/mp4", b"not a real clip")])
+    await asyncio.gather(*(background_tasks.running_tasks - before))
+    assert files_in(server().folder) == []                  # the part written is not kept
+    assert dialog(user).value
+    sentence = "The clip could not be saved: [Errno 28] No space left on device: 'dinner.mp4'"
+    await user.should_see(sentence)
+    assert not any(str(server().folder) in label.text for label in user.find(kind=ui.label).elements)
+    await track(user)                                       # there is no clip to track
+    await asyncio.sleep(2 * gui_app.POLL_S)
+    assert tracker.calls == [] and not job().running and server().version == 0
+
+
+async def test_an_unexpected_failure_names_the_file_not_the_servers_folder(user, tracker):
+    def no_space():
+        clip = tracker.calls[0]["clip"]
+        (job_folder,) = [d for d in server().folder.iterdir() if d != clip.parent]
+        raise OSError(28, "No space left on device", str(job_folder / "dinner.landmarks.json"))
+
+    tracker.raw = no_space
+    await user.open("/"); await upload_clip(user); await track(user)
+    await until(ended, what="the end of the job")
+    message = job().message
+    no_space = "OSError: [Errno 28] No space left on device: 'dinner.landmarks.json'"
+    assert message == TRACKING_FAILED.format(error=no_space)
+    assert str(server().folder) not in message
+    await user.should_see(message)
+    assert job().track_path is None and files_in(server().folder) == []
+
+
+@pytest.mark.parametrize("height", [0, -170, 1000])
+async def test_a_height_the_program_refuses_starts_nothing(user, tracker, tmp_path, height):
+    with pytest.raises(ConfigError) as refused:
+        body_dims(Person(height_cm=float(height)), load_defaults())
+    await user.open("/"); await upload_clip(user)
+    await track(user, height)
+    await user.should_see(str(refused.value))
+    assert dialog(user).value
+    landmarks = tmp_path / "dinner.landmarks.json"          # a landmarks file's height is checked as a clip's
+    write_landmarks(landmarks, standard_raw())
+    await open_track_file(user, landmarks)
+    await track(user, height)
+    await user.should_see(str(refused.value))
+    await asyncio.sleep(2 * gui_app.POLL_S)
+    assert tracker.calls == [] and not job().running and server().version == 0
+    assert dialog(user).value
+
+
+async def test_a_page_opens_the_track_of_its_own_job_only(user, tracker, synthetic_track_file, pages):
+    # Page A's job ends without a track and page B starts one before A looks again: when B's job ends with a track,
+    # A keeps the track it has loaded, and B opens its own.
+    resting = parts_of_resting_arm(standard_sim())[1]
+    tracker.raw = lambda: resting                           # A's job is refused once its landmarks are fitted
+    tracker.release.clear()
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    await user.should_see(BADGE)
+    await upload_clip(user); await track(user)
+    await until(tracker.waiting.is_set, what="the stand-in's fifth frame")
+    await user.open("/")                                    # page B
+    first, second = pages
+    landmarks = Path(server().new_folder()) / "lunch.landmarks.json"
+    write_landmarks(landmarks, standard_raw())
+    running, real_finish, started = server(), server()._finish, []
+
+    def finish_then_start(track_path, message):            # B starts in the same step as A's job ends
+        real_finish(track_path, message)
+        running._finish = real_finish
+        with user:
+            started.append(second.video.fit_landmarks(landmarks, 170.0, "right", None, None))
+
+    running._finish = finish_then_start
+    tracker.release.set()
+    await until(lambda: started and ended(), what="the end of B's job")
+    assert started == [(True, "")] and job().track_path is not None and job().track_path.name == "lunch.track.json"
+    await until(lambda: second.video.active, what="page B opening its track")
+    await asyncio.sleep(2 * gui_app.POLL_S)
+    assert first.video.setup.track_path.name == "synthetic-track.json"
+    assert second.video.setup.track_path == job().track_path
 
 
 # --- the test clip, on the GPU -----------------------------------------------------------------------------

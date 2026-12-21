@@ -16,7 +16,8 @@ result keeps of the setup.
 ``open_track`` reads a track file, ``is_landmarks_file`` tells a landmarks
 file (what ``easybite track`` writes beside its output) from a whole track,
 and ``safe_name`` names an uploaded file with no part of a path taken from
-it. ``locked_values`` are the numbers of the setup a track decides, shown
+it; ``names_only`` takes the server's folder out of a message.
+``locked_values`` are the numbers of the setup a track decides, shown
 greyed; ``timeline`` is the movement's span and the bite's two instants.
 ``VideoProgress`` is what the tracker says of its progress.
 
@@ -38,6 +39,7 @@ Lengths are in centimetres, times in seconds, as the field names say.
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -73,6 +75,7 @@ VIDEO_COLUMNS: tuple[tuple[str, str], ...] = (*COLUMNS[:-1], ("warnings", "warni
 VARIANTS = ("recorded", "adjusted")
 CANCELLED = "The search was cancelled; a cancelled video search keeps no results."
 _TIME_EPS = 1e-9
+_PATH_CHAR = r"[^\s'\"/\\:,;()\[\]]"   # a character of one part of a path, as a message quotes it
 
 
 @dataclass
@@ -132,6 +135,17 @@ def safe_name(filename: str, suffixes: tuple[str, ...], default: str) -> str:
     if suffix not in suffixes:
         raise ConfigError(f"{name} cannot be opened here: the file should be a {' or '.join(suffixes)} file")
     return (_UNSAFE.sub("_", stem)[:MAX_NAME_CHARS] or default) + suffix
+
+
+def names_only(message: str, folder: Path) -> str:
+    """``message`` with each path inside ``folder`` replaced by its file's name, and ``folder`` itself left out.
+
+    What the server says of its files names them as the user does, never by
+    the server's temporary folder.
+    """
+    root = re.escape(str(folder))
+    pattern = re.compile(rf"{root}(?!{_PATH_CHAR})((?:[/\\]{_PATH_CHAR}+)*)")
+    return pattern.sub(lambda m: re.split(r"[/\\]", m.group(1))[-1], message)
 
 
 def is_landmarks_file(path: Path) -> bool:
