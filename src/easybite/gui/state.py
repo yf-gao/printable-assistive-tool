@@ -581,6 +581,7 @@ def band_view(state: GuiState, sim: SimModel) -> BandView:
 
 RUN_IN_PROGRESS = "A run is already in progress. Cancel it or wait."
 PLAYBACK_FPS = 20
+STOP_WAIT_S = 30.0              # how long the server waits, when it stops, for a cancelled search or tracking to end
 # Sorting a column by a feasible pose's number rather than by its text; other columns sort by their text.
 _SORT_NUMBERS = {
     "shoulder_lift": lambda r: r.worst.shoulder_lift_deg,

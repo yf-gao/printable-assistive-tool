@@ -9,7 +9,11 @@ one.
 
 ``open`` loads a track only if its run can be built: a track refused for
 anything but the utensil leaves the page with the setup it had, and says why
-under the VIDEO group.
+under the VIDEO group. A landmarks file is not a track: the group asks for
+the person's height and arm to fit it (``fit_landmarks``), as for an
+uploaded clip (``track_clip``); both hand the job to the server's
+``Tracking``. The page that started a job opens its track when it finishes
+(``waiting``), whatever it has loaded (``app._Page.poll``).
 
 ``refresh`` builds the run of the track as the command line's ``--track``
 does (``video.video_prepared``) and draws it on the page: the PERSON,
@@ -39,6 +43,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+from nicegui import ui
 
 from easybite.gui.state import FieldError, can_start, run_pose
 from easybite.gui.video import (VARIANTS, VideoSetup, default_variant, is_landmarks_file, locked_values,
@@ -50,7 +55,6 @@ from easybite.values import ConfigError
 from easybite.video.optimize import Prepared, TrackedPoseResult
 
 IDLE_VIDEO_CAPTION = "The recorded movement with the utensil at the typed pose: not a result."
-LANDMARKS_NOT_YET = "This is a landmarks file, not a whole track: track it with 'easybite track' first."
 SEARCH_HINT_VIDEO = "A video search takes seconds to a few minutes. Cancel keeps nothing."
 
 
@@ -65,6 +69,7 @@ class VideoPage:
         self.variant = "adjusted"                   # the movement played of the watched row: a key of VARIANTS
         self._variant_of: TrackedPoseResult | None = None   # the row ``variant`` was chosen for
         self._instants: tuple | None = None         # the instants typed when the run was last drawn (load, mouth)
+        self.waiting = False                        # this page started the server's tracking job and opens its track
 
     @property
     def active(self) -> bool:
@@ -73,8 +78,12 @@ class VideoPage:
 
     def build_group(self) -> None:
         """Build the VIDEO group here (``SetupPanel`` calls it where the group goes)."""
+        tracking = self.page.tracking
         self.group = VideoGroup(self.setup, on_change=self.page.refresh, on_track_file=self.open,
-                                on_clear=self.clear)
+                                on_clear=self.clear, new_folder=tracking.new_folder, on_clip=self.track_clip,
+                                on_landmarks=self.fit_landmarks, on_cancel_tracking=tracking.cancel,
+                                on_download_track=self.download_track,
+                                on_download_landmarks=self.download_landmarks)
 
     def _use(self, setup: VideoSetup) -> None:
         self.setup, self.prepared, self._instants = setup, None, None
@@ -83,16 +92,17 @@ class VideoPage:
     def open(self, path: Path) -> None:
         """Open the track file at ``path`` in place of any loaded track; if it cannot run, say why and change nothing.
 
-        A file that is not a track, or a track whose run cannot be built
-        (``video_prepared``) for anything but the utensil, leaves the setup as
-        it was. A mistake with the utensil does not: the track is loaded and
-        the mistake shown beside the UTENSIL group, as for a track already
-        loaded. The group's message names the file by its name, not by the
-        folder it was kept in.
+        A landmarks file is not opened: the group asks what is needed to fit
+        it (``fit_landmarks``). A file that is not a track, or a track whose
+        run cannot be built (``video_prepared``) for anything but the
+        utensil, leaves the setup as it was. A mistake with the utensil does
+        not: the track is loaded and the mistake shown beside the UTENSIL
+        group, as for a track already loaded. The group's message names the
+        file by its name, not by the folder it was kept in.
         """
         path = Path(path)
         if is_landmarks_file(path):
-            self.group.show_error(LANDMARKS_NOT_YET)
+            self.group.ask_landmarks(path)
             return
         try:
             setup = VideoSetup(track=open_track(path), track_path=path)
@@ -163,6 +173,38 @@ class VideoPage:
             self.group.show_timeline_error(str(e))
         else:
             self.group.show_error(str(e))
+
+    # --- tracking ------------------------------------------------------------------------------------
+
+    def track_clip(self, clip: Path, height_cm: float, arm: str, start_s: float | None,
+                   end_s: float | None) -> tuple[bool, str]:
+        """Hand ``clip`` to the server's tracking; this page opens its track when it finishes."""
+        return self._started(self.page.tracking.start_clip(clip, height_cm, arm, start_s, end_s))
+
+    def fit_landmarks(self, path: Path, height_cm: float, arm: str, start_s: float | None,
+                      end_s: float | None) -> tuple[bool, str]:
+        """Hand the landmarks file at ``path`` to the server's tracking to fit; this page opens its track."""
+        return self._started(self.page.tracking.start_landmarks(path, height_cm, arm, start_s, end_s))
+
+    def _started(self, outcome: tuple[bool, str]) -> tuple[bool, str]:
+        if outcome[0]:
+            self.waiting = True
+            self.page.poll()
+        return outcome
+
+    def download_track(self) -> None:
+        """Give the loaded track's file, under its own name."""
+        self._download(self.setup.track_path if self.active else None)
+
+    def download_landmarks(self) -> None:
+        """Give the landmarks the tracker wrote in the server's last job, under their own name."""
+        self._download(self.page.tracking.state.landmarks_path)
+
+    def _download(self, path: Path | None) -> None:
+        if path is None or not path.is_file():
+            ui.notify("There is no such file to download now.", type="warning")
+            return
+        ui.download.content(path.read_bytes(), path.name)
 
     # --- runs ----------------------------------------------------------------------------------------
 

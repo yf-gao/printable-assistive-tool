@@ -71,6 +71,16 @@ as ``easybite holder --track`` does (``video_generate``, reached through
 this module's name ``_video_generate``) in a thread, on a ``Prepared`` of its
 own, and replays it on the pose's adjusted movement; its download holds the
 command line's files, the holder's notes included.
+
+**Tracking.** "Upload a clip" (or a landmarks file opened with "Open a track
+file") hands a job to ``Tracking``, the server's one tracking job at a time
+(``gui.tracking``), which tracks and fits it in a thread. As with a run, each
+page's timer takes its news (``Tracking.drain``) and the VIDEO group shows it
+(``render_job``). When a job finishes with a track, the page that started it
+opens it, whatever it has loaded; any other page opens it only if it has no
+track loaded; a page opened after the job finished does not. When the server
+stops, the job is cancelled and waited for, and the folder of clips,
+landmarks and tracks is removed.
 """
 
 from __future__ import annotations
@@ -92,10 +102,11 @@ from easybite.evaluate import PoseResult, RunConfig, build, evaluate_pose, run_d
 from easybite.gui.panels import SetupPanel
 from easybite.gui.results import ResultsPanel
 from easybite.gui.scene3d import MESH_URL, Playback, SceneView, mesh_folder
-from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, HolderState, RunState, band_view,
-                                can_generate, can_play, can_start, clamp_dish, first_to_watch, frames_for, holder_shape,
-                                idle_posture, is_playable, playback_times, point_label, reference_zip, report_files,
-                                run_pose, to_config, to_holder_request)
+from easybite.gui.state import (REFERENCE_ZIP, STOP_WAIT_S, BandView, FieldError, GuiState, HolderState, RunState,
+                                band_view, can_generate, can_play, can_start, clamp_dish, first_to_watch, frames_for,
+                                holder_shape, idle_posture, is_playable, playback_times, point_label, reference_zip,
+                                report_files, run_pose, to_config, to_holder_request)
+from easybite.gui.tracking import Tracking
 from easybite.gui.video import (CANCELLED, VideoProgress, VideoRun, video_first_to_watch, video_generate, video_notes,
                                 video_playable, video_report_files)
 from easybite.gui.videopage import SEARCH_HINT_VIDEO, VideoPage
@@ -119,9 +130,9 @@ TITLE = "easybite"
 OPEN_ADDRESS_WARNING = ("easybite: warning: the interface has no login; anyone who can reach {host}:{port} "
                         "can use it and upload files to this computer")
 POLL_S = 0.25                   # how often a page looks for news of the run
-STOP_WAIT_S = 30.0              # how long the server waits, when it stops, for a cancelled search to end
 
 _runs: Runs | None = None       # the server's run; made by ``run``
+_tracking: Tracking | None = None   # the server's tracking job; made by ``run``
 
 
 def is_loopback(host: str) -> bool:
@@ -140,18 +151,19 @@ def run(host: str = "127.0.0.1", port: int = 8080, show: bool = True) -> None:
     For an address other than a loopback one, a one-line warning goes to
     standard error first.
     """
-    global _runs
+    global _runs, _tracking
     if not is_loopback(host):
         print(OPEN_ADDRESS_WARNING.format(host=host, port=port), file=sys.stderr)
-    _runs = Runs()
+    _runs, _tracking = Runs(), Tracking()
     nicegui_app.add_static_files(MESH_URL, mesh_folder())
     nicegui_app.on_shutdown(_runs.stop)
+    nicegui_app.on_shutdown(_tracking.stop)
     ui.run(_page, host=host, port=port, show=show, reload=False, title=TITLE, show_welcome_message=show)
 
 
 def _page() -> None:
-    assert _runs is not None, "the page is served only after run()"
-    _Page(GuiState(), _runs)
+    assert _runs is not None and _tracking is not None, "the page is served only after run()"
+    _Page(GuiState(), _runs, _tracking)
 
 
 # --- the run (one at a time, for the whole server) -------------------------------------------------------
@@ -389,9 +401,12 @@ SEARCH_HINT = ("A search can take hours: the default search took about 2 hours o
 class _Page:
     """One open page: its setup column, 3D view and playback, and results area."""
 
-    def __init__(self, state: GuiState, runs: Runs) -> None:
+    def __init__(self, state: GuiState, runs: Runs, tracking: Tracking) -> None:
         self.state = state
         self.runs = runs
+        self.tracking = tracking
+        self._job_seen = -1                     # the tracking job's version last drawn
+        self._job_serial = tracking.state.serial    # the last finished job's track this page has seen
         self.cfg: RunConfig | None = None
         self.sim: SimModel | None = None
         self._seen = -1                         # the run's version last drawn
@@ -576,7 +591,8 @@ class _Page:
         self.results.show_message(message)
 
     def poll(self) -> None:
-        """Take news of the run and draw it; when a run has just ended, play what it picked to watch."""
+        """Take news of the run and of the tracking job and draw them; play what a run that just ended picked."""
+        self._poll_tracking()
         self.runs.drain()
         run_state = self.runs.state
         if self.runs.version != self._seen:
@@ -587,6 +603,26 @@ class _Page:
             self._was_running = run_state.running
         else:
             self.results.tick(run_state)
+
+    def _poll_tracking(self) -> None:
+        """Draw the tracking job if it changed; open the track of a job that just finished, if this page should.
+
+        The page that started the job opens its track whatever it has
+        loaded; another page only if it has no track loaded.
+        """
+        tracking, video = self.tracking, self.video
+        tracking.drain()
+        job = tracking.state
+        if tracking.version != self._job_seen:
+            self._job_seen = tracking.version
+            video.group.render_job(job)
+        if job.serial != self._job_serial:
+            self._job_serial = job.serial
+            mine, video.waiting = video.waiting, False
+            if job.track_path is not None and (mine or not video.active):
+                video.open(job.track_path)
+        elif video.waiting and not job.running:
+            video.waiting = False               # the job this page started ended without a track
 
     def _render(self, run_state: RunState) -> None:
         """Draw the results, first dropping a holder that is not for the pose watched now."""

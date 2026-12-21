@@ -262,15 +262,6 @@ async def test_the_setup_is_the_pages_own(user, synthetic_track_file):
 
 # --- more of the same ------------------------------------------------------------------------------------
 
-async def test_a_landmarks_file_is_refused_until_it_can_be_fitted(user, tmp_path, synthetic_track_file):
-    from easybite.video.io import write_landmarks
-    landmarks = tmp_path / "clip.landmarks.json"
-    write_landmarks(landmarks, read_track(synthetic_track_file).raw)
-    await user.open("/"); await open_track_file(user, landmarks)
-    await user.should_see("This is a landmarks file, not a whole track: track it with 'easybite track' first.")
-    await user.should_not_see(BADGE)
-
-
 async def test_a_second_track_replaces_the_first(user, pages, synthetic_track_file, left_track_file):
     await user.open("/"); await open_track_file(user, synthetic_track_file)
     choose(user, "Default")
