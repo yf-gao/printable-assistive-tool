@@ -16,8 +16,10 @@ much it changed).
 The utensil in the clip is not tracked. The clip is used for how the hand and
 body move, not for how the old utensil was held.
 
-The video feature works from the command line only: the graphical interface
-(`easybite gui`) does not have it yet.
+Everything on this page can be done from the command line or in the
+interface (`easybite gui`, the VIDEO group): "In the interface" near the end
+of this page says what the page shows and what it leaves to the command
+line.
 
 > These results come from a model that uses typical condition values which
 > have not been validated on people with these conditions. This is not a
@@ -675,6 +677,196 @@ build. A holder that is built is still only checked for fitting and, by the
 replay, for hitting things; it is not checked for strength, and it has not
 been tried on anyone.
 
+## In the interface
+
+`uv run easybite gui` (see the README's "First run: the interface") has a
+**VIDEO** group in the setup column, under CONDITIONS. It does what the
+commands above do, with their sentences and their numbers: the table's cells
+come from the same code as the terminal's table, and the files it saves are
+the ones `--out` writes. What follows was read off the page with the test
+clip's landmarks opened (below), by a test driving the page as a browser
+would (nobody has looked at the video mode in a browser yet); the numbers
+are those the commands give for the same track.
+
+### Upload a clip, or open a file
+
+- **Upload a clip** takes a `.mp4` or `.mov` file of at most 150 MB ("The
+  clip must be at most 150 MB." otherwise). It needs the video packages and
+  the tracker's files, as `easybite track` does. Without the video packages
+  the button is greyed and the group says "Video tracking needs the video
+  extra: run 'uv sync --extra video', then 'easybite track-setup'."; opening
+  a track file still works. Missing tracker files are reported when you
+  press **Track**, with the tracker's own sentence, which ends "Run
+  'easybite track-setup'.".
+- A dialog then asks what the clip cannot say: **Height of the person** (in
+  centimetres, as `--height`), **Right arm** or **Left arm** (as `--arm`),
+  and, if you want only part of the clip, **Start** and **End** in seconds
+  (as `--start` and `--end`). **Track** without a height says "Type the
+  person's height in centimetres first." and starts nothing.
+- Tracking runs in the background, one clip at a time ("A clip is already
+  being tracked. Cancel it or wait."), with a progress bar and the
+  tracker's words ("Tracking frame 1 of 222", and so on) and **Cancel
+  tracking** ("Tracking was cancelled."). Then "Fitting the movement", which
+  takes seconds and cannot be cancelled. A page you open while a clip is
+  being tracked shows the same progress.
+- When the track is made, the page that started it opens it; another page
+  opens it only if it has no track loaded. If the clip is refused (no bite
+  found, a gap, too few frames with the person), the refusal is shown under
+  the group, in `easybite track`'s words, and **Download the tracker's
+  landmarks** gives the landmarks the tracker wrote first, as `track` keeps
+  them beside its output. Open that file with **Open a track file** and
+  choose **Start** and **End** to fit it again without tracking again.
+- **The clip stays on this computer.** The page works on a copy in a folder
+  of its own inside easybite's temporary folder, and deletes it as soon as
+  tracking ends, whether it finished, was refused or was cancelled (and when
+  the dialog is closed without **Track**). The landmarks and the track are
+  kept in that temporary folder only while `easybite gui` runs: the folder
+  is removed when it stops. Download what you want to keep (below).
+- **Open a track file** takes a track file (`.json`, at most 20 MB), or a
+  landmarks file, which it does not open directly: the same dialog asks for
+  the height, the arm and the part to use, and the movement is fitted in
+  the background, without the graphics card. On this computer, opening
+  `tests/data/video/eating_test_landmarks.json` with **Height of the
+  person** 115 and **Right arm** showed "Fitting the movement" and opened
+  `eating_test_landmarks.track.json` about 2 s after **Track** was pressed.
+
+### What a loaded track changes
+
+With a track loaded the page is in video mode until **Clear video**: the
+group shows a **VIDEO MODE** badge with the track file's name and **Download
+track file**.
+
+- **PERSON, CONDITIONS and DISH are greyed** and show what the track gives,
+  because a run on a track takes the person, the body and the table from the
+  clip (the command line refuses `--height`, `--condition`, `--dish` and the
+  others with `--track` for the same reason). For the test clip they show
+  Height 115, the right arm, Seat height 45, Table height 64.183159 and
+  Distance to table edge 10; no condition or dish is ticked and **edit
+  values** is closed. Weight is hidden: it only scales the model's masses,
+  and a run on a track moves the model as recorded, so it plays no part.
+  Your own setup is not changed: **Clear video** brings it back as it was.
+  UTENSIL, HOLDER and POSE work as without a clip.
+- **The 3D view** shows the person's body at the table, no dish, a small
+  marker at the place the food was taken from, and the recorded movement
+  with the utensil at the typed pose, paused at the mouth instant, under
+  "The recorded movement with the utensil at the typed pose: not a result.".
+- **Hand posture**: "From the clip" (chosen at first) or "Default", the
+  choice `--hand-posture clip` and `--hand-posture default` make. The hand
+  and the band in the 3D view follow it.
+- **The time line** runs over the tracked part of the clip (on the test
+  clip from 0.13 s to 7.37 s) with two markers, "load 1.27 s" and "mouth
+  4.77 s": the instants found in the clip. Drag one and let go to type
+  that instant, as `--load-time` or `--mouth-time` does: the bite is found
+  again and drawn, and if the results shown are a finished score or search
+  of this track and nothing is running, the same run starts again with the
+  new instants. An instant that cannot be used is refused under the time
+  line with the command line's sentence, which names its option (for the
+  load marker at 4.7 s: "--load-time (4.7 s) must be before the mouth
+  window, which starts at 4.62 s"), and nothing is redrawn. **Use
+  the clip's own instants** puts both back.
+
+### Score and search
+
+**Score this pose** and **Search for best poses** run the video score and
+search on the loaded track, with the typed pose and the chosen utensil and
+hand posture. The search always scores the typed pose too, as `your pose`
+(what `--baseline` does), above the short list. "A video search takes seconds
+to a few minutes. Cancel keeps nothing." While it runs it shows its steps
+("Step 3 of 10: Refined start 1 of 8."); a score says "Scoring this pose
+along the tracked movement". On the test clip's landmarks, the search took
+about 2 s from the page, as from the command line, and scoring one pose less
+than a second. A cancelled search keeps nothing: "The search was cancelled;
+a cancelled video search keeps no results."
+
+The table has the terminal's columns and one more, how many warnings each
+pose has. On the test clip, with the starting pose typed (0, 15, 20, 20, 0,
+0):
+
+| pose | mouth gap mm (recorded / adjusted) | carry tilt deg, recorded (RMS / largest) | change deg (RMS / largest) | hand clearance mm | warnings | status |
+|---|---|---|---|---|---|---|
+| your pose | 94 / 0 | 54 / 59 | 4.6 / 15.9 | 5.48 | 1 | infeasible |
+| A | 16 / 0 | 27 / 42 | 1.4 / 7.9 | 4.63 | 1 | feasible |
+| B | 22 / 0 | 18 / 32 | 0.7 / 5.8 | 3.37 | 1 | infeasible |
+| C | 19 / 0 | 21 / 36 | 0.9 / 6.0 | 4.79 | 1 | infeasible |
+| D | 16 / 0 | 26 / 43 | 1.4 / 8.1 | 4.78 | 1 | infeasible |
+
+Under it, with every video result, what was weak in the tracking, a
+search's note and the three sentences on what the numbers can claim:
+
+```
+The clip's first 0.13 s and last 0.00 s could not be used. 4 frames were left out because the hand jumped between them (a tracking fault). Holders are not checked here; a feasible pose may still be refused when built. The numbers say how well the pose fits the tracked movement, not the person: a phone tracker places the hand to within centimetres. The table's height is estimated from the clip and is on the cautious side. Up is estimated; a constant stoop toward the camera is partly straightened.
+```
+
+Open a row (the arrow at its left) for its six numbers, exactly, with **use
+this pose**, then what the terminal prints under the table for that pose:
+its reason, both sets of numbers, the change and the warnings. For A:
+
+```
+Pose (palm frame): toward fingers -27.00090504544183 mm, out of palm 18.72258090931192 mm, toward thumb 50.915769455024275 mm, swing toward fingers 0.0°, tilt up -18.896669694469228°, roll 25.951584086474124°
+This pose completes the bite when the recorded movement is changed by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift).
+recorded: mouth gap 16.32 mm, scoop gap 16.32 mm, mouth cone 29 deg, tilt at the mouth 22 deg, carry tilt RMS 27 deg, carry tilt largest 42 deg, trunk clearance 2.14 mm, head clearance 25.16 mm, table clearance 45.40 mm
+adjusted: mouth gap 0.00 mm, scoop gap 0.01 mm, mouth cone 29 deg, tilt at the mouth 15 deg, carry tilt RMS 15 deg, carry tilt largest 19 deg, trunk clearance 2.14 mm, head clearance 25.16 mm, table clearance 45.40 mm
+change to the movement: RMS 1.4 deg, largest 7.9 deg (shoulder lift at 1.9 s)
+After the adjustment the spoon still tilts up to 19.4 degrees while carrying; the limit is 15.0.
+```
+
+A rejected pose (the utensil through the model hand) has no numbers and
+nothing to play; when the one pose scored is rejected, its reason is also
+shown under the table.
+
+### Watch a pose
+
+The first feasible pose plays by itself (A on the test clip); click another
+row to watch it. A pose plays its **adjusted** movement first, the one its
+status and its holder's replay are about, and the switch under the 3D view
+changes to the **recorded** movement and back. The caption always begins
+with which is playing: "A, adjusted movement (changed by 1.4 degrees RMS)"
+or "A, recorded movement".
+
+### Generate a holder
+
+**Generate holder for A** builds the watched pose's holder as `easybite
+holder --track` does, with the HOLDER group's band options and the hand
+posture the results were found with, and replays it on the pose's adjusted
+movement. Under the buttons come the holder's lines, then the pose's status
+as the command line's `holder` prints it. On the test clip, for A (about 2 s):
+
+```
+The bridge goes 4.6 mm into the model hand, deeper than the band's own overlap (1.8 mm).
+The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall.
+The handle seat is 63 mm from the band: a long bridge twists the clip harder on the hand.
+Status: feasible. This pose completes the bite when the recorded movement is changed by 1.4 degrees RMS, at most 7.9 degrees (shoulder lift).
+```
+
+The holder was refused, as from the command line ("Build the holder"
+above), so **Download holder files** stays greyed. B, C and D were refused
+in the same way (the bridge 2.7, 2.9 and 4.4 mm into the model hand): the
+search does not yet check that a holder can be built. A holder that is built
+is drawn on the hand while its movement plays, and its lines say that the
+replay used the adjusted movement and how far that is from the recorded one.
+
+### What you can save
+
+| button | what it gives |
+|---|---|
+| **Save report** | the three files `--out` writes: `result.json`, `report.html` and `track.json` ([files.md](files.md), "The video result") |
+| **Download holder files** | `easybite-holder.zip`, the files of `holder --track --out` ([files.md](files.md), "Holder files") |
+| **Download track file** | the loaded track file, under its own name (`eating_test_landmarks.track.json` above), so that the tracking is not lost when the page or `easybite gui` stops |
+| **Download the tracker's landmarks** | after a clip was tracked: the landmarks file, to fit again with other instants or another part of the clip (not offered when a landmarks file was opened: you have it) |
+
+All four are personal data, as "The track file" above says.
+
+### What the interface does not offer
+
+- **Video settings.** `--set` and the `[video]` settings stay on the command
+  line in this version: "edit values" is closed in video mode. So do
+  `--no-hand-check` (the page always checks the hand), `--sample-fps` (the
+  page uses the packaged `[video] sample_fps`, 30 frames a second) and
+  `track --set body.*` or a typed camera pitch.
+- **Export reference file** and the ghost pose: a run on a track has one
+  movement, and `--export-reference` is refused with `--track` too.
+- **The `vith` backbone**, which this version does not support anywhere.
+
 ## Tests with people
 
 None of the video feature has been checked against real people yet. These
@@ -835,8 +1027,8 @@ step may already stop there.
 ## Where the numbers come from
 
 - [validation.md](validation.md): the test clip ("Video: the test clip", the
-  search on it, the holders on it, tracking fewer frames) and the tables for
-  the tests with people.
+  search on it, the holders on it, tracking fewer frames, the interface on
+  it) and the tables for the tests with people.
 - [files.md](files.md): the track file and the video result, every key.
 - [sources.md](sources.md): every video setting (`[video]`, `[video.fit]`,
   `[video.cost]`), with its source.

@@ -3,7 +3,9 @@
 Date: 2026-12-20
 Status: approved by the owner, 2026-12-20 (revised in the design review of the same day)
 Built: 2026-12-20, without the interface (5.12); what was built differently, the gates' numbers and
-what the test clip left unsolved are in "Final notes (2026-12-20, after building)" at the end.
+what the test clip left unsolved are in "Final notes (2026-12-20, after building)" at the end. The
+interface was built on 2026-12-21 by its own plan; its decisions are in the same notes ("The interface,
+built 2026-12-21").
 Builds on: `2026-12-16-eating-movement-simulation-design.md` (level 1),
 `2026-12-18-holder-generator-design.md` (holder generator), and
 `2026-12-19-strap-openings-design.md` (strap openings).
@@ -999,10 +1001,12 @@ Names, files and settings:
 16. The search's timing note is in `docs/validation.md` ("Video: the search
     on the test clip"), not `docs/solver-benchmark.md` (which a tool
     regenerates whole).
-17. **The interface (5.12) was not built.** The plan left it out ("It gets
-    its own plan after Tasks 1 and 8 here have passed their gates"); 7.1.9's
-    interface tests went with it. Video runs are command line only; the
-    README and `docs/video.md` say so.
+17. **The interface (5.12) was built afterwards**, on 2026-12-21, by its own
+    plan (`docs/superpowers/plans/2026-12-21-video-interface.md`): the plan
+    of 2026-12-20 left it out ("It gets its own plan after Tasks 1 and 8 here
+    have passed their gates"). What was built, the plan's eleven decisions,
+    what was built differently from that plan and what is still open are in
+    "The interface, built 2026-12-21" at the end of these notes.
 18. **Two licences in section 3 are unconfirmed.** The body model
     `mhr_model.pt` is fetched from the Hugging Face repository
     `facebook/sam-3d-body-dinov3`, whose only licence file is the SAM
@@ -1044,3 +1048,139 @@ one. In the fewer-frames record the verdict is unchanged; the 12-frame
 search's false "stays 14 mm from the scoop however the movement is
 adjusted" is now a hit on the trunk, and the second 30-frame track has two
 feasible poses whose holders are all refused.
+
+### The interface, built 2026-12-21
+
+**What was built.** `easybite gui` has a VIDEO group under CONDITIONS
+(`src/easybite/gui/video.py`, `tracking.py`, `videopanel.py`,
+`videopage.py`, with branch points in `app.py`, `results.py`, `panels.py`,
+`scene3d.py` and `state.py`). Every line of 5.12 is there: "Upload a clip"
+(`.mp4`, `.mov`, 150 MB) with a dialog for the height and the arm, and
+"Open a track file"; a standing notice without the video extra; tracking in
+the background with the tracker's progress ("Tracking frame 1 of 222"),
+"Fitting the movement" and "Cancel tracking"; the VIDEO MODE badge until
+"Clear video"; the PERSON, CONDITIONS and DISH groups read-only with what the
+track gives; the hand posture selection, "From the clip" and "Default",
+followed by the hand and the band; a time line with the load and mouth
+markers, which find the bite again; "Score this pose" and "Search for best
+poses" running the video score and search; the body at the table with the
+scoop marker and no dish; the results table with 5.12's columns; a row
+playing its movement with a switch between the recorded and the adjusted
+one; "Generate holder" building as `holder --track` does and replaying on
+the adjusted movement. 7.1.9's interface part is tested through NiceGUI's
+simulated user (`tests/test_gui_video_state.py`,
+`tests/test_gui_video_page.py`, `tests/test_gui_tracking.py`): video mode,
+a dragged marker, and the page back to its own setup on "Clear video". The
+test clip's committed landmarks, opened as a landmarks file and searched
+from the page, give the command line's rows
+(`test_the_test_clips_landmarks_through_the_page`), and the real clip,
+uploaded and tracked through the page on the GPU, gives landmarks within
+the backend test's tolerance of the committed ones and the command line's
+rows for its track (`test_the_test_clip_tracked_through_the_page`, marked
+`gpu`, run once on 2026-12-21: passed in 223 s). `docs/video.md` ("In the
+interface") and `docs/validation.md` ("Video: the interface on the test
+clip") have what the page showed.
+
+**The plan's decisions beyond 5.12, each with its reason.**
+
+1. *Landmarks files open too:* "Open a track file" takes a landmarks file,
+   asks for the height and the arm, and fits it in the background without
+   the GPU. The track command's refusals tell the user to track the
+   landmarks again; the page must offer that remedy.
+2. *Start and end:* the clip dialog has two optional fields, in seconds,
+   because the refusal sentences tell the user to trim with `--start` and
+   `--end`.
+3. *Two downloads in the VIDEO group:* the track file, so that minutes of
+   tracking are not lost with the page, and, when the tracker ran, its
+   landmarks.
+4. *A warnings column:* it shows how many warnings a pose has; the sentences
+   are in the opened row with the reason and both sets of numbers, where
+   there is room for them.
+5. *Dragging a marker* finds the bite again and, if the results shown are a
+   video run's and nothing is running, starts the same kind of run again: a
+   video score or search takes seconds.
+6. *Not offered in video mode:* "Export reference file", the ghost pose and
+   "edit values". Video settings stay a command-line matter in this version,
+   as `--export-reference` is refused with `--track`.
+7. *Whose it is:* the setup, a loaded track included, belongs to the page;
+   the tracking job belongs to the server, as a run does, so a page opened
+   during tracking shows its progress and opens its track when it finishes.
+8. *Which movement plays:* a watched row plays its adjusted movement first,
+   the one its status and its holder's replay are about; the caption always
+   names which one is playing, so the adjusted movement is never passed off
+   as the recorded one.
+9. *Cancel:* a cancelled video search gives no rows (the video search returns
+   nothing when cancelled), and the page says so.
+10. *Before any run* a loaded track is drawn as its recorded movement, paused
+    at the mouth instant, with the utensil at the typed pose, captioned as
+    not a result: the user sees the person's bite before choosing a pose.
+11. *Missing model files* are reported when "Track" is pressed, with the
+    tracker's own sentence, not by a standing notice: checking earlier would
+    load the tracker's module into the page. A missing video extra is a
+    standing notice, as 5.12 says.
+
+**Built differently from that plan.**
+
+- The Weight field is hidden in video mode, and comes back with its own
+  value on "Clear video": weight only scales the model's masses and a video
+  run is kinematic, so a number that plays no part is not shown as if it did.
+- In a refusal shown on the page, the server's temporary path of an uploaded
+  file is replaced by the file's own name; the sentence is otherwise the
+  command line's. The page must not show a server folder.
+- Pressing "Track" without a height says "Type the person's height in
+  centimetres first." (the command line's sentence names `--height`, which
+  the page does not have).
+- A video score's progress line is a new sentence, "Scoring this pose along
+  the tracked movement": the page's other one ("at every tested point") is
+  false for a video run.
+- When the one scored pose is rejected, its reason is also shown under the
+  table: a rejected row is never watched, so otherwise the page would say
+  "rejected" and nothing else.
+- A newly opened track that cannot be prepared is not loaded: the page keeps
+  what it had and the group shows the sentence.
+- The plan's "mouth marker at the clip's first instant" case gives the
+  command line's `--load-time ... must be before the mouth window` sentence,
+  not the one for no time before the mouth: the two thumbs of one range
+  cannot cross, so the load instant is always typed with it.
+- A video holder's lines are the holder's own lines, then the pose's status
+  ("Status: ..."), as `holder --track` prints them; the tracking warnings
+  are shown once, in the results' notes, and not repeated under the holder
+  (the holder's files still carry them).
+- A rejected pose's holder cannot be built at all: the holder generator
+  refuses on the same check of the hand, and a rejected row is never
+  watched, so no button is offered for it.
+- The page that started a tracking job opens its track whatever it has
+  loaded; another page opens it only if it has no track loaded; a page
+  opened after the job finished does not.
+- A landmarks file's job offers no landmarks download: the tracker did not
+  run, and the user already has the file.
+- `SceneView.show_points([])` works on a scene without a dish (it clears the
+  dots and asks nothing of the dish), which video mode needs.
+
+**Still open, for the owner.**
+
+- The search still does not check that a holder can be built for the poses
+  it lists, so on the test clip "Generate holder" ends in a refusal for
+  every listed pose (A: "The bridge goes 4.6 mm into the model hand, deeper
+  than the band's own overlap (1.8 mm).").
+- Video settings (`--set`, `--no-hand-check`, `--sample-fps`, `track
+  --set body.*`, a typed camera pitch) cannot be changed on the page.
+- Nobody has looked at the page in a browser: every check went through
+  NiceGUI's simulated user. Unseen therefore: what Quasar's range sends when
+  one thumb is dragged past the other (whether it pushes the other along or
+  swaps them), the thumbs' labels during a drag (the server sets them, so
+  they should change on release), the greyed "Upload a clip" button, the
+  tracking progress bar, the dialog's layout and the badge's place.
+- From the tracking job's review: an unexpected failure's message ("Tracking
+  failed: ...") can name the server's temporary folder (only the source
+  file's path is replaced); a clip whose saving fails partway stays in its
+  folder until the server stops; the height is not checked before minutes of
+  tracking (0 or a negative height is refused only by the fit, afterwards);
+  and in a 0.25 s window a page can open a track that another page's job
+  made.
+- Seen while writing the documents: a video search's first progress line,
+  before its first step arrives, reads "Step 0 of 0: "; the idle caption
+  joins its sentence to the phase with a colon ("... not a result.: mouth,
+  4.78 s"); and the `--load-time` sentence for both markers at the test
+  clip's first instant names a window starting at -0.02 s, a time before the
+  tracked part of the clip.

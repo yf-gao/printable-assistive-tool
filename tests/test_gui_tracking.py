@@ -8,6 +8,12 @@ event is set, and returns the synthetic clip's landmarks
 (``release``) so a test sees the job running. The fitting is the real one
 (``gui.tracking._fit``); ``held_fit`` holds it, still real, until released.
 A clip is uploaded as ``tests/test_gui_scene.py`` uploads a file.
+
+The last test, marked ``gpu`` (left out unless ``-m gpu`` names it), tracks
+the real test clip through the page with the real tracker: it needs the
+video extra, the models (``EASYBITE_MODELS_DIR``) and the clip in
+``external/motion-spike/videos``, as ``tests/test_video_backend.py``'s last
+test does.
 """
 
 from __future__ import annotations
@@ -19,14 +25,16 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
 from nicegui import background_tasks, ui
 from nicegui.elements.upload_files import SmallFileUpload
 from nicegui.testing.user_simulation import user_simulation
 
-from conftest import button, choose, click, downloaded_names, open_track_file, set_number  # noqa: F401
+from conftest import button, choose, click, downloaded_names, open_track_file, runs, set_number, table  # noqa: F401
 from easybite.gui import app as gui_app
 from easybite.gui import tracking, videopanel
+from easybite.gui.state import GuiState, run_pose
 from easybite.gui.tracking import FITTING, TRACKING_CANCELLED, TRACKING_IN_PROGRESS
 from easybite.gui.video import CLIP_TYPES, safe_name
 from easybite.gui.videopanel import (BADGE, CANCEL_TRACKING, CLIP_FILE_UPLOAD, CLIP_TOO_LARGE, DOWNLOAD_LANDMARKS,
@@ -37,9 +45,15 @@ from easybite.video import backend
 from easybite.video.backend import NEEDS_EXTRA, Cancelled
 from easybite.video.bite import NO_BITE
 from easybite.video.io import read_landmarks, read_track, write_landmarks
+from easybite.video.report import row_cells, tracked_rows
+from easybite.video.run import tracked_prepared
+from easybite.video.search import search as tracked_search
 from video_fixtures import synthetic_track_file  # noqa: F401  (a fixture)
 from video_standins import parts_of_resting_arm, standard_raw, standard_sim
 
+ROOT = Path(__file__).resolve().parents[1]
+TEST_CLIP = ROOT / "external" / "motion-spike" / "videos" / "Eating-test.mp4"
+TEST_CLIP_LANDMARKS = ROOT / "tests" / "data" / "video" / "eating_test_landmarks.json"
 MISSING = ("The tracker's files are missing from /nowhere/models: sam-3d-body-dinov3/model.ckpt. "
            "Run 'easybite track-setup'.")
 
@@ -440,3 +454,42 @@ def test_the_interface_imports_no_tracker():
                           "print([m for m in ('torch','cv2','rtmlib','onnxruntime') if m in sys.modules])"],
                          capture_output=True, text=True, check=True).stdout
     assert out.strip() == "[]"
+
+
+# --- the test clip, on the GPU -----------------------------------------------------------------------------
+
+@pytest.mark.gpu
+async def test_the_test_clip_tracked_through_the_page(user, pages):    # needs the video extra, the models and the clip
+    pytest.importorskip("cv2")
+    assert TEST_CLIP.is_file(), f"the test clip is not in {TEST_CLIP.parent}"
+    await user.open("/")
+    assert clip_upload(user).enabled
+    await upload_clip(user, TEST_CLIP.name, TEST_CLIP.read_bytes())
+    (clip,) = files_in(server().folder)                     # the page works on an uploaded copy, never on the clip
+    assert clip.name == TEST_CLIP.name and clip.read_bytes() == TEST_CLIP.read_bytes()
+    await track(user, 115, "right")
+    await until(ended, timeout=900, what="the end of the tracking")
+    assert job().message == "" and job().track_path.name == "Eating-test.track.json"
+    await user.should_see(BADGE)
+    assert not clip.exists()
+    (page,) = pages
+    assert page.video.setup.track_path == job().track_path
+    # The tracker's landmarks agree with the committed ones as closely as tests/test_video_backend.py demands.
+    raw, fixture = page.video.setup.track.raw, read_landmarks(TEST_CLIP_LANDMARKS)
+    assert raw.detected.all() and len(raw.times_s) == len(fixture.times_s)
+    distance = np.concatenate([np.linalg.norm(raw.joints[name] - fixture.joints[name], axis=-1)
+                               for name in fixture.joints])
+    assert np.median(distance) <= 0.002
+    assert raw.stature_m == pytest.approx(fixture.stature_m, abs=0.001)
+    kept = read_landmarks(job().landmarks_path)
+    assert np.array_equal(kept.times_s, raw.times_s) and np.array_equal(kept.joints["mouth"], raw.joints["mouth"])
+    # A search from the page lists what `easybite search --track` lists for that track file (with the typed pose).
+    click(user, "Search for best poses")
+    await until(lambda: not runs().state.running, timeout=300, what="the end of the search")
+    theirs = tracked_prepared(read_track(job().track_path), utensil="spoon", hand_posture="clip", overrides=(),
+                              check_hand=True, mouth_time_s=None, load_time_s=None)
+    expected = [row_cells(label, r)
+                for label, r in tracked_rows(tracked_search(theirs, baseline=run_pose(GuiState().pose)))]
+    shown = table(user).rows
+    assert [row["label"] for row in shown] == [cells["pose"] for cells in expected]
+    assert [{key: row[key] for key in cells} for row, cells in zip(shown, expected)] == expected

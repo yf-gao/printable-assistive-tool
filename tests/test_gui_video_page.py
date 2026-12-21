@@ -22,6 +22,7 @@ import json
 import threading
 import time
 import zipfile
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -38,22 +39,23 @@ from easybite.gui.state import (RUN_IN_PROGRESS, GuiState, HolderState, holder_l
 from easybite.gui.video import (CANCELLED, VIDEO_COLUMNS, movement_frames, timeline, variant_title,
                                 video_first_to_watch, video_frames, video_playable, video_table_rows)
 from easybite.gui.videopage import IDLE_VIDEO_CAPTION, SEARCH_HINT_VIDEO
-from easybite.gui.videopanel import BADGE, CLEAR_VIDEO, HEADING, OPEN_TRACK, RESET_INSTANTS, TIMELINE
+from easybite.gui.videopanel import (BADGE, CLEAR_VIDEO, HEADING, OPEN_TRACK, RESET_INSTANTS, TIMELINE, TRACK,
+                                     TRACK_ARMS, TRACK_HEIGHT)
 from easybite.holder.assemble import HolderRequest
 from easybite.holder.output import HOLDER_ZIP, write_holder
 from easybite.holder.replay import CLEAR, CLEAR_NO_DISH, NO_MOVEMENT, NOT_BUILT
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import COLUMNS as LEVEL_1_COLUMNS
 from easybite.report import YOUR_POSE, pose_words
-from easybite.values import ConfigError
-from easybite.video.io import read_track
+from easybite.values import ConfigError, load_defaults
+from easybite.video.io import read_landmarks, read_track
 from easybite.video.commands import _status_line
 from easybite.video.optimize import joint_words, score_pose
 from easybite.video.report import (CLAIMS, REJECTED_NO_REPLAY, REPLAY_ADJUSTED, SEARCH_NOTE, holder_notes,
-                                   pose_from_video_result, row_cells, write_result)
+                                   pose_from_video_result, row_cells, tracked_rows, write_result)
 from easybite.video.run import tracked_holder, tracked_prepared
 from easybite.video.search import search as real_tracked_search
-from easybite.video.track import JUMPED
+from easybite.video.track import JUMPED, make_track, tracking_warnings
 from video_fixtures import left_track_file, synthetic_track_file, weak_track_file  # noqa: F401  (fixtures)
 from video_standins import KNOWN_POSE
 
@@ -1057,3 +1059,41 @@ async def test_tracking_warnings_are_on_the_page_once_with_a_holder_shown(user, 
     archive = zipfile.ZipFile(io.BytesIO((await user.download.next(timeout=30)).content))
     assert downloaded_names == [HOLDER_ZIP]
     assert jumped in archive.read("README.txt").decode("utf-8")      # the files still name it, as the command line's do
+
+
+# --- the test clip's landmarks (Task 9) ------------------------------------------------------------------
+
+TEST_CLIP_LANDMARKS = Path(__file__).resolve().parent / "data" / "video" / "eating_test_landmarks.json"
+
+
+@pytest.mark.slow
+async def test_the_test_clips_landmarks_through_the_page(user, pages):
+    # The committed landmarks of Eating-test.mp4, opened as a landmarks file: the page asks for the height and the arm,
+    # fits them in the background as `easybite track` does, opens the track, and its search lists the command line's
+    # rows (with the typed pose as `your pose`, which the page always scores beside the short list).
+    await user.open("/"); await open_track_file(user, TEST_CLIP_LANDMARKS)
+    (page,) = pages
+    await user.should_see(TEST_CLIP_LANDMARKS.name)                     # the dialog names the file
+    assert not page.video.active
+    set_number(user, TRACK_HEIGHT, 115); choose(user, TRACK_ARMS["right"]); click(user, TRACK)
+    await until(lambda: page.video.active, 120, "the fitted track to open")
+    job = gui_app._tracking.state
+    assert job.message == "" and job.landmarks_path is None and page.video.setup.track_path == job.track_path
+    assert job.track_path.name == "eating_test_landmarks.track.json"
+    await user.should_see(BADGE); await user.should_see("eating_test_landmarks.track.json")
+    click(user, "Search for best poses")
+    await finished()
+    defaults = load_defaults()
+    track = make_track(read_landmarks(TEST_CLIP_LANDMARKS), 115.0, "right", defaults)
+    theirs = tracked_prepared(track, utensil="spoon", hand_posture="clip", overrides=(), check_hand=True,
+                              mouth_time_s=None, load_time_s=None)
+    expected = [row_cells(label, r)
+                for label, r in tracked_rows(real_tracked_search(theirs, baseline=run_pose(GuiState().pose)))]
+    shown = table(user).rows
+    assert [row["label"] for row in shown] == [cells["pose"] for cells in expected]
+    assert [{key: row[key] for key in cells} for row, cells in zip(shown, expected)] == expected
+    assert [row["label"] for row in shown][:2] == [YOUR_POSE, "A"] and shown[1]["status"] == "feasible"
+    warnings = tracking_warnings(track, defaults)
+    assert warnings
+    for warning in warnings:
+        await user.should_see(warning)

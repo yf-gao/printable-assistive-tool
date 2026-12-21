@@ -9,7 +9,7 @@ This page describes every file you give easybite and every file it writes:
 - [the reference export](#the-reference-export) (the hand and the utensil at a pose, for your CAD tool),
 - [holder files](#holder-files) (what `easybite holder` and "Generate holder" write: the holder, the screw, a test piece and the numbers),
 - [the track file](#the-track-file) (what `easybite track` writes from a phone clip: how one person moved during one bite),
-- [the video result](#the-video-result) (what `easybite score --track` and `easybite search --track` write with `--out`).
+- [the video result](#the-video-result) (what `easybite score --track` and `easybite search --track` write with `--out`, and "Save report" in the interface's video mode).
 
 All of them are plain text, except the STL meshes. Files you write are
 [TOML](https://toml.io); files easybite writes for other programs are JSON.
@@ -844,6 +844,18 @@ what was weak in the tracking first and ends with the video claims (the
 `video` key above). A holder built without a clip has exactly the files it
 always had.
 
+In the interface's video mode (a track loaded, or the results of a run on a
+track shown), "Generate holder" builds the holder as `easybite holder
+--track` does, and "Download holder files" gives `easybite-holder.zip` with
+the same five files, made by the same code as `write_holder`'s
+(`holder.output.holder_zip`, given the video run's notes): `README.txt`
+with what was weak in the tracking, the replay's line, the `easybite score
+--track` command and the claims, and `holder.json` with `table_estimated`
+and `video`. The command in such a
+`README.txt` names the track file by its name (for example
+`eating_test_landmarks.track.json`), which is the name "Download track file"
+gives it.
+
 
 ## The track file
 
@@ -994,6 +1006,13 @@ FILE ... --out DIR` write three files into `DIR`:
 - `track.json`: a copy of the track file, byte for byte, so that the folder
   alone is enough to build a holder later
   (`easybite holder --result DIR/result.json --label A --out HOLDER`).
+
+In the interface's video mode, "Save report" gives these three files,
+written by the same function as `--out` (`video.report.write_result`), so
+they are the same bytes `easybite score --track` or `easybite search --track`
+writes for the same run; "Download track file" gives the track file itself,
+and "Download the tracker's landmarks" (after a clip was tracked on the page)
+the landmarks file `easybite track` writes beside its output.
 
 The same run writes the same bytes: keys are sorted, numbers are rounded to 6
 decimals except the six pose numbers, your own `--set` values and typed

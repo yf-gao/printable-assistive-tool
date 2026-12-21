@@ -116,6 +116,9 @@ axes** box hides them). Tick a condition (such as **Wrist fixed straight**) to s
 limit changes the movement; **edit values** lets you change its numbers,
 and **Save as my condition** keeps them. **Export reference file** and
 **Save report** save the files described in [docs/files.md](docs/files.md).
+The **VIDEO** group, under CONDITIONS, tracks a phone clip or opens a track
+file and then scores, searches and builds holders on the person's recorded
+movement (see "A holder from a phone clip" below).
 
 ## The same example from the command line
 
@@ -438,8 +441,10 @@ tracking runs without a graphics card, on a track file. It is new and has
 been tried on one clip only; on that clip no pose that fits the movement
 gave a holder that builds and clears the body. How to film, the commands,
 how to read what they print, and what the numbers do not tell you are in
-[docs/video.md](docs/video.md). The interface does not have the video
-feature yet; it is used from the command line.
+[docs/video.md](docs/video.md). The interface does the same in its
+**VIDEO** group: upload a clip or open a track file, then score, search,
+watch the recorded and the adjusted movement and build the holder
+("In the interface" in that page).
 
 ## What the measures mean
 

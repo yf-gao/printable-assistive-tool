@@ -1422,6 +1422,89 @@ replay's times did not then start at the clip's first usable instant). As on
 the committed landmarks, no pose that fits the movement gives a holder that
 builds and clears the body.
 
+## Video: the interface on the test clip
+
+The interface's video mode (`easybite gui`, the VIDEO group) on the test
+clip's committed landmarks, through NiceGUI's simulated user: the page, its
+server and its threads are the real ones, driven by a test instead of a
+browser. `tests/data/video/eating_test_landmarks.json` was opened with "Open
+a track file" as a landmarks file, fitted with "Height of the person" 115
+and "Right arm", and searched with the starting pose typed (0, 15, 20, 20,
+0, 0); a holder was generated for every listed pose, and pose A was scored
+after "use this pose". The test
+`test_the_test_clips_landmarks_through_the_page` (`tests/test_gui_video_page.py`,
+marked `slow`) asserts that the rows' cells equal those of the command
+line's code for the same track (`video.search.search` with the typed pose as
+the baseline, through `video.report.row_cells`) and that every tracking
+warning is on the page. What the page showed was printed by a throwaway
+test, not kept in the repository. Measured 2026-12-21 on the AMD Ryzen 9
+9900X.
+
+The fitting ran as a background job ("Fitting the movement") and opened
+`eating_test_landmarks.track.json`. The read-only groups showed Height 115,
+the right arm, Seat height 45, Table height 64.183159 and Distance to table
+edge 10; the time line ran from 0.133342 s to 7.366675 s in steps of
+0.033333 s, its markers labelled "load 1.27 s" and "mouth 4.77 s". The
+search's table:
+
+| pose | mouth gap mm (recorded / adjusted) | carry tilt deg, recorded (RMS / largest) | change deg (RMS / largest) | hand clearance mm | warnings | status |
+|---|---|---|---|---|---|---|
+| your pose | 94 / 0 | 54 / 59 | 4.6 / 15.9 | 5.48 | 1 | infeasible |
+| A | 16 / 0 | 27 / 42 | 1.4 / 7.9 | 4.63 | 1 | feasible |
+| B | 22 / 0 | 18 / 32 | 0.7 / 5.8 | 3.37 | 1 | infeasible |
+| C | 19 / 0 | 21 / 36 | 0.9 / 6.0 | 4.79 | 1 | infeasible |
+| D | 16 / 0 | 26 / 43 | 1.4 / 8.1 | 4.78 | 1 | infeasible |
+
+A to D are the short list of "Video: the search on the test clip" (the
+clip's hand posture), with the same reasons; `your pose` is the typed pose,
+which the page always scores beside the short list: "The utensil goes 15.42
+mm into the head at 0.23 s." A played first, its adjusted movement ("A,
+adjusted movement (changed by 1.4 degrees RMS)"). Every holder was refused,
+as from the command line ("Video: holders on the test clip"): A, your pose
+and D with the bridge 4.6, 4.6 and 4.4 mm into the model hand, B and C with
+2.7 and 2.9 mm. "Save report" gave `result.json`, `report.html` and
+`track.json`, and "Download track file" `eating_test_landmarks.track.json`.
+
+| step | first run | second run |
+|---|---|---|
+| "Track" pressed to the track opened | 9.1 s | 1.6 s |
+| the search | 17.0 s | 2.2 s |
+| the holder for A | 5.4 s | 1.5 s |
+| scoring pose A | 0.99 s | 0.08 s |
+
+The two runs were the same test, a few minutes apart; why the first was
+slower was not looked into (other work may have been running on the
+computer). The second matches the command line: the same search outside the
+page took 2.2 s with the typed pose as its baseline, 2.1 s without, and
+making the track 1.2 s.
+
+**Tracking from the page.** The regular tests track with a stand-in tracker
+(`tests/test_gui_tracking.py`). Once, on 2026-12-21, the real clip was
+tracked through the page with the real tracker:
+`test_the_test_clip_tracked_through_the_page`, marked `gpu`, which uploads
+`external/motion-spike/videos/Eating-test.mp4` through the simulated user
+(115 cm, right arm), waits for the job, and asserts that the uploaded copy
+is gone, that the opened track's landmarks are within the backend test's
+tolerance of the committed ones (every frame found, the same number of
+frames, median joint distance at most 2 mm, stature within 1 mm), that the
+landmarks file it kept is the tracker's, and that a search from the page
+lists the command line's rows for that track file. It passed in 222.74 s
+(tracking, fitting and the search together; the parts were not timed),
+with the owner's models folder (`EASYBITE_MODELS_DIR=results/video-models`)
+on the RTX 5070 Ti, which had only the desktop's use. The project's own
+environment has no video extra, so the test ran in a separate environment
+with the extra installed from uv's cache with the network off (`uv sync
+--extra video --offline --frozen` into a throwaway folder, removed
+afterwards). The test asserts and does not print, so its numbers are not
+recorded here. No `/tmp/easybite-video-*` folder was left after it.
+
+**Not seen.** Nobody has looked at the page in a browser. Not seen
+therefore: what Quasar's range sends when one thumb is dragged past the
+other (whether it pushes the other along or swaps them), the thumbs' labels
+during a drag (the server sets them, so they should change on release), the
+greyed "Upload a clip" button, the tracking progress bar, the dialog's
+layout and the badge's place.
+
 ## Video: tests with people
 
 The owner's three tests (spec 7.2.4 to 7.2.6), as `docs/video.md` ("Tests
