@@ -1,4 +1,4 @@
-"""What a page does in video mode: open a track file, draw its recorded bite, leave video mode again.
+"""What a page does in video mode: open a track file, draw its recorded bite, run it, watch it, leave video mode again.
 
 ``VideoPage`` belongs to one page (``app._Page``), as its setup does, and
 is called from the page's branch points: ``_Page.refresh`` hands over to
@@ -15,6 +15,15 @@ movement with the utensil at the typed pose, paused at the mouth instant
 (``IDLE_VIDEO_CAPTION``: it is not a result). The page's model is the one
 this run built (``prepared``); nothing else works on it but the band's
 placement, which reads only the hand's shape.
+
+``start`` hands a run of the track to the server's ``Runs``
+(``start_video``) on a ``Prepared`` of its own (``video.video_run``).
+``play`` draws the watched row of a video run, on whichever page shows it
+(a track loaded or not): the run's body at the table with no dish, the
+marker at its scoop point, and the row's recorded or adjusted movement
+(``variant``, which the switch under the 3D view changes), named in the
+caption. Another row watched, or another run's row, starts at its
+``default_variant``.
 """
 
 from __future__ import annotations
@@ -22,14 +31,20 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+from nicegui import ui
 
-from easybite.gui.state import FieldError
-from easybite.gui.video import VideoSetup, is_landmarks_file, locked_values, movement_frames, open_track, video_prepared
+from easybite.gui.state import FieldError, can_start, run_pose
+from easybite.gui.video import (VARIANTS, VideoSetup, default_variant, is_landmarks_file, locked_values,
+                                movement_frames, open_track, variant_title, video_frames, video_playable,
+                                video_prepared, video_run)
 from easybite.gui.videopanel import VideoGroup
-from easybite.video.optimize import Prepared
+from easybite.report import pose_words
+from easybite.values import ConfigError
+from easybite.video.optimize import Prepared, TrackedPoseResult
 
 IDLE_VIDEO_CAPTION = "The recorded movement with the utensil at the typed pose: not a result."
 LANDMARKS_NOT_YET = "This is a landmarks file, not a whole track: track it with 'easybite track' first."
+SEARCH_HINT_VIDEO = "A video search takes seconds to a few minutes. Cancel keeps nothing."
 
 
 class VideoPage:
@@ -40,6 +55,8 @@ class VideoPage:
         self.setup = VideoSetup()
         self.prepared: Prepared | None = None      # the run drawn, while a track is loaded
         self.group: VideoGroup | None = None
+        self.variant = "adjusted"                   # the movement played of the watched row: a key of VARIANTS
+        self._variant_of: TrackedPoseResult | None = None   # the row ``variant`` was chosen for
 
     @property
     def active(self) -> bool:
@@ -92,12 +109,7 @@ class VideoPage:
         try:
             prepared = video_prepared(self.setup, page.state)
         except FieldError as e:
-            self.group.clear_error()
-            if e.field == "utensil":
-                page.panel.show_error(e)
-            else:
-                page.panel.clear_errors()
-                self.group.show_error(str(e))
+            self._show_error(e)
             self.group.render(self.prepared)
             return False
         page.panel.clear_errors()
@@ -121,3 +133,82 @@ class VideoPage:
         self.group.render(prepared)
         page.update_band()
         return True
+
+    def _show_error(self, e: ConfigError) -> None:
+        """Show a mistake beside the UTENSIL group if it is the utensil's, else under the VIDEO group."""
+        self.group.clear_error()
+        if isinstance(e, FieldError) and e.field == "utensil":
+            self.page.panel.show_error(e)
+        else:
+            self.page.panel.clear_errors()
+            self.group.show_error(str(e))
+
+    # --- runs ----------------------------------------------------------------------------------------
+
+    def start(self, kind: str) -> None:
+        """Start a ``"score"`` or ``"search"`` of the track with the typed pose; say why not when it cannot start."""
+        page = self.page
+        allowed, message = can_start(page.runs.state)
+        if allowed:
+            try:
+                run = video_run(self.setup, page.state)
+            except ConfigError as e:
+                self._show_error(e)
+                allowed, message = False, f"Fix the setup first: {e}"
+            else:
+                allowed, message = page.runs.start_video(kind, run, run_pose(page.state.pose))
+        if not allowed:
+            ui.notify(message, type="warning")
+            page.results.show_message(message)
+            return
+        page.poll()
+
+    # --- watching ------------------------------------------------------------------------------------
+
+    def play(self) -> None:
+        """Draw the watched row of the video run shown, playing its movement ``variant``; or say why it cannot play.
+
+        The model drawn is one built for the page from the run's own setup
+        (``_Page._model``), never the run's ``Prepared``, which a thread may
+        be using.
+        """
+        page = self.page
+        run_state = page.runs.state
+        run, label = run_state.video, run_state.watching
+        r = dict(run_state.rows).get(label)
+        if run is None or r is None or run_state.cfg is None:
+            return
+        if r is not self._variant_of:
+            self.variant, self._variant_of = default_variant(r), r
+        cfg = run_state.cfg
+        sim = page._model(cfg)
+        sim.set_pose(r.pose)
+        page.view.rebuild(sim, cfg.person.arm)
+        page._in_run_view = True
+        page._set_shape(page._band_mesh())
+        page.view.show_dish({})
+        page.view.show_points([])
+        page.view.show_marker(run.prepared.track.bite.scoop_point_m)
+        page.playback.choices({}, 0)
+        if not video_playable(r):
+            track = run.prepared.track
+            mouth = int(np.argmin(np.abs(track.retarget.times_s - track.bite.mouth_time_s)))
+            page.view.show(sim.frame(track.retarget.Q[mouth]))
+            page.playback.variants(None)
+            page.playback.nothing(label, r.reason, pose_words(r.pose))
+            return
+        page.playback.variants(_movements(r), self.variant)
+        frames, times, phases = video_frames(sim, r, self.variant)
+        page.playback.load(variant_title(label, r, self.variant), frames, times, phases, "", pose=pose_words(r.pose))
+
+    def variant_chosen(self, variant: str) -> None:
+        """The switch under the 3D view chose ``variant``: play the watched row's movement of that name."""
+        if self.page.runs.state.video is None or variant not in VARIANTS:
+            return
+        self.variant = variant
+        self.play()
+
+
+def _movements(r: TrackedPoseResult) -> dict[str, str]:
+    """The movements ``r`` can play, by key with their names: the recorded one, and the adjusted one if it has one."""
+    return {v: v for v in VARIANTS if v == "recorded" or (r.Q_adjusted is not None and r.change is not None)}

@@ -12,6 +12,13 @@ holder" and "Download holder files" (only for a built holder of the watched
 pose), with the holder's outcome lines under them, and "Save report". What
 the user does is passed back to the page through the
 callbacks; nothing here starts or stops a run itself.
+
+A video run (``RunState.video`` set) is drawn with ``VIDEO_COLUMNS`` and
+``video_table_rows``, in the order its run gave (not sortable); its opened
+row lists the row's ``lines`` (the reason, both movements' numbers, the
+change and the warnings) under the pose's numbers, and has no tested
+points. A video search's progress is its steps in words. A video run has no
+ghost and no reference file: neither is shown for it.
 """
 
 from __future__ import annotations
@@ -22,6 +29,7 @@ from collections.abc import Callable
 from nicegui import events, ui
 
 from easybite.gui.state import HolderState, RunState, can_generate, holder_lines, is_playable, table_rows
+from easybite.gui.video import VIDEO_COLUMNS, video_table_rows
 from easybite.report import COLUMNS
 
 CANCEL = "Cancel"
@@ -33,6 +41,8 @@ DOWNLOAD_HOLDER = "Download holder files"
 HIT_CLASSES = "text-orange-10 font-bold"      # a replay hit: legible dark orange, unlike the error colour
 GHOST = "show second pose as ghost"
 PLACEHOLDER = "Score this pose or search for the best poses; the results appear here."
+SCORING = "Scoring this pose at every tested point"
+SCORING_VIDEO = "Scoring this pose along the tracked movement"
 _DEFAULT_SORT = "sort_order"
 
 _HEADER = r"""
@@ -44,7 +54,7 @@ _HEADER = r"""
 # Each row: a watch button (disabled for a row with nothing to play), the cells, and a button that opens the
 # tested points below it. A click on a row's cells watches it, as the watch button does (spec 5.13). The opened
 # part gives the pose's six numbers with "use this pose", which copies them into the POSE fields, then the
-# tested points; a click on a point watches that point.
+# tested points; a click on a point watches that point. A video row lists its lines there instead, one per line.
 _BODY = r"""
 <q-tr :props="props" :class="props.selected ? 'bg-blue-1' : ''">
   <q-td auto-width>
@@ -64,7 +74,8 @@ _BODY = r"""
       <q-btn outline dense no-caps size="sm" label="use this pose" style="white-space: nowrap; flex: none"
              @click="$parent.$emit('use', props.row.label)" />
     </div>
-    <table class="text-xs">
+    <div v-for="(line, i) in props.row.lines" :key="i" class="text-xs">{{ line }}</div>
+    <table v-if="!props.row.lines" class="text-xs">
       <tr><th class="text-left pr-3" v-for="col in props.cols" :key="col.name">
         {{ col.name === 'pose' ? 'tested point' : col.label }}</th></tr>
       <tr v-for="p in props.row.points" :key="p.index" class="cursor-pointer"
@@ -84,7 +95,14 @@ class ResultsTable(ui.table):
         fields = [column["field"] for column in self.columns]
         return [*super()._displayed_contents(only_visible=only_visible),
                 *(column["label"] for column in self.columns),
-                *(row.get(name) for row in self.rows for name in [*fields, "pose_words"])]
+                *(row.get(name) for row in self.rows for name in [*fields, "pose_words"]),
+                *(line for row in self.rows for line in row.get("lines", ()))]
+
+
+def _columns(video: bool) -> list[dict]:
+    """The table's columns: the terminal table's (not sortable) for a video run, else the report's (sortable)."""
+    return [{"name": key, "label": heading, "field": key, "sortable": not video, "align": "left"}
+            for key, heading in (VIDEO_COLUMNS if video else COLUMNS)]
 
 
 def elapsed_words(seconds: float) -> str:
@@ -111,8 +129,7 @@ class ResultsPanel:
             self.cancel_button = ui.button(CANCEL, on_click=on_cancel).props("flat dense no-caps")
         self.message = ui.label().classes("text-sm text-negative")
         self.placeholder = ui.label(PLACEHOLDER).classes("text-grey-7")
-        columns = [{"name": key, "label": heading, "field": key, "sortable": True, "align": "left"}
-                   for key, heading in COLUMNS]
+        columns = _columns(video=False)
         # rowsNumber puts the table in server mode: a click on a heading asks for the sort ("request"), and the rows
         # are sorted here by table_rows, so failed rows stay last and numbers sort as numbers.
         self.table = ResultsTable(rows=[], columns=columns, row_key="label", selection="single",
@@ -145,6 +162,8 @@ class ResultsPanel:
     # --- what the user does -------------------------------------------------------------------------
 
     def _sort_requested(self, e: events.GenericEventArguments) -> None:
+        if self._run.video is not None:
+            return                              # a video run keeps its run's order
         pagination = e.args.get("pagination", {}) if isinstance(e.args, dict) else {}
         self.sort_key = pagination.get("sortBy") or _DEFAULT_SORT
         self.descending = bool(pagination.get("descending")) and pagination.get("sortBy") is not None
@@ -177,10 +196,12 @@ class ResultsPanel:
         if run.kind == "search":
             self.progress.props(remove="indeterminate")
             self.progress.value = done / total if total else 0.0
-            self.progress_text.set_text(f"Scored {done} of {total} poses · {elapsed} elapsed")
+            counted = (f"Step {done} of {total}: {run.progress_words}" if run.video is not None
+                       else f"Scored {done} of {total} poses")
+            self.progress_text.set_text(f"{counted} · {elapsed} elapsed")
         else:
             self.progress.props("indeterminate")
-            self.progress_text.set_text(f"Scoring this pose at every tested point · {elapsed} elapsed")
+            self.progress_text.set_text(f"{SCORING_VIDEO if run.video is not None else SCORING} · {elapsed} elapsed")
         self.cancel_button.set_visibility(run.kind == "search")
 
     def render(self, run: RunState, notes: list[str], hs: HolderState | None = None) -> None:
@@ -194,6 +215,7 @@ class ResultsPanel:
         self._rows = list(run.rows)
         self.placeholder.set_visibility(not run.rows and not run.running)
         self.table.set_visibility(bool(run.rows))
+        self.table.columns = _columns(run.video is not None)
         self._show_rows()
         self.table.selected = [row for row in self.table.rows if row["label"] == run.watching]
         self.table.update()
@@ -218,18 +240,20 @@ class ResultsPanel:
         self._render_actions(self._run)
 
     def _show_rows(self) -> None:
-        rows = table_rows(self._rows, self.sort_key, self.descending)
+        video = self._run.video is not None
+        rows = video_table_rows(self._rows) if video else table_rows(self._rows, self.sort_key, self.descending)
         selected = {row["label"] for row in self.table.selected}
         self.table.rows = rows
         self.table.selected = [row for row in rows if row["label"] in selected]
-        self.table.pagination = {"rowsPerPage": 0, "sortBy": self.sort_key, "descending": self.descending,
-                                 "rowsNumber": len(rows)}
+        self.table.pagination = {"rowsPerPage": 0, "sortBy": None if video else self.sort_key,
+                                 "descending": False if video else self.descending, "rowsNumber": len(rows)}
         self.table.update()
 
     def _render_actions(self, run: RunState) -> None:
         results = dict(run.rows)
         watched = results.get(run.watching) if run.watching is not None else None
-        others = [label for label, r in run.rows if label != run.watching and is_playable(r)]
+        video = run.video is not None
+        others = [] if video else [label for label, r in run.rows if label != run.watching and is_playable(r)]
         self._quiet = True
         try:
             self.ghost_menu.set_options(others, value=run.ghost if run.ghost in others else None)
@@ -237,6 +261,8 @@ class ResultsPanel:
         finally:
             self._quiet = False
         self.actions.set_visibility(bool(run.rows))
+        for element in (self.ghost_box, self.ghost_menu, self.export_button):
+            element.set_visibility(not video)          # a video run has one movement and no reference file
         self.ghost_box.set_enabled(bool(others) and watched is not None)
         self.ghost_menu.set_enabled(bool(others) and watched is not None)
         hs = self._hs

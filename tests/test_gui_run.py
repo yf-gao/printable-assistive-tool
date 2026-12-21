@@ -24,9 +24,10 @@ from nicegui.testing.user_simulation import user_simulation
 
 import standins
 from holder_poses import BUILDS, ON_SKIN
-from conftest import _element, button, choose, click, edit, open_expansion, set_number, tick
+from conftest import (SMALL, _element, button, choose, click, downloaded_names, edit, open_expansion,  # noqa: F401
+                      runs, set_number, stand_ins, table, tick)
 from easybite.condition import load_condition, save_condition
-from easybite.evaluate import PoseResult, RunConfig, evaluate_pose
+from easybite.evaluate import RunConfig, evaluate_pose
 from easybite.gui import app as gui_app
 from easybite.gui.results import ResultsTable
 from easybite.gui.scene3d import IDLE_CAPTION, PALM_AXES
@@ -38,41 +39,9 @@ from easybite.holder.replay import Hit, Replay, movements_from_file
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import YOUR_POSE, pose_option, pose_words, result_cells, write_result_json
 from easybite.scene import SceneSetup
-from easybite.search import SearchSettings, search_settings
+from easybite.search import search_settings
 from easybite.search import search as real_search
 from easybite.values import ConfigError
-
-SMALL = SearchSettings(n_round1=8, n_round2=4, shortlist=3, workers=2)
-
-
-class StandIns:
-    """What the stand-ins were given and gave back; ``result`` and ``evaluator`` choose what they do."""
-
-    def __init__(self) -> None:
-        self.scored: list[tuple] = []           # (cfg, pose, sim) for each scored pose
-        self.results: list[PoseResult] = []
-        self.result = lambda cfg, pose: standins.played_evaluate(cfg, pose)
-        self.evaluator = standins.played_evaluate
-
-
-@pytest.fixture
-def stand_ins(monkeypatch):
-    s = StandIns()
-
-    def evaluate_pose_stand_in(cfg, pose, sim=None, *, stop_at_first_failure=False):
-        s.scored.append((cfg, pose, sim))
-        r = s.result(cfg, pose)
-        s.results.append(r)
-        return r
-
-    def search_stand_in(cfg, settings=None, **kwargs):
-        return real_search(cfg, SMALL, evaluate=s.evaluator, **kwargs)
-
-    monkeypatch.setattr(gui_app, "evaluate_pose", evaluate_pose_stand_in)
-    monkeypatch.setattr(gui_app, "search", search_stand_in)
-    yield s
-    assert multiprocessing.active_children() == []
-
 
 async def until(condition, timeout: float = 60.0, what: str = "the condition") -> None:
     """Let the page run until ``condition()`` holds."""
@@ -80,16 +49,6 @@ async def until(condition, timeout: float = 60.0, what: str = "the condition") -
     while not condition():
         assert time.monotonic() < deadline, f"{what} did not happen within {timeout:g} s"
         await asyncio.sleep(0.05)
-
-
-def runs() -> gui_app.Runs:
-    assert gui_app._runs is not None
-    return gui_app._runs
-
-
-def table(user) -> ResultsTable:
-    (found,) = user.find(kind=ResultsTable).elements
-    return found
 
 
 def labels(user) -> list[str]:
@@ -518,20 +477,6 @@ def holder_log(monkeypatch):
     monkeypatch.setattr(gui_app, "generate_holder", recording)
     yield log
     _GENERATED.clear()
-
-
-@pytest.fixture
-def downloaded_names(monkeypatch):
-    """The file names the page asked the browser to download, oldest first (the simulated user keeps only bytes)."""
-    names: list[str] = []
-    real = ui.download.content
-
-    def recording(content, filename=None, media_type=""):
-        names.append(filename)
-        real(content, filename, media_type)
-
-    monkeypatch.setattr(ui.download, "content", recording)
-    return names
 
 
 async def score_pose(user, pose: Pose = BUILDS) -> None:

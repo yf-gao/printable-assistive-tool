@@ -60,6 +60,13 @@ is its ``HolderState``.
 puts the page in video mode until "Clear video": ``refresh`` then hands over
 to the page's ``VideoPage``, which draws the track's recorded bite with the
 PERSON, CONDITIONS and DISH groups showing, read-only, what the track gives.
+In video mode the two run buttons start a video run (``Runs.start_video``):
+the track's ``score_pose`` or video ``search`` (reached through this
+module's names ``score_pose`` and ``tracked_search``) on a ``Prepared`` of
+its own. Whichever page shows a video run's results, ``VideoPage.play``
+draws its watched row, and its notes and report are the video ones
+(``video_notes``, ``video_report_files``); a video run has no tested points,
+no ghost and no reference file.
 """
 
 from __future__ import annotations
@@ -85,7 +92,9 @@ from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, H
                                 can_generate, can_play, can_start, clamp_dish, first_to_watch, frames_for, holder_shape,
                                 idle_posture, is_playable, playback_times, point_label, reference_zip, report_files,
                                 run_pose, to_config, to_holder_request)
-from easybite.gui.videopage import VideoPage
+from easybite.gui.video import (CANCELLED, VideoProgress, VideoRun, video_first_to_watch, video_notes, video_playable,
+                                video_report_files)
+from easybite.gui.videopage import SEARCH_HINT_VIDEO, VideoPage
 from easybite.holder.assemble import Holder, generate_holder
 from easybite.holder.output import HOLDER_ZIP, holder_zip
 from easybite.holder.replay import Replay, movements_from_file, replay
@@ -97,6 +106,10 @@ from easybite.search import SearchProgress, SearchResult, nondominated, search
 from easybite.solver import phase_at
 from easybite.utensil import KINDS
 from easybite.values import NOTICE, ConfigError, load_defaults
+from easybite.video.optimize import TrackedPoseResult, score_pose
+from easybite.video.report import tracked_rows
+from easybite.video.search import TrackedSearchResult
+from easybite.video.search import search as tracked_search
 
 TITLE = "easybite"
 OPEN_ADDRESS_WARNING = ("easybite: warning: the interface has no login; anyone who can reach {host}:{port} "
@@ -149,6 +162,20 @@ def _search(cfg: RunConfig, pose: Pose, progress, cancel: threading.Event) -> Se
     return search(cfg, baseline=pose, progress=progress, cancel=cancel)
 
 
+def _video_score(run: VideoRun, pose: Pose) -> TrackedPoseResult:
+    """Score ``pose`` on ``run``'s track as ``easybite score --track`` does, on the run's own ``Prepared``."""
+    return score_pose(run.prepared, pose)
+
+
+def _video_search(run: VideoRun, pose: Pose, progress, cancel: threading.Event) -> TrackedSearchResult | None:
+    """Search ``run``'s track with the typed pose as the baseline, as ``easybite search --track`` does.
+
+    Each step of progress is handed to ``progress`` as a ``VideoProgress``. ``None`` when cancelled.
+    """
+    return tracked_search(run.prepared, baseline=pose, cancel=cancel,
+                          progress=lambda done, total, words: progress(VideoProgress(done, total, words)))
+
+
 def _generate(cfg: RunConfig, label: str, r: PoseResult, request) -> tuple[Holder, Replay | None, object]:
     """Build the holder for ``r``'s pose with ``cfg`` and, if built, replay ``r``'s movements with it attached.
 
@@ -173,7 +200,7 @@ class Runs:
     def __init__(self) -> None:
         self.state = RunState()
         self.version = 0
-        self._events: queue.Queue[SearchProgress] = queue.Queue()
+        self._events: queue.Queue[SearchProgress | VideoProgress] = queue.Queue()
         self._cancel = threading.Event()
         self._idle = threading.Event()          # set while no worker thread is running
         self._idle.set()
@@ -195,18 +222,32 @@ class Runs:
             run_files(cfg)
         except ConfigError as e:
             return False, f"Fix the setup first: {e}"
+        self._begin(kind, cfg, pose, None)
+        return True, ""
+
+    def start_video(self, kind: str, run: VideoRun, pose: Pose) -> tuple[bool, str]:
+        """Start a ``"score"`` or a ``"search"`` of ``pose`` on ``run``'s track; ``(False, why)`` while another runs.
+
+        ``video_run`` has already checked the files a saved result keeps.
+        """
+        allowed, message = can_start(self.state)
+        if not allowed:
+            return allowed, message
+        self._begin(kind, run.prepared.cfg, pose, run)
+        return True, ""
+
+    def _begin(self, kind: str, cfg: RunConfig, pose: Pose, video: VideoRun | None) -> None:
         self.state = RunState(running=True, kind=kind, cfg=cfg, started_at=time.monotonic(),
-                              progress=(0, 1 if kind == "score" else 0))
+                              progress=(0, 1 if kind == "score" else 0), video=video)
         self._events, self._cancel = queue.Queue(), threading.Event()
         self._rounds, self._baseline, self._tried = 0, None, []
         self._pose = pose
         self._idle.clear()
         self.version += 1
-        background_tasks.create(self._work(kind, cfg, pose), name="easybite run")
-        return True, ""
+        background_tasks.create(self._work(kind, cfg, pose, video), name="easybite run")
 
     def cancel(self) -> None:
-        """Stop a search early; its result is built from the poses that finished."""
+        """Stop a search early; its result is built from the poses that finished (a video search keeps none)."""
         self._cancel.set()
 
     async def stop(self) -> None:
@@ -222,10 +263,15 @@ class Runs:
         finally:
             self._idle.set()
 
-    async def _work(self, kind: str, cfg: RunConfig, pose: Pose) -> None:
+    async def _work(self, kind: str, cfg: RunConfig, pose: Pose, video: VideoRun | None) -> None:
         try:
             try:
-                if kind == "score":
+                if video is not None and kind == "score":
+                    result = await threads.io_bound(self._in_thread, _video_score, video, pose)
+                elif video is not None:
+                    result = await threads.io_bound(self._in_thread, _video_search, video, pose, self._events.put,
+                                                    self._cancel)
+                elif kind == "score":
                     result = await threads.io_bound(self._in_thread, _score, cfg, pose)
                 else:
                     result = await threads.io_bound(self._in_thread, _search, cfg, pose, self._events.put,
@@ -237,12 +283,12 @@ class Runs:
             else:
                 self._finish(result, "")
         except Exception as e:      # noqa: BLE001 - _finish itself failed: the run must still end
-            self.state = RunState(kind=kind, cfg=cfg,
+            self.state = RunState(kind=kind, cfg=cfg, video=video,
                                   message=f"The run failed while its results were taken: {type(e).__name__}: {e}")
             self.version += 1
 
     def drain(self) -> None:
-        """Take the search's progress off the queue: the counts, and the rows found so far."""
+        """Take the search's progress off the queue: the counts, and the rows found so far (a video search's words)."""
         changed = False
         while True:
             try:
@@ -250,6 +296,9 @@ class Runs:
             except queue.Empty:
                 break
             changed = True
+            if isinstance(p, VideoProgress):
+                self.state.progress, self.state.progress_words = (p.done, p.total), p.words
+                continue
             self._rounds = self._rounds or p.total
             self.state.progress = (p.done, p.total)
             r = p.latest
@@ -260,15 +309,21 @@ class Runs:
             else:
                 self._tried.append(r)
         if changed and self.state.running:
-            front = {id(r) for r in nondominated(self._tried)}
-            self.state.rows = ([(YOUR_POSE, self._baseline)] if self._baseline is not None else []) + \
-                [(f"tried {i + 1}", r) for i, r in enumerate(self._tried) if id(r) in front]
+            if self.state.video is None:            # a video search shows no rows before its end
+                front = {id(r) for r in nondominated(self._tried)}
+                self.state.rows = ([(YOUR_POSE, self._baseline)] if self._baseline is not None else []) + \
+                    [(f"tried {i + 1}", r) for i, r in enumerate(self._tried) if id(r) in front]
             self.version += 1
 
-    def _finish(self, result: PoseResult | SearchResult | None, message: str) -> None:
+    def _finish(self, result: PoseResult | SearchResult | TrackedPoseResult | TrackedSearchResult | None,
+                message: str) -> None:
         self.drain()
         state = self.state
         state.running, state.message = False, message
+        if state.video is not None:
+            _finish_video(state, result)
+            self.version += 1
+            return
         if isinstance(result, SearchResult):
             labeled = search_rows(result)
             state.rows = [(label, r) for label, r, _ in labeled]
@@ -283,6 +338,25 @@ class Runs:
                                                             None)
         state.ghost, state.point_index = None, _first_playable_point(dict(state.rows).get(state.watching))
         self.version += 1
+
+
+def _finish_video(state: RunState, result: TrackedPoseResult | TrackedSearchResult | None) -> None:
+    """Take a video run's result into ``state``: its rows, the search's message, the row to watch first.
+
+    A search's rows are the command line's (``tracked_rows``), in its own
+    order; a score's is the typed pose's. No result is a failure (its
+    message already set) or, for a search, a cancel, which keeps nothing.
+    """
+    if isinstance(result, TrackedSearchResult):
+        state.rows, state.caveat = tracked_rows(result), result.message
+    elif isinstance(result, TrackedPoseResult):
+        state.rows, state.progress = [(YOUR_POSE, result)], (1, 1)
+    else:
+        state.rows = []
+        if state.kind == "search" and not state.message:
+            state.message = CANCELLED
+    state.watching = video_first_to_watch(state.rows)
+    state.ghost, state.point_index = None, 0
 
 
 def _first_playable_point(r: PoseResult | None) -> int:
@@ -324,7 +398,8 @@ class _Page:
             with ui.column().classes("grow min-w-0 gap-4"):
                 with ui.card().classes("w-full p-1"):
                     self.view = SceneView(on_dish_moved=self.dish_moved, on_point_clicked=self.dot_clicked)
-                    self.playback = Playback(self.view, on_point_chosen=self.point_chosen)
+                    self.playback = Playback(self.view, on_point_chosen=self.point_chosen,
+                                             on_variant_chosen=self.video.variant_chosen)
                 with ui.card().classes("w-full"):
                     ui.label("RESULTS").classes("text-xs font-bold tracking-wider text-grey-8")
                     self.results = ResultsPanel(on_watch=self.watch, on_point=self.watch_point,
@@ -352,6 +427,7 @@ class _Page:
         While a track is loaded, the track's run is drawn instead (``VideoPage.refresh``).
         Returns whether the setup was drawn.
         """
+        self.panel.search_hint.set_text(SEARCH_HINT_VIDEO if self.video.active else SEARCH_HINT)
         if self.video.active:
             return self.video.refresh()
         self.panel.lock(None)
@@ -455,7 +531,12 @@ class _Page:
     # --- runs ----------------------------------------------------------------------------------------
 
     def start(self, kind: str) -> None:
-        """Start a ``"score"`` or ``"search"`` of the setup and pose shown; say why not when it cannot start."""
+        """Start a ``"score"`` or ``"search"`` of the setup and pose shown; say why not when it cannot start.
+
+        While a track is loaded, the track's run is started instead (``VideoPage.start``).
+        """
+        if self.video.active:
+            return self.video.start(kind)
         allowed, message = can_start(self.runs.state)
         if allowed:
             try:
@@ -494,6 +575,8 @@ class _Page:
         self.results.render(run_state, self._notes(run_state), self.hs)
 
     def _notes(self, run_state: RunState) -> list[str]:
+        if run_state.video is not None:
+            return video_notes(run_state.video, run_state.kind == "search")
         if run_state.cfg is None:
             return []
         try:
@@ -556,6 +639,8 @@ class _Page:
 
     async def _reference(self) -> dict[str, bytes]:
         run_state = self.runs.state
+        if run_state.video is not None:
+            raise ConfigError("a video run has no reference file to export")
         r = dict(run_state.rows).get(run_state.watching)
         if r is None or r.status != "feasible" or run_state.cfg is None:
             raise ConfigError("watch a pose for which a movement was found at every point to export it")
@@ -576,6 +661,9 @@ class _Page:
         run_state = self.runs.state
         if not run_state.rows or run_state.cfg is None:
             raise ConfigError("there is nothing to save yet")
+        if run_state.video is not None:
+            return await threads.io_bound(video_report_files, run_state.video, list(run_state.rows),
+                                          run_state.kind == "search")
         return await threads.io_bound(report_files, run_state.cfg, list(run_state.rows), run_state.extra)
 
     def use_pose(self, label: str) -> None:
@@ -592,12 +680,13 @@ class _Page:
     def watch(self, label: str) -> None:
         """Play the row ``label`` (a row with nothing to play is never watched)."""
         run_state = self.runs.state
+        video = run_state.video is not None
         r = dict(run_state.rows).get(label)
-        if r is None or not is_playable(r):
+        if r is None or not (video_playable(r) if video else is_playable(r)):
             return
         if label != run_state.watching:
             run_state.watching = label
-            run_state.point_index = _first_playable_point(r)
+            run_state.point_index = 0 if video else _first_playable_point(r)     # a video run has no tested points
             if run_state.ghost == label:
                 run_state.ghost = None
         self._render(run_state)
@@ -606,6 +695,8 @@ class _Page:
     def watch_point(self, label: str, index: int) -> None:
         """Play tested point ``index`` of the row ``label``."""
         run_state = self.runs.state
+        if run_state.video is not None:
+            return                              # a video run has no tested points
         r = dict(run_state.rows).get(label)
         if r is None or not is_playable(r) or not 0 <= index < len(r.points):
             return
@@ -621,6 +712,8 @@ class _Page:
     def dot_clicked(self, dot: int) -> None:
         """A dot was clicked while a pose is watched: play that position with the dish being played."""
         run_state = self.runs.state
+        if run_state.video is not None:
+            return                              # a video run draws no dots
         r = dict(run_state.rows).get(run_state.watching)
         if r is None or not r.points:
             return
@@ -645,8 +738,13 @@ class _Page:
         return [p for p in r.points if p.dish == point.dish].index(point)
 
     def play(self) -> None:
-        """Draw the watched pose's chosen point, playing its bite, with the ghost if one is chosen."""
+        """Draw the watched pose's chosen point, playing its bite, with the ghost if one is chosen.
+
+        A video run's watched row is drawn by ``VideoPage.play``.
+        """
         run_state = self.runs.state
+        if run_state.video is not None:
+            return self.video.play()
         rows = dict(run_state.rows)
         r = rows.get(run_state.watching)
         if r is None or run_state.cfg is None or not r.points:
@@ -665,6 +763,7 @@ class _Page:
         outcomes = {self._dot_of(r, p): p.bite.outcome for p in r.points if p.dish == point.dish}
         self.view.show_points(positions, [outcomes.get(k, "untested") for k in range(len(positions))])
         self.playback.choices({i: point_label(p, r.points) for i, p in enumerate(r.points)}, index)
+        self.playback.variants(None)            # one movement per point: no recorded or adjusted to choose
         title = f"{run_state.watching}, {point_label(point, r.points)}"
         if not can_play(point):
             self.view.show(sim.frame(idle_posture(sim, run_defaults(cfg))))

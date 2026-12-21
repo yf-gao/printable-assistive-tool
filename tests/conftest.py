@@ -11,6 +11,7 @@ from easybite.threads import one_numerical_thread
 
 one_numerical_thread()      # before the imports below load the numerical libraries
 
+import multiprocessing
 import os
 import re
 import tomllib
@@ -20,11 +21,18 @@ from pathlib import Path
 import numpy as np
 import pytest
 import trimesh
+from nicegui import ui
 
+import standins
 from easybite.condition import JOINTS, apply_conditions, load_condition
+from easybite.evaluate import PoseResult
+from easybite.gui import app as gui_app
+from easybite.gui.results import ResultsTable
 from easybite.person import Person
 from easybite.pose import Pose
 from easybite.scene import SceneSetup
+from easybite.search import SearchSettings
+from easybite.search import search as real_search
 from easybite.utensil import example_utensil
 from easybite.values import load_defaults, with_overrides
 
@@ -444,3 +452,61 @@ async def open_track_file(user, path: Path) -> None:
     with user:
         await upload.handle_uploads([SmallFileUpload(path.name, "application/json", path.read_bytes())])
     await asyncio.gather(*(background_tasks.running_tasks - before))     # the upload is handled in the background
+
+
+# --- the page's runs, through NiceGUI's ``user`` fixture ------------------------------------------------
+
+SMALL = SearchSettings(n_round1=8, n_round2=4, shortlist=3, workers=2)
+
+
+class StandIns:
+    """What the stand-ins were given and gave back; ``result`` and ``evaluator`` choose what they do."""
+
+    def __init__(self) -> None:
+        self.scored: list[tuple] = []           # (cfg, pose, sim) for each scored pose
+        self.results: list[PoseResult] = []
+        self.result = lambda cfg, pose: standins.played_evaluate(cfg, pose)
+        self.evaluator = standins.played_evaluate
+
+
+@pytest.fixture
+def stand_ins(monkeypatch):
+    s = StandIns()
+
+    def evaluate_pose_stand_in(cfg, pose, sim=None, *, stop_at_first_failure=False):
+        s.scored.append((cfg, pose, sim))
+        r = s.result(cfg, pose)
+        s.results.append(r)
+        return r
+
+    def search_stand_in(cfg, settings=None, **kwargs):
+        return real_search(cfg, SMALL, evaluate=s.evaluator, **kwargs)
+
+    monkeypatch.setattr(gui_app, "evaluate_pose", evaluate_pose_stand_in)
+    monkeypatch.setattr(gui_app, "search", search_stand_in)
+    yield s
+    assert multiprocessing.active_children() == []
+
+
+def runs() -> gui_app.Runs:
+    assert gui_app._runs is not None
+    return gui_app._runs
+
+
+def table(user) -> ResultsTable:
+    (found,) = user.find(kind=ResultsTable).elements
+    return found
+
+
+@pytest.fixture
+def downloaded_names(monkeypatch):
+    """The file names the page asked the browser to download, oldest first (the simulated user keeps only bytes)."""
+    names: list[str] = []
+    real = ui.download.content
+
+    def recording(content, filename=None, media_type=""):
+        names.append(filename)
+        real(content, filename, media_type)
+
+    monkeypatch.setattr(ui.download, "content", recording)
+    return names

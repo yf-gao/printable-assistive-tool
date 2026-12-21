@@ -439,3 +439,21 @@ def test_can_generate():
     assert can_generate(RunState(rows=[("A", feas)], watching="A"), HolderState())
     assert not can_generate(RunState(rows=[("A", feas)], watching="A"), HolderState(running=True))
     assert not can_generate(RunState(rows=[("A", feas)]), HolderState())                     # nothing watched
+
+
+# --- a video run in the results area (video interface, Task 5) ----------------------------------------
+
+def test_a_video_run_has_the_terminal_tables_columns_unsorted_and_a_run_of_the_setup_the_reports():
+    from easybite.gui import results
+    from easybite.gui.video import VIDEO_COLUMNS
+    video, level_1 = results._columns(video=True), results._columns(video=False)
+    assert [(c["field"], c["label"]) for c in video] == list(VIDEO_COLUMNS) and not any(c["sortable"] for c in video)
+    assert [(c["field"], c["label"]) for c in level_1] == list(COLUMNS) and all(c["sortable"] for c in level_1)
+
+
+def test_an_opened_video_row_lists_its_lines_under_the_pose_numbers_and_no_tested_points():
+    from easybite.gui import results
+    opened = results._BODY.split('v-show="props.expand"')[1]
+    assert opened.index("props.row.pose_words") < opened.index('v-for="(line, i) in props.row.lines"')
+    assert '<table v-if="!props.row.lines"' in opened          # a row of the setup has no lines: its points show
+    assert "lines" not in table_rows([("A", played_pose("feasible"))])[0]
