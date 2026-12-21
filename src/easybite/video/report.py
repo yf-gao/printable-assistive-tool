@@ -64,6 +64,9 @@ RESULT_FILE, REPORT_FILE = "result.json", "report.html"      # the names cli.RES
 MODE = "video"
 HEADINGS = ("pose", "mouth gap mm (recorded / adjusted)", "carry tilt deg, recorded (RMS / largest)",
             "change deg (RMS / largest)", "hand clearance mm", "status")
+# Each column's key, as a page names it, with its heading.
+COLUMNS: tuple[tuple[str, str], ...] = tuple(zip(("pose", "mouth_gap", "carry_tilt", "change", "hand_clearance",
+                                                  "status"), HEADINGS))
 STATUS_WORDS = {"feasible": "feasible", "needs_adjustment": "needs adjustment", "infeasible": "infeasible",
                 "rejected": "rejected"}
 _FROM_THE_TRACK = ("body.", "hand_posture")     # override keys tracked_config takes from the track, not the user
@@ -87,6 +90,11 @@ def _cells(label: str, r: TrackedPoseResult) -> list[str]:
     return [label, f"{rec.mouth_gap_mm:.0f} / {adj.mouth_gap_mm:.0f}",
             f"{rec.carry_rms_tilt_deg:.0f} / {rec.carry_max_tilt_deg:.0f}",
             f"{r.change.rms_deg:.1f} / {r.change.max_deg:.1f}", f"{down(rec.clearance_mm['hand']):.2f}", status]
+
+
+def row_cells(label: str, r: TrackedPoseResult) -> dict[str, str]:
+    """The row of ``r`` as the terminal table has it, one cell per ``COLUMNS`` key, in that order."""
+    return dict(zip((key for key, _ in COLUMNS), _cells(label, r)))
 
 
 def _clearance(d_mm: float) -> str:
@@ -120,7 +128,7 @@ def _change_words(r: TrackedPoseResult) -> str:
             f"({ch.max_joint.replace('_', ' ')} at {ch.max_time_s:.1f} s)")
 
 
-def _pose_lines(label: str, r: TrackedPoseResult) -> list[str]:
+def pose_lines(label: str, r: TrackedPoseResult) -> list[str]:
     """Under the table: the pose's six numbers and option, its reason, both sets of numbers and its warnings."""
     lines = [f"{label}: {pose_words_rounded(r.pose)}", f"  {pose_option(r.pose)}", f"  {r.reason}"]
     if r.recorded is not None and r.adjusted is not None and r.change is not None:
@@ -153,7 +161,7 @@ def terminal_table(rows: Sequence[tuple[str, TrackedPoseResult]], tracking: Sequ
     if searched:
         lines += ["", SEARCH_NOTE]
     for label, r in rows:
-        lines += ["", *_pose_lines(label, r)]
+        lines += ["", *pose_lines(label, r)]
     if tracking:
         lines += ["", *tracking_block(tracking)]
     return "\n".join([*lines, "", NOTICE, *CLAIMS])

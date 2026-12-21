@@ -20,22 +20,45 @@ it. ``locked_values`` are the numbers of the setup a track decides, shown
 greyed; ``timeline`` is the movement's span and the bite's two instants.
 ``VideoProgress`` is what the tracker says of its progress.
 
+Once a video run has results: ``video_table_rows`` are the results table's
+rows, every number through the terminal table's own cells
+(``video.report.row_cells``), with a ``VIDEO_COLUMNS`` count of warnings;
+``video_first_to_watch`` picks the row that plays first. A watched row plays
+its recorded or its adjusted movement (``VARIANTS``, ``default_variant``),
+sampled for playback in the clip's time by ``video_frames`` (any movement by
+``movement_frames``) and named by ``variant_title``. ``video_notes`` are the
+sentences shown with every video result, ``video_report_files`` the three
+files the command line's ``--out`` writes, and ``video_generate`` a holder
+on a model of its own with what its files and the page say about it.
+
 Lengths are in centimetres, times in seconds, as the field names say.
 """
 
 from __future__ import annotations
 
 import json
+import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from easybite.evaluate import run_files
-from easybite.gui.state import _UNSAFE, MAX_NAME_CHARS, FieldError, GuiState, _check_utensil
+from easybite.gui.state import (_UNSAFE, MAX_NAME_CHARS, PLAYBACK_FPS, FieldError, GuiState, _check_utensil,
+                                holder_shape, playback_times)
+from easybite.holder.assemble import Holder, HolderRequest
+from easybite.holder.replay import Replay
+from easybite.model import SimModel
+from easybite.pose import Pose
+from easybite.report import pose_words
 from easybite.values import ConfigError
 from easybite.video.bite import NO_BITE, NO_TIME_BEFORE_MOUTH
 from easybite.video.io import read_track
-from easybite.video.optimize import Prepared
-from easybite.video.run import tracked_prepared
+from easybite.video.optimize import Prepared, TrackedPoseResult, prepare
+from easybite.video.report import CLAIMS, COLUMNS, SEARCH_NOTE, holder_notes, pose_lines, row_cells, write_result
+from easybite.video.run import tracked_holder, tracked_prepared
+from easybite.video.track import tracking_warnings
 from easybite.video.types import Track
 
 MAX_CLIP_BYTES = 150_000_000            # an uploaded clip
@@ -44,6 +67,11 @@ TRACK_TYPES = (".json",)
 HAND_POSTURES = {"clip": "From the clip", "default": "Default"}
 # The start of NO_TIME_BEFORE_MOUTH, before its first number: the sentence as raised has its numbers filled in.
 _NO_TIME_BEFORE_MOUTH_START = NO_TIME_BEFORE_MOUTH.split("{", 1)[0]
+# The results table's columns: the terminal table's, with how many warnings a pose has before its status.
+VIDEO_COLUMNS: tuple[tuple[str, str], ...] = (*COLUMNS[:-1], ("warnings", "warnings"), COLUMNS[-1])
+VARIANTS = ("recorded", "adjusted")
+CANCELLED = "The search was cancelled; a cancelled video search keeps no results."
+_TIME_EPS = 1e-9
 
 
 @dataclass
@@ -177,3 +205,125 @@ def timeline(prepared: Prepared) -> Timeline:
     times, bite = prepared.track.retarget.times_s, prepared.track.bite
     return Timeline(start_s=float(times[0]), end_s=float(times[-1]), step_s=float(times[1] - times[0]),
                     load_s=float(bite.load_time_s), mouth_s=float(bite.mouth_time_s))
+
+
+# --- a video run's results ------------------------------------------------------------------------------------
+
+def video_playable(r: TrackedPoseResult) -> bool:
+    """Whether a row can be watched: any pose but a rejected one, which has no movement to show the utensil on."""
+    return r.status != "rejected"
+
+
+def video_first_to_watch(rows: Sequence[tuple[str, TrackedPoseResult]]) -> str | None:
+    """The label of the first feasible row in the order given (the search's own), else of the first playable one."""
+    for wanted in (lambda r: r.status == "feasible", video_playable):
+        label = next((label for label, r in rows if wanted(r)), None)
+        if label is not None:
+            return label
+    return None
+
+
+def default_variant(r: TrackedPoseResult) -> str:
+    """The movement a watched row plays first: the adjusted one when the pose has one, else the recorded one."""
+    return "adjusted" if video_playable(r) and r.Q_adjusted is not None else "recorded"
+
+
+def video_table_rows(rows: Sequence[tuple[str, TrackedPoseResult]]) -> list[dict]:
+    """The results table's rows, in the order given: the terminal table's cells of each (``row_cells``), and more.
+
+    Each row also holds its ``label``; ``warnings``, how many warnings the
+    pose has (empty for none); whether it can be watched (``playable``);
+    ``exportable`` (never: a video run has no reference file) and ``points``
+    (none: a video run has one movement); its six pose numbers in words
+    (``report.pose_words``); and ``lines``, what the opened row says: the
+    reason, then the recorded, adjusted and change lines of the terminal's
+    ``pose_lines``, then the warnings.
+    """
+    out = []
+    for label, r in rows:
+        # pose_lines gives the label's line, the option and the reason first; the rest are indented, warnings dashed.
+        lines = [r.reason, *(line.removeprefix("  ").removeprefix("- ") for line in pose_lines(label, r)[3:])]
+        out.append({**row_cells(label, r), "warnings": str(len(r.warnings)) if r.warnings else "", "label": label,
+                    "playable": video_playable(r), "exportable": False, "pose_words": pose_words(r.pose),
+                    "points": [], "lines": lines})
+    return out
+
+
+def movement_frames(sim: SimModel, times_s: np.ndarray, Q: np.ndarray, phases: Sequence[str],
+                    fps: int = PLAYBACK_FPS) -> tuple[list[dict], list[float], list[str]]:
+    """A movement on the grid ``times_s`` (postures ``Q``, ``phases``) as drawing frames every ``1/fps`` s.
+
+    The instants run from the first instant of ``times_s`` to its last, in the
+    clip's time; each joint angle is interpolated linearly between grid
+    instants, and each instant takes the phase of the last grid instant at or
+    before it. Returns the frames (``SimModel.frame``), their instants and
+    their phases. The utensil is drawn at the pose set on ``sim``.
+    """
+    grid = np.asarray(times_s, dtype=float)
+    Q = np.asarray(Q, dtype=float)
+    times = float(grid[0]) + playback_times(float(grid[-1] - grid[0]), fps)
+    times[-1] = float(grid[-1])
+    postures = np.column_stack([np.interp(times, grid, Q[:, j]) for j in range(Q.shape[1])])
+    before = np.searchsorted(grid, times + _TIME_EPS, side="right") - 1
+    return [sim.frame(q) for q in postures], [float(t) for t in times], [phases[i] for i in before]
+
+
+def video_frames(sim: SimModel, r: TrackedPoseResult, variant: str) -> tuple[list[dict], list[float], list[str]]:
+    """``r``'s recorded or adjusted movement (``variant``) as ``movement_frames``, with ``r``'s pose set on ``sim``.
+
+    A rejected pose has no movement to play, and a pose with no adjusted
+    movement none of that variant: ``ValueError``, as for a variant not in
+    ``VARIANTS``.
+    """
+    if variant not in VARIANTS:
+        raise ValueError(f"the movement is one of {', '.join(VARIANTS)}, got {variant!r}")
+    Q = r.Q_recorded if variant == "recorded" else r.Q_adjusted
+    if not video_playable(r) or Q is None:
+        raise ValueError(f"this pose has no {variant} movement to play")
+    sim.set_pose(r.pose)
+    return movement_frames(sim, r.times_s, Q, r.phases)
+
+
+def variant_title(label: str, r: TrackedPoseResult, variant: str) -> str:
+    """What the caption says is playing: the row's label and which movement, the adjusted one with its change.
+
+    ``ValueError`` for the adjusted movement of a pose without one, and for a
+    variant not in ``VARIANTS``.
+    """
+    if variant == "recorded":
+        return f"{label}, recorded movement"
+    if variant != "adjusted" or r.change is None:
+        raise ValueError(f"this pose has no {variant} movement")
+    return f"{label}, adjusted movement (changed by {r.change.rms_deg:.1f} degrees RMS)"
+
+
+def video_notes(run: VideoRun, searched: bool) -> list[str]:
+    """The sentences shown with every video result: what was weak in the tracking, a search's note, the claims."""
+    tracking = tracking_warnings(run.prepared.track, run.prepared.defaults)
+    return [*tracking, *([SEARCH_NOTE] if searched else []), *CLAIMS]
+
+
+def video_report_files(run: VideoRun, rows: Sequence[tuple[str, TrackedPoseResult]],
+                       searched: bool) -> dict[str, bytes]:
+    """The three files the command line's ``--out`` writes for ``rows`` (``write_result``), by file name."""
+    with tempfile.TemporaryDirectory() as tmp:
+        paths = write_result(Path(tmp), run.prepared, rows, track_path=run.track_path, hand_posture=run.hand_posture,
+                             mouth_time_s=run.mouth_time_s, load_time_s=run.load_time_s, searched=searched)
+        return {path.name: path.read_bytes() for path in paths}
+
+
+def video_generate(run: VideoRun, pose: Pose, request: HolderRequest
+                   ) -> tuple[Holder, Replay | None, object, dict]:
+    """The holder for ``pose`` on ``run``, built as the command line's ``holder --track`` builds it.
+
+    The work is done on a new ``Prepared`` of ``run``'s track and run, never on
+    ``run.prepared``. Returns the holder, its replay on the adjusted movement
+    (``None`` when there was none), the mesh to draw (``holder_shape``, ``None``
+    when not built) and the notes its files and the page give
+    (``video.report.holder_notes``).
+    """
+    prepared = prepare(run.prepared.track, run.prepared.cfg)
+    holder, replay, result = tracked_holder(prepared, pose, request)
+    notes = holder_notes(prepared, result, replay is not None, track_name=run.track_path.name,
+                         hand_posture=run.hand_posture, mouth_time_s=run.mouth_time_s, load_time_s=run.load_time_s)
+    return holder, replay, holder_shape(holder), notes

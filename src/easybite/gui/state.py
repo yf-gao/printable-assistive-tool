@@ -647,10 +647,20 @@ def holder_words(h: Holder, r: Replay | None) -> list[str]:
 
 
 def holder_lines(hs: HolderState) -> list[str]:
-    """The lines shown under the buttons for ``hs``: ``holder_words``, or the error, or nothing."""
-    if hs.holder is not None:
-        return holder_words(hs.holder, hs.replay)
-    return [hs.error] if hs.error else []
+    """The lines shown under the buttons for ``hs``: ``holder_words``, or the error, or nothing.
+
+    A video run's holder says which movement the replay used, or why there was no replay (its notes'
+    ``replay_line``): directly after the replay's own sentence, or last when there was no replay.
+    """
+    if hs.holder is None:
+        return [hs.error] if hs.error else []
+    lines = holder_words(hs.holder, hs.replay)
+    line = None if hs.notes is None else hs.notes.get("replay_line")
+    if line is None:
+        return lines
+    if hs.replay is not None and hs.replay.outcome == "hits":
+        return [lines[0], line, *lines[1:]]
+    return [*lines, line]
 
 
 def holder_shape(h: Holder) -> trimesh.Trimesh | None:

@@ -23,6 +23,8 @@ from easybite.scene import SceneSetup
 from easybite.values import NOTICE, ConfigError
 from holder_poses import BUILDS, ON_SKIN
 from standins import played_pose
+from video_fixtures import synthetic_track_file  # noqa: F401  (a fixture)
+from video_standins import KNOWN_POSE
 
 SMALL = SceneSetup(radius_cm=0)
 
@@ -310,3 +312,37 @@ def test_a_level_1_holder_report_keeps_its_keys(built):
         "attaches_to", "band_fit", "band_to_seat_mm", "config", "mass_g", "mass_note", "mirrored", "notices",
         "outcome", "pose", "reason", "replay", "request", "screw_side", "settings", "strap_openings", "warnings"]
     assert "no_dish" not in holder_report(built, None)["config"]["scene"]
+
+
+@pytest.fixture(scope="module")
+def run(synthetic_track_file):
+    """A video run on the synthetic track, as the interface makes one."""
+    from easybite.gui.video import VideoSetup, open_track, video_run
+    return video_run(VideoSetup(track=open_track(synthetic_track_file), track_path=synthetic_track_file), GuiState())
+
+
+def _entries(archive: bytes) -> dict[str, bytes]:
+    with zipfile.ZipFile(BytesIO(archive)) as z:
+        return {name: z.read(name) for name in z.namelist()}
+
+
+def test_a_video_holders_zip_holds_the_video_readme(run, tmp_path):
+    from easybite.gui.video import video_generate
+    holder, replay, _, notes = video_generate(run, KNOWN_POSE, HolderRequest())
+    archive = holder_zip(holder, replay, notes)
+    names = zipfile.ZipFile(BytesIO(archive)).namelist()
+    paths = write_holder(tmp_path, holder, replay, notes)
+    assert names == [p.name for p in paths]
+    assert _entries(archive) == {p.name: p.read_bytes() for p in paths}
+    readme = _entries(archive)[README_FILE].decode("utf-8")
+    assert notes["replay_line"] in readme and notes["score_command"] in readme
+    assert json.loads(_entries(archive)[REPORT_FILE])["video"]["replayed_on"] == "adjusted"
+
+
+def test_a_level_1_holders_zip_is_unchanged(built, tmp_path):
+    for replay in (None, HITS):
+        archive = holder_zip(built, replay)
+        assert archive == holder_zip(built, replay, None)
+        paths = write_holder(tmp_path / str(replay is None), built, replay)
+        assert _entries(archive) == {p.name: p.read_bytes() for p in paths}
+        assert "video" not in json.loads(_entries(archive)[REPORT_FILE])

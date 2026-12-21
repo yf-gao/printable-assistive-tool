@@ -16,8 +16,9 @@ from easybite.report import YOUR_POSE
 from easybite.values import ConfigError, load_defaults
 from easybite.video.io import read_track, track_sha256, write_track
 from easybite.video.optimize import prepare, score_pose
-from easybite.video.report import (CLAIMS, REJECTED_NO_REPLAY, SEARCH_NOTE, TRACK_COPY, holder_notes, is_video_result,
-                                   pose_from_video_result, result_dict, terminal_table, tracked_rows, write_result)
+from easybite.video.report import (CLAIMS, COLUMNS, HEADINGS, REJECTED_NO_REPLAY, SEARCH_NOTE, TRACK_COPY, _cells,
+                                   holder_notes, is_video_result, pose_from_video_result, result_dict, row_cells,
+                                   terminal_table, tracked_rows, write_result)
 from easybite.video.run import tracked_config, tracked_holder
 from easybite.video.search import search
 from easybite.video.track import make_track
@@ -83,6 +84,14 @@ def test_a_rejected_pose_shows_its_reason_and_no_numbers(searched):
     text = terminal_table([(YOUR_POSE, searched.baseline)])
     assert searched.baseline.status == "rejected" and searched.baseline.reason in text
     assert "recorded:" not in text
+
+
+def test_row_cells_are_the_terminal_tables_cells(searched):
+    for label, r in tracked_rows(searched):
+        assert list(row_cells(label, r).values()) == _cells(label, r)
+        assert list(row_cells(label, r)) == [key for key, _ in COLUMNS]
+    assert [h for _, h in COLUMNS] == list(HEADINGS)
+    assert [key for key, _ in COLUMNS] == ["pose", "mouth_gap", "carry_tilt", "change", "hand_clearance", "status"]
 
 
 # --- the saved files ------------------------------------------------------------------------------------------

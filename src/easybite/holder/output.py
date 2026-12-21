@@ -237,12 +237,13 @@ def write_holder(folder: Path, holder: Holder, replay: Replay | None, video: Map
     return paths
 
 
-def holder_zip(holder: Holder, replay: Replay | None) -> bytes:
+def holder_zip(holder: Holder, replay: Replay | None, video: Mapping | None = None) -> bytes:
     """The files of ``write_holder`` as one zip archive (``HOLDER_ZIP``), or ``b""`` for a holder that was not built.
 
-    Every entry has the fixed date 1980-01-01, so the same holder gives the same bytes.
+    Every entry has the fixed date 1980-01-01, so the same holder gives the same bytes. ``video`` is a video run's
+    (see the module); a level 1 holder has none, and its zip is exactly as it was.
     """
-    files = _files(holder, replay)
+    files = _files(holder, replay, video)
     if not files:
         return b""
     buffer = io.BytesIO()
