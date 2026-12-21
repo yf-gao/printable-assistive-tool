@@ -1056,10 +1056,10 @@ feasible poses whose holders are all refused.
 `videopage.py`, with branch points in `app.py`, `results.py`, `panels.py`,
 `scene3d.py` and `state.py`). Every line of 5.12 is there as the decisions
 below qualify it (a standing notice for a missing extra only, missing model
-files said when "Track" is pressed; the results run again after a dragged
-marker only when they are a finished video run of the same track and
-nothing is running; the time
-line spans the tracked part of the clip, not the whole clip): "Upload a clip"
+files said when "Track" is pressed) and as "Built differently from that
+plan" below says (the time line spans the tracked part of the clip; a
+dragged marker runs the results again only when they are a finished video
+run of the same track, with rows): "Upload a clip"
 (`.mp4`, `.mov`, 150 MB) with a dialog for the height and the arm, and
 "Open a track file"; a standing notice without the video extra; tracking in
 the background with the tracker's progress ("Tracking frame 1 of 222"),
@@ -1125,18 +1125,32 @@ clip") have what the page showed.
 
 **Built differently from that plan.**
 
-- The Weight field is hidden in video mode, and comes back with its own
-  value on "Clear video": weight only scales the model's masses and a video
-  run is kinematic, so a number that plays no part is not shown as if it did.
-- In a refusal shown on the page, the server's temporary path of an uploaded
-  file is replaced by the file's own name; the sentence is otherwise the
-  command line's. The page must not show a server folder.
+- The time line spans the tracked part of the clip, from its first tracked
+  instant to its last, not the whole clip: the track holds no movement
+  outside it, so there is no instant there to type.
+- A dragged marker runs the results again only when they are a finished
+  video run of the same track, with rows, and nothing is running: another
+  track's run, a level 1 run, or a cancelled search with no rows is not
+  run again with this track's instants.
+- The Weight field and the dish's three numbers ("From table edge",
+  "Sideways", "Variation radius") are hidden in video mode, and come back
+  with their own values on "Clear video": weight only scales the model's
+  masses, a video run is kinematic and a track has no dish, so numbers that
+  play no part are not shown as if they did. The two dish tick boxes stay,
+  unticked and greyed: they say "no dish".
+- In every message the page or the tracking job gives, a path inside the
+  server's temporary folder is replaced by the file's own name, and the
+  folder itself is never named; the sentence is otherwise the command
+  line's. The page must not show a server folder.
 - Pressing "Track" without a height says "Type the person's height in
   centimetres first." (the command line's sentence names `--height`, which
-  the page does not have).
+  the page does not have). A height the program refuses (`person.body_dims`)
+  is refused with its sentence before anything starts, not by the fitting
+  after minutes of tracking.
 - A video score's progress line is a new sentence, "Scoring this pose along
   the tracked movement": the page's other one ("at every tested point") is
-  false for a video run.
+  false for a video run. So is a video search's line before its first step,
+  "Searching along the tracked movement".
 - When the one scored pose is rejected, its reason is also shown under the
   table: a rejected row is never watched, so otherwise the page would say
   "rejected" and nothing else.
@@ -1153,9 +1167,17 @@ clip") have what the page showed.
 - A rejected pose's holder cannot be built at all: the holder generator
   refuses on the same check of the hand, and a rejected row is never
   watched, so no button is offered for it.
-- The page that started a tracking job opens its track whatever it has
-  loaded; another page opens it only if it has no track loaded; a page
-  opened after the job finished does not.
+- The page that started a tracking job (by the job's number, which goes up
+  with each job) opens its track whatever it has loaded; another page opens
+  it only if it has no track loaded; a page opened after the job finished
+  does not.
+- A clip left in the dialog without "Track" is deleted when the dialog is
+  closed and also when its page goes for good (NiceGUI deletes the page's
+  client); a clip whose saving fails partway is deleted, and the dialog
+  says "The clip could not be saved: ..." with the reason.
+- An opened file keeps a trailing `.track` as it keeps `.landmarks`: the
+  page's own `dinner.track.json`, downloaded and opened again, keeps its
+  name in the badge and in a holder's `easybite score --track` command.
 - A landmarks file's job offers no landmarks download: the tracker did not
   run, and the user already has the file.
 - `SceneView.show_points([])` works on a scene without a dish (it clears the
@@ -1170,26 +1192,51 @@ clip") have what the page showed.
 - Video settings (`--set`, `--no-hand-check`, `--sample-fps`, `track
   --set body.*`, a typed camera pitch) cannot be changed on the page.
 - Nobody has looked at the page in a browser: every check went through
-  NiceGUI's simulated user. Unseen therefore: what Quasar's range sends when
-  one thumb is dragged past the other (whether it pushes the other along or
-  swaps them), the thumbs' labels during a drag (the server sets them, so
-  they should change on release), the greyed "Upload a clip" button, the
-  tracking progress bar, the dialog's layout and the badge's place.
-- From the tracking job's review: an unexpected failure's message ("Tracking
-  failed: ...") can name the server's temporary folder (only the source
-  file's path is replaced); a clip whose saving fails partway stays in its
-  folder until the server stops; the height is not checked before minutes of
-  tracking (0 or a negative height is refused only by the fit, afterwards);
-  and in a 0.25 s window a page can open a track that another page's job
-  made.
-- Seen while writing the documents: a video search's first progress line,
-  before its first step arrives, reads "Step 0 of 0: "; the idle caption
-  joins its sentence to the phase with a colon ("... not a result.: mouth,
-  4.78 s"); and the `--load-time` sentence for both markers at the test
-  clip's first instant names a window starting at -0.02 s, a time before the
-  tracked part of the clip.
+  NiceGUI's simulated user. From the sources: Quasar's range swaps the two
+  thumbs' roles when one is dragged past the other, and the page types each
+  thumb by its position after release; the thumbs' labels change on
+  release, not during a drag. Unseen: the greyed "Upload a clip" button,
+  the tracking progress bar, the dialog's layout and the badge's place.
+- The `--load-time` sentence for both markers at the test clip's first
+  instant names a mouth window "which starts at -0.02 s", a time before the
+  tracked part of the clip: the sentence is `video/bite.py`'s, unchanged by
+  the interface, and the terminal shows it too.
+- The time line's refusals name the command line's options ("--load-time",
+  "--mouth-time"): the page shows the command line's sentences as they are.
+- A rerun after a dragged marker scores the pose typed now, not the pose of
+  the row shown.
+- A page whose tracking job finishes with a track, while another page
+  starts a job before the first page looks again (a 0.25 s window), does
+  not open that track (it stays in the temporary folder until the server
+  stops); it no longer opens the other page's track instead.
+- A file of another type rejected by the browser reads "must be at most 150
+  MB", as the page's other uploads do; the test suite imports the interface
+  for every session; `Tracking`'s thread wrapper repeats `Runs`'; and the
+  other minor findings deferred from the tasks before the tracking job.
 - The whole suite's run in this plan's last task (1362 passed, 1 skipped)
   was made in an environment without the video extra, so
   `tests/test_video_backend.py` was skipped as a whole (its tests need
   OpenCV); the baseline before this plan (1279 passed, no skip) had the extra
   installed. The extra was not installed into the project's environment.
+
+**After the final review.** The review of the whole branch found nothing
+critical or important; one fix wave then changed what a user sees or what
+touches footage. The idle caption reads "Recorded movement, utensil at the
+typed pose (not a result): mouth, 4.78 s" on the test clip, in place of a
+sentence joined to the phase by a colon. A video search's first line, before
+its first step, is "Searching along the tracked movement", not "Step 0 of
+0: ". A clip left in the dialog is deleted when its page goes for good, and
+a clip whose saving fails partway is deleted with a sentence in the dialog.
+Every message of the tracking job names files by their names, never the
+server's folder. The height is checked when "Track" is pressed, as the rest
+of the program checks it. A page opens the track of the job it started by
+that job's number, so it no longer opens another page's track. A reopened
+`dinner.track.json` keeps its name. The dish's three numbers are hidden in
+video mode, as Weight is. A test was renamed for what it asserts
+(`test_a_rejected_poses_holder_is_refused_and_says_there_was_no_replay`) and
+puts the server's watched row back whatever happens. Left open, as the
+list above says: the search not checking that a holder can be built, the
+video settings not editable on the page, the page not seen in a browser,
+the mouth window "which starts at -0.02 s", the option names in the time
+line's refusals, the pose a rerun scores and the deferred minor findings;
+and, of the 0.25 s window, the page that does not open its own track.

@@ -703,7 +703,10 @@ are those the commands give for the same track.
   centimetres, as `--height`), **Right arm** or **Left arm** (as `--arm`),
   and, if you want only part of the clip, **Start** and **End** in seconds
   (as `--start` and `--end`). **Track** without a height says "Type the
-  person's height in centimetres first." and starts nothing.
+  person's height in centimetres first." and starts nothing. A height the
+  rest of the program refuses is refused here too, before any tracking,
+  with its sentence ("height_cm must be between 100 and 220, got 0.0" for
+  0), and nothing starts.
 - Tracking runs in the background, one clip at a time ("A clip is already
   being tracked. Cancel it or wait."), with a progress bar and the
   tracker's words ("Tracking frame 1 of 222", and so on) and **Cancel
@@ -719,10 +722,20 @@ are those the commands give for the same track.
   choose **Start** and **End** to fit it again without tracking again.
 - **The clip stays on this computer.** The page works on a copy in a folder
   of its own inside easybite's temporary folder, and deletes it as soon as
-  tracking ends, whether it finished, was refused or was cancelled (and when
-  the dialog is closed without **Track**). The landmarks and the track are
-  kept in that temporary folder only while `easybite gui` runs: the folder
-  is removed when it stops. Download what you want to keep (below).
+  tracking ends, whether it finished, was refused or was cancelled. It is
+  also deleted when the dialog is closed without **Track**, and when the
+  page goes away with the dialog still open (a reload or a closed tab: the
+  page is gone for good once its browser has not come back within 3
+  seconds, the web framework's default). A clip whose copy cannot be
+  written in full (a full disk, say) is deleted at once, and the dialog
+  says "The clip could not be saved:" with the reason, naming the file by
+  its name only, for example "The clip could not be saved: [Errno 28] No
+  space left on device: 'dinner.mp4'".
+  A clip over 1 MB passes on its way through the web framework's own
+  temporary file, which the framework deletes when it lets go of the
+  upload. The landmarks and the track are kept in that temporary folder
+  only while `easybite gui` runs: the folder is removed when it stops.
+  Download what you want to keep (below).
 - **Open a track file** takes a track file (`.json`, at most 20 MB), or a
   landmarks file, which it does not open directly: the same dialog asks for
   the height, the arm and the part to use, and the movement is fitted in
@@ -730,7 +743,7 @@ are those the commands give for the same track.
   `tests/data/video/eating_test_landmarks.json` with **Height of the
   person** 115 and **Right arm** showed "Fitting the movement" and opened
   `eating_test_landmarks.track.json` 1.6 s after **Track** was pressed
-  (9.1 s in an earlier run, for a reason not found; see
+  (9.1 s in an earlier run, for a reason not looked into; see
   [validation.md](validation.md), "Video: the interface on the test clip").
 
 ### What a loaded track changes
@@ -739,24 +752,27 @@ With a track loaded the page is in video mode until **Clear video**: the
 group shows a **VIDEO MODE** badge with the track file's name and **Download
 track file**.
 
-- **PERSON, CONDITIONS and DISH are greyed** and show what the track gives,
-  because a run on a track takes the person, the body and the table from the
-  clip (the command line refuses `--height`, `--condition`, `--dish` and the
-  others with `--track` for the same reason). For the test clip they show
-  Height 115, the right arm, Seat height 45, Table height 64.183159 and
-  Distance to table edge 10; no condition or dish is ticked and **edit
-  values** is closed. Weight is hidden: it only scales the model's masses,
-  and a run on a track moves the model as recorded, so it plays no part.
-  Your own setup is not changed: **Clear video** brings it back as it was.
+- **PERSON, CONDITIONS and DISH are greyed**, because a run on a track
+  takes the person, the body and the table from the clip (the command line
+  refuses `--height`, `--condition`, `--dish` and the others with `--track`
+  for the same reason). The numbers the track gives are shown: for the test
+  clip Height 115, the right arm, Seat height 45, Table height 64.183159
+  and Distance to table edge 10. No condition is ticked, the **plate** and
+  **bowl** tick boxes are unticked (no dish) and **edit values** is closed.
+  The numbers that play no part are hidden: Weight, which only scales the
+  model's masses (a run on a track moves the model as recorded), and the
+  dish's **From table edge**, **Sideways** and **Variation radius** (there
+  is no dish). Your own setup is not changed: **Clear video** brings it
+  back as it was, the hidden numbers with your values.
   UTENSIL works as without a clip, except that its "pitch scoop" and "roll
   scoop" tick boxes are hidden (the command line refuses `--scoop` with
   `--track` too); HOLDER and POSE work as without a clip.
 - **The 3D view** shows the person's body at the table, no dish, a small
   marker at the place the food was taken from, and the recorded movement
   with the utensil at the typed pose, paused at the playback frame nearest
-  the mouth instant (on the test clip "mouth, 4.78 s", for a mouth instant
-  of 4.77 s), under
-  "The recorded movement with the utensil at the typed pose: not a result.".
+  the mouth instant (on the test clip at 4.78 s, for a mouth instant of
+  4.77 s), with the caption "Recorded movement, utensil at the typed pose
+  (not a result): mouth, 4.78 s".
 - **Hand posture**: "From the clip" (chosen at first) or "Default", the
   choice `--hand-posture clip` and `--hand-posture default` make. The hand
   and the band in the 3D view follow it.
@@ -779,12 +795,13 @@ search on the loaded track, with the typed pose and the chosen utensil and
 hand posture. The search always scores the typed pose too, as `your pose`
 (what `--baseline` does), above the short list. "A video search takes seconds
 to a few minutes. Cancel keeps nothing." While it runs it shows its steps
-("Step 3 of 10: Refined start 1 of 8."); a score says "Scoring this pose
-along the tracked movement". On the test clip's landmarks, the search took
-2.2 s from the page, as long as from the command line, and scoring one pose
-less than a second (in an earlier run 17 s and 1 s, for a reason not found;
-see [validation.md](validation.md)). A cancelled search keeps nothing: "The search was cancelled;
-a cancelled video search keeps no results."
+("Step 3 of 10: Refined start 1 of 8."; before the first, "Searching along
+the tracked movement"); a score says "Scoring this pose along the tracked
+movement". On the test clip's landmarks, the search took 2.2 s from the
+page, as long as from the command line, and scoring one pose 0.08 s (in an
+earlier run 17.0 s and 0.99 s, for a reason not looked into; see
+[validation.md](validation.md)). A cancelled search keeps nothing: "The
+search was cancelled; a cancelled video search keeps no results."
 
 The table has the terminal's columns and one more, how many warnings each
 pose has. On the test clip, with the starting pose typed (0, 15, 20, 20, 0,
