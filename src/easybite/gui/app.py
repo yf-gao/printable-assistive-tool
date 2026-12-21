@@ -66,7 +66,11 @@ module's names ``score_pose`` and ``tracked_search``) on a ``Prepared`` of
 its own. Whichever page shows a video run's results, ``VideoPage.play``
 draws its watched row, and its notes and report are the video ones
 (``video_notes``, ``video_report_files``); a video run has no tested points,
-no ghost and no reference file.
+no ghost and no reference file. "Generate holder" for a video row builds it
+as ``easybite holder --track`` does (``video_generate``, reached through
+this module's name ``_video_generate``) in a thread, on a ``Prepared`` of its
+own, and replays it on the pose's adjusted movement; its download holds the
+command line's files, the holder's notes included.
 """
 
 from __future__ import annotations
@@ -92,8 +96,8 @@ from easybite.gui.state import (REFERENCE_ZIP, BandView, FieldError, GuiState, H
                                 can_generate, can_play, can_start, clamp_dish, first_to_watch, frames_for, holder_shape,
                                 idle_posture, is_playable, playback_times, point_label, reference_zip, report_files,
                                 run_pose, to_config, to_holder_request)
-from easybite.gui.video import (CANCELLED, VideoProgress, VideoRun, video_first_to_watch, video_notes, video_playable,
-                                video_report_files)
+from easybite.gui.video import (CANCELLED, VideoProgress, VideoRun, video_first_to_watch, video_generate, video_notes,
+                                video_playable, video_report_files)
 from easybite.gui.videopage import SEARCH_HINT_VIDEO, VideoPage
 from easybite.holder.assemble import Holder, generate_holder
 from easybite.holder.output import HOLDER_ZIP, holder_zip
@@ -188,6 +192,14 @@ def _generate(cfg: RunConfig, label: str, r: PoseResult, request) -> tuple[Holde
     if holder.outcome != "built":
         return holder, None, None
     return holder, replay(cfg, holder, movements_from_file(pose_entry(cfg, label, r))), holder_shape(holder)
+
+
+def _video_generate(run: VideoRun, pose: Pose, request) -> tuple[Holder, Replay | None, object, dict]:
+    """Build the holder for ``pose`` on ``run``'s track as ``easybite holder --track`` does (``video_generate``).
+
+    It works on a ``Prepared`` of its own, never on ``run.prepared``; also the mesh to draw and the holder's notes.
+    """
+    return video_generate(run, pose, request)
 
 
 class Runs:
@@ -344,13 +356,16 @@ def _finish_video(state: RunState, result: TrackedPoseResult | TrackedSearchResu
     """Take a video run's result into ``state``: its rows, the search's message, the row to watch first.
 
     A search's rows are the command line's (``tracked_rows``), in its own
-    order; a score's is the typed pose's. No result is a failure (its
+    order; a score's is the typed pose's, and its reason is the caveat when
+    it was rejected (such a row cannot be watched). No result is a failure (its
     message already set) or, for a search, a cancel, which keeps nothing.
     """
     if isinstance(result, TrackedSearchResult):
         state.rows, state.caveat = tracked_rows(result), result.message
     elif isinstance(result, TrackedPoseResult):
         state.rows, state.progress = [(YOUR_POSE, result)], (1, 1)
+        if result.status == "rejected":
+            state.caveat = result.reason        # it is never watched: say why under the table
     else:
         state.rows = []
         if state.kind == "search" and not state.message:
@@ -597,7 +612,11 @@ class _Page:
         await self._download(self._reference)
 
     async def generate(self) -> None:
-        """Build the holder for the watched pose (with the run's own setup), replay it, and show the outcome."""
+        """Build the holder for the watched pose (with the run's own setup), replay it, and show the outcome.
+
+        A video run's holder is built on its track (``_video_generate``) and replayed on the pose's adjusted
+        movement; what its files and the page say of it is kept in ``HolderState.notes``.
+        """
         run_state = self.runs.state
         r = dict(run_state.rows).get(run_state.watching)
         if r is None or run_state.cfg is None or not can_generate(run_state, self.hs):
@@ -611,10 +630,13 @@ class _Page:
         self.hs, self._generated = HolderState(label=run_state.watching, result=r, running=True), None
         self._set_shape(self._band_mesh())
         self.results.show_holder(self.hs)
-        holder = rep = shape = None
+        holder = rep = shape = notes = None
         error = ""
         try:
-            holder, rep, shape = await threads.io_bound(_generate, run_state.cfg, run_state.watching, r, request)
+            if run_state.video is not None:
+                holder, rep, shape, notes = await threads.io_bound(_video_generate, run_state.video, r.pose, request)
+            else:
+                holder, rep, shape = await threads.io_bound(_generate, run_state.cfg, run_state.watching, r, request)
         except ConfigError as e:
             error = f"The holder could not be generated: {e}"
         except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in the handler
@@ -623,7 +645,7 @@ class _Page:
         if now.running or dict(now.rows).get(now.watching) is not r:
             self.hs = HolderState()             # another pose is watched, or a run started, meanwhile
         else:
-            self.hs = HolderState(run_state.watching, holder, rep, False, r, error)
+            self.hs = HolderState(run_state.watching, holder, rep, False, r, error, notes)
             self._generated = shape
         self._set_shape(self._band_mesh())
         self.results.show_holder(self.hs)
@@ -660,7 +682,7 @@ class _Page:
         if (hs.holder is None or hs.holder.outcome != "built" or hs.running or run_state.running
                 or watched is None or hs.result is not watched):
             raise ConfigError("generate a holder for the watched pose to download its files")
-        data = await threads.io_bound(holder_zip, hs.holder, hs.replay)
+        data = await threads.io_bound(holder_zip, hs.holder, hs.replay, hs.notes)
         if not data:
             raise ConfigError("generate a holder for the watched pose to download its files")
         return {HOLDER_ZIP: data}

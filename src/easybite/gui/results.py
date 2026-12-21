@@ -18,7 +18,10 @@ A video run (``RunState.video`` set) is drawn with ``VIDEO_COLUMNS`` and
 row lists the row's ``lines`` (the reason, both movements' numbers, the
 change and the warnings) under the pose's numbers, and has no tested
 points. A video search's progress is its steps in words. A video run has no
-ghost and no reference file: neither is shown for it.
+ghost and no reference file: neither is shown for it. A video run's holder
+says more under the buttons (``shown_holder_lines``): the pose's status and
+reason, as the command line's holder prints them, and what was weak in the
+tracking.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from nicegui import events, ui
 from easybite.gui.state import HolderState, RunState, can_generate, holder_lines, is_playable, table_rows
 from easybite.gui.video import VIDEO_COLUMNS, video_table_rows
 from easybite.report import COLUMNS
+from easybite.video.report import STATUS_WORDS, tracking_block
 
 CANCEL = "Cancel"
 EXPORT = "Export reference file"
@@ -103,6 +107,22 @@ def _columns(video: bool) -> list[dict]:
     """The table's columns: the terminal table's (not sortable) for a video run, else the report's (sortable)."""
     return [{"name": key, "label": heading, "field": key, "sortable": not video, "align": "left"}
             for key, heading in (VIDEO_COLUMNS if video else COLUMNS)]
+
+
+def shown_holder_lines(hs: HolderState) -> list[str]:
+    """The lines under the buttons for ``hs``: ``holder_lines``, then, for a video run's holder, more.
+
+    A video run's holder (``hs.notes`` set) is followed by the pose's status
+    and reason, as ``easybite holder --track`` prints them ("Status: …"),
+    then what was weak in the tracking (``tracking_block``). A level 1
+    holder's lines are ``holder_lines`` alone.
+    """
+    lines = holder_lines(hs)
+    notes = hs.notes
+    if hs.holder is None or notes is None:
+        return lines
+    status = STATUS_WORDS.get(notes["status"], notes["status"])
+    return [*lines, f"Status: {status}. {notes['reason']}", *tracking_block(notes["tracking_warnings"])]
 
 
 def elapsed_words(seconds: float) -> str:
@@ -281,7 +301,7 @@ class ResultsPanel:
     def _show_holder_lines(self, hs: HolderState) -> None:
         """The holder's sentences, one line each. A replay with hits is first, in bold dark orange (legible on white,
         and unlike the error colour); a holder that was not built is in the error colour."""
-        lines = holder_lines(hs)
+        lines = shown_holder_lines(hs)
         hits = hs.replay is not None and hs.replay.outcome == "hits"
         failed = hs.holder is None or hs.holder.outcome != "built"
         self.holder_box.clear()

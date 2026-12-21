@@ -1,5 +1,6 @@
 """Video mode on the page, through NiceGUI's simulated ``user``: the VIDEO group, opening a track file, clearing it,
-scoring or searching the track, watching its rows and saving its report, and the time line's two markers.
+scoring or searching the track, watching its rows and saving its report, the time line's two markers, and a holder
+generated for a watched video row.
 
 A track file is opened as an upload (``conftest.open_track_file``). The
 page's own state (its model and the band's key) is reached through a
@@ -16,33 +17,42 @@ that value (``_release``).
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import threading
 import time
+import zipfile
+from dataclasses import replace
 
 import numpy as np
 import pytest
 from nicegui import ui
 
-from conftest import (_element, choose, click, downloaded_names, open_expansion, open_track_file, runs,  # noqa: F401
-                      set_number, stand_ins, table, tick)
+from conftest import (_element, button, choose, click, downloaded_names, open_expansion, open_track_file,  # noqa: F401
+                      runs, set_number, stand_ins, table, tick)
 from easybite.gui import app as gui_app
 from easybite.gui import video as gui_video
 from easybite.gui.results import ResultsTable
 from easybite.gui.scene3d import IDLE_CAPTION, MARKER_NAME
-from easybite.gui.state import RUN_IN_PROGRESS, GuiState, pose_label, run_pose, to_config
+from easybite.gui.state import (RUN_IN_PROGRESS, GuiState, HolderState, holder_lines, pose_label, run_pose, to_config,
+                                to_holder_request)
 from easybite.gui.video import (CANCELLED, VIDEO_COLUMNS, movement_frames, timeline, variant_title,
-                                video_first_to_watch, video_frames, video_table_rows)
+                                video_first_to_watch, video_frames, video_playable, video_table_rows)
 from easybite.gui.videopage import IDLE_VIDEO_CAPTION, SEARCH_HINT_VIDEO
 from easybite.gui.videopanel import BADGE, CLEAR_VIDEO, HEADING, OPEN_TRACK, RESET_INSTANTS, TIMELINE
+from easybite.holder.assemble import HolderRequest
+from easybite.holder.output import HOLDER_ZIP, write_holder
+from easybite.holder.replay import CLEAR, CLEAR_NO_DISH, NO_MOVEMENT, NOT_BUILT
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import COLUMNS as LEVEL_1_COLUMNS
 from easybite.report import YOUR_POSE, pose_words
 from easybite.values import ConfigError
 from easybite.video.io import read_track
-from easybite.video.optimize import score_pose
-from easybite.video.report import CLAIMS, SEARCH_NOTE, pose_from_video_result, row_cells, write_result
-from easybite.video.run import tracked_prepared
+from easybite.video.commands import _status_line
+from easybite.video.optimize import joint_words, score_pose
+from easybite.video.report import (CLAIMS, REJECTED_NO_REPLAY, REPLAY_ADJUSTED, SEARCH_NOTE, holder_notes,
+                                   pose_from_video_result, row_cells, tracking_block, write_result)
+from easybite.video.run import tracked_holder, tracked_prepared
 from easybite.video.search import search as real_tracked_search
 from easybite.video.track import JUMPED
 from video_fixtures import left_track_file, synthetic_track_file, weak_track_file  # noqa: F401  (fixtures)
@@ -822,3 +832,228 @@ async def test_saved_results_keep_the_typed_instants(user, pages, synthetic_trac
     assert downloaded_names == ["result.json", "report.html", "track.json"]
     saved = json.loads(user.download.http_responses[0].content)
     assert saved["instants"] == {"mouth_time_s": typed, "load_time_s": None}      # exactly, every digit
+
+
+# --- carried over from the review of Task 6 ---------------------------------------------------------------
+
+async def test_a_hand_posture_change_after_a_video_score_starts_no_run(user, pages, synthetic_track_file):
+    await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    state = runs().state
+    shown = [r for _, r in state.rows]
+    choose(user, "Default")
+    await asyncio.sleep(2 * gui_app.POLL_S)
+    assert page.video.setup.hand_posture == "default" and "hand_posture" not in dict(page.cfg.overrides)
+    assert runs().state is state and not state.running
+    assert len(state.rows) == len(shown) and all(r is was for (_, r), was in zip(state.rows, shown))
+
+
+async def test_a_rerun_is_not_followed_by_another(user, pages, synthetic_track_file):
+    await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    first = runs().state
+    before = timeline(page.video.prepared)
+    _release(user, before.load_s + 6 * before.step_s, before.mouth_s)
+    rerun = runs().state
+    assert rerun is not first and rerun.running
+    await finished()
+    version = runs().version
+    with user:
+        page.poll()
+        page.refresh()                                                  # the same instants as the rerun's
+    await asyncio.sleep(2 * gui_app.POLL_S)
+    assert runs().state is rerun and not rerun.running and runs().version == version
+
+
+# --- a holder for a video pose (Task 7) ---------------------------------------------------------------------
+
+def _holder_lines(page) -> list[str]:
+    """The lines shown under the buttons, in order."""
+    return [e.text for e in page.results.holder_box.descendants() if isinstance(e, ui.label)]
+
+
+def _holder_args(user):
+    (found,) = [o for o in _scene(user).objects.values() if o.name == "holder"]
+    return found.args[0]
+
+
+async def _generated(page) -> None:
+    await until(lambda: page.hs.label is not None and not page.hs.running, 120, "the holder")
+
+
+async def test_a_rejected_scored_pose_says_why_under_the_table(user, pages, synthetic_track_file):
+    await _run_track(user, synthetic_track_file, pose=THROUGH_THE_HAND)
+    (page,) = pages
+    r = dict(runs().state.rows)[YOUR_POSE]
+    assert r.status == "rejected" and runs().state.caveat == r.reason
+    assert page.results.caveat.visible and page.results.caveat.text == r.reason     # not only in the opened row
+
+
+async def test_a_video_holder_says_which_movement_was_replayed(user, pages, synthetic_track_file):
+    await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    r = dict(runs().state.rows)[YOUR_POSE]
+    assert r.status != "rejected" and r.change is not None
+    await until(lambda: _band_settled(page), what="the band to be placed")
+    band = _holder_args(user)
+    click(user, "Generate holder for your pose")
+    await _generated(page)
+    hs = page.hs
+    assert hs.error == "" and hs.holder.outcome == "built" and hs.replay is not None and hs.notes is not None
+    replayed = REPLAY_ADJUSTED.format(rms=r.change.rms_deg, max=r.change.max_deg, joint=joint_words(r.change.max_joint))
+    assert hs.notes["replay_line"] == replayed and hs.notes["replayed_on"] == "adjusted"
+    for sentence in (replayed, hs.holder.reason, hs.replay.reason):
+        await user.should_see(sentence)
+    # Under the buttons: the holder's lines (the replay's own sentence, then which movement it used), then the
+    # pose's status as the command line's holder prints it, then what was weak in the tracking.
+    lines = holder_lines(hs)
+    assert lines.index(replayed) == lines.index(hs.replay.reason) + 1
+    assert _holder_lines(page) == [*lines, _status_line(r), *tracking_block(hs.notes["tracking_warnings"])]
+    weak = replace(hs, notes={**hs.notes, "tracking_warnings": [JUMPED.format(n=3)]})
+    with user:
+        page.results.show_holder(weak)
+    assert _holder_lines(page) == [*lines, _status_line(r), *tracking_block([JUMPED.format(n=3)])]
+    assert tracking_block([JUMPED.format(n=3)])[-1] == f"- {JUMPED.format(n=3)}"
+    with user:
+        page.results.show_holder(hs)
+    # The built holder is drawn on the hand, in place of the band, while the adjusted movement plays.
+    assert page._generated is not None
+    await until(lambda: _holder_args(user) != band, 10, "the holder to be drawn")
+    assert sum(o.name == "holder" for o in _scene(user).objects.values()) == 1
+    assert page.playback.playing and page.playback.caption.text.startswith(variant_title(YOUR_POSE, r, "adjusted"))
+    assert button(user, "Download holder files").enabled
+
+
+async def test_the_downloaded_video_holder_is_the_command_lines(user, pages, synthetic_track_file, downloaded_names,
+                                                                tmp_path):
+    await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    click(user, "Generate holder for your pose")
+    await _generated(page)
+    click(user, "Download holder files")
+    archive = zipfile.ZipFile(io.BytesIO((await user.download.next(timeout=30)).content))
+    assert downloaded_names == [HOLDER_ZIP]
+    theirs = _theirs(synthetic_track_file)
+    holder, replay_, result = tracked_holder(theirs, KNOWN_POSE, HolderRequest())
+    notes = holder_notes(theirs, result, replay_ is not None, track_name="synthetic-track.json", hand_posture="clip",
+                         mouth_time_s=None, load_time_s=None)
+    written = write_holder(tmp_path, holder, replay_, notes)
+    assert sorted(archive.namelist()) == sorted(path.name for path in written)
+    for path in written:
+        assert archive.read(path.name) == path.read_bytes(), path.name
+    readme = archive.read("README.txt").decode("utf-8")
+    assert "To score it again on the track: easybite score --track synthetic-track.json" in readme
+    assert json.loads(archive.read("holder.json"))["video"]["replay_line"] == notes["replay_line"]
+
+
+async def test_a_rejected_poses_holder_is_built_without_a_replay(user, pages, synthetic_track_file):
+    # Review Focus 4. A rejected row is never watched, so the page offers no button for it: the holder is built as the
+    # page's thread builds it (video_generate on the run), and the page is shown it as it would keep it. The pose is
+    # rejected for the hand, which the holder also refuses (the same check), so it is not built and nothing is offered
+    # to download; a built holder's download is the next test's.
+    await _run_track(user, synthetic_track_file, pose=THROUGH_THE_HAND)
+    (page,) = pages
+    state = runs().state
+    r = dict(state.rows)[YOUR_POSE]
+    assert r.status == "rejected" and state.watching is None
+    assert not button(user, "Generate holder").enabled
+    holder, replay_, mesh, notes = gui_video.video_generate(state.video, r.pose, to_holder_request(GuiState()))
+    assert replay_ is None and notes["replay_line"] == REJECTED_NO_REPLAY and notes["replayed_on"] is None
+    assert notes["status"] == "rejected" and notes["reason"] == r.reason
+    assert holder.outcome == "refused" and holder.reason == r.reason and mesh is None
+    state.watching = YOUR_POSE                      # were it watched
+    page.hs, page._generated = HolderState(YOUR_POSE, holder, None, False, r, "", notes), mesh
+    with user:
+        page._render(state)
+    lines = _holder_lines(page)
+    assert lines == [*holder_lines(page.hs), _status_line(r), *tracking_block(notes["tracking_warnings"])]
+    assert lines[:len(holder.warnings) + 2] == [holder.reason, *holder.warnings, REJECTED_NO_REPLAY]
+    assert not any(sentence in lines for sentence in (CLEAR, CLEAR_NO_DISH, NO_MOVEMENT, NOT_BUILT))
+    (first, *_) = [e for e in page.results.holder_box.descendants() if isinstance(e, ui.label)]
+    assert "text-negative" in first.classes                             # a holder that was not built
+    assert not page.results.download_holder_button.enabled
+    with pytest.raises(ConfigError, match="generate a holder for the watched pose"):
+        await page._holder_files()
+    state.watching = None
+
+
+async def test_generating_does_not_disturb_the_run_or_the_view(user, pages, synthetic_track_file, monkeypatch):
+    await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    state = runs().state
+    rows, version, watching = list(state.rows), runs().version, state.watching
+    given, worked_on = [], []
+    real_generate, real_holder = gui_app._video_generate, gui_video.tracked_holder
+
+    def recording_holder(prepared, pose, request):
+        worked_on.append(prepared)
+        return real_holder(prepared, pose, request)
+
+    def stand_in(run, pose, request):
+        given.append((run, pose, request))
+        return real_generate(run, pose, request)
+
+    monkeypatch.setattr(gui_video, "tracked_holder", recording_holder)
+    monkeypatch.setattr(gui_app, "_video_generate", stand_in)
+    click(user, "Generate holder for your pose")
+    await _generated(page)
+    ((run, pose, request),) = given
+    assert run is state.video and pose == dict(rows)[YOUR_POSE].pose
+    (prepared,) = worked_on
+    drawn = {id(page.sim), id(page.video.prepared.sim), id(page._run_model[1])}
+    assert prepared is not run.prepared and prepared.sim is not run.prepared.sim and id(prepared.sim) not in drawn
+    assert runs().state is state and state.rows == rows and state.watching == watching and not state.running
+    assert runs().version == version
+    assert page.hs.holder is not None and page.hs.result is dict(rows)[YOUR_POSE]
+    assert page.playback.caption.text.startswith(variant_title(YOUR_POSE, dict(rows)[YOUR_POSE], "adjusted"))
+
+
+async def test_the_holder_fields_and_the_runs_setup_are_used(user, pages, synthetic_track_file, monkeypatch):
+    given = []
+    real = gui_app._video_generate
+
+    def stand_in(run, pose, request):
+        given.append((run, request))
+        return real(run, pose, request)
+
+    monkeypatch.setattr(gui_app, "_video_generate", stand_in)
+    await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    run = runs().state.video
+    user.find("strap openings").click()
+    choose(user, "Default")                                             # after the score: the setup, not the run
+    assert page.video.setup.hand_posture == "default"
+    click(user, "Generate holder for your pose")
+    await _generated(page)
+    ((given_run, request),) = given
+    assert request.strap_openings is False and request == to_holder_request(page.state)
+    assert given_run is run and run.hand_posture == "clip" and "hand_posture" in dict(run.prepared.cfg.overrides)
+    assert page.hs.holder is not None and "--hand-posture" not in page.hs.notes["score_command"]
+
+
+async def test_a_new_run_or_another_watched_row_clears_a_video_holder(user, pages, synthetic_track_file):
+    await _run_track(user, synthetic_track_file, kind="search")
+    (page,) = pages
+    state = runs().state
+    others = [label for label, r in state.rows if label != state.watching and video_playable(r)]
+    assert others
+    await until(lambda: _band_settled(page), what="the band to be placed")
+    band = _holder_args(user)
+    click(user, "Generate holder for")
+    await _generated(page)
+    assert page.hs.holder.outcome == "built" and _holder_lines(page)
+    await until(lambda: _holder_args(user) != band, 10, "the holder to be drawn")
+    assert button(user, "Download holder files").enabled
+    user.find(kind=ResultsTable).trigger("watch", others[0])            # another watched row
+    assert page.hs == HolderState() and page._generated is None
+    assert not page.results.holder_box.visible and not button(user, "Download holder files").enabled
+    await until(lambda: _holder_args(user) == band, 10, "the band to be back")
+    click(user, f"Generate holder for {others[0]}")
+    await _generated(page)
+    assert page.hs.label == others[0] and _holder_lines(page)
+    click(user, "Score this pose")                                      # a new run
+    assert page.hs == HolderState() and page._generated is None
+    await finished()
+    assert page.hs == HolderState() and not page.results.holder_box.visible
+    assert not button(user, "Download holder files").enabled
+    await until(lambda: _holder_args(user) == band, 10, "the band to be back")
