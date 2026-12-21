@@ -1,5 +1,5 @@
 """Video mode on the page, through NiceGUI's simulated ``user``: the VIDEO group, opening a track file, clearing it,
-and scoring or searching the track, watching its rows and saving its report.
+scoring or searching the track, watching its rows and saving its report, and the time line's two markers.
 
 A track file is opened as an upload (``conftest.open_track_file``). The
 page's own state (its model and the band's key) is reached through a
@@ -7,6 +7,10 @@ page's own state (its model and the band's key) is reached through a
 video score and search run on the synthetic track (they take seconds); a
 stand-in at ``gui_app.tracked_search`` is used only where a run must wait
 or be cancelled.
+
+A marker is moved as the browser reports it: the time line's value is set and
+its ``change`` event (Quasar's, sent when a thumb is let go) is fired with
+that value (``_release``).
 """
 
 from __future__ import annotations
@@ -20,16 +24,17 @@ import numpy as np
 import pytest
 from nicegui import ui
 
-from conftest import (_element, choose, click, downloaded_names, open_track_file, runs, set_number,  # noqa: F401
-                      stand_ins, table, tick)
+from conftest import (_element, choose, click, downloaded_names, open_expansion, open_track_file, runs,  # noqa: F401
+                      set_number, stand_ins, table, tick)
 from easybite.gui import app as gui_app
+from easybite.gui import video as gui_video
 from easybite.gui.results import ResultsTable
 from easybite.gui.scene3d import IDLE_CAPTION, MARKER_NAME
 from easybite.gui.state import RUN_IN_PROGRESS, GuiState, pose_label, run_pose, to_config
-from easybite.gui.video import (CANCELLED, VIDEO_COLUMNS, movement_frames, variant_title, video_first_to_watch,
-                                video_frames, video_table_rows)
+from easybite.gui.video import (CANCELLED, VIDEO_COLUMNS, movement_frames, timeline, variant_title,
+                                video_first_to_watch, video_frames, video_table_rows)
 from easybite.gui.videopage import IDLE_VIDEO_CAPTION, SEARCH_HINT_VIDEO
-from easybite.gui.videopanel import BADGE, CLEAR_VIDEO, HEADING, OPEN_TRACK
+from easybite.gui.videopanel import BADGE, CLEAR_VIDEO, HEADING, OPEN_TRACK, RESET_INSTANTS, TIMELINE
 from easybite.pose import POSE_FIELDS, Pose
 from easybite.report import COLUMNS as LEVEL_1_COLUMNS
 from easybite.report import YOUR_POSE, pose_words
@@ -144,7 +149,10 @@ async def test_opening_a_track_file_enters_video_mode(user, pages, synthetic_tra
 async def test_the_locked_groups_show_the_track_and_come_back_on_clear(user, pages, synthetic_track_file):
     await user.open("/")
     set_number(user, "Height", 150); set_number(user, "Weight", 90); tick(user, "bowl")
+    tick(user, "Stiff elbow"); open_expansion(user, "edit values")
     weight = _element(user, "number", "Weight")
+    stiff, values = _element(user, "checkbox", "Stiff elbow"), _element(user, "expansion", "edit values")
+    assert stiff.value is True and values.value is True
     await open_track_file(user, synthetic_track_file)
     await user.should_see(BADGE)
     (page,) = pages
@@ -152,16 +160,24 @@ async def test_the_locked_groups_show_the_track_and_come_back_on_clear(user, pag
     height, bowl = _element(user, "number", "Height"), _element(user, "checkbox", "bowl")
     assert height.value == 170 and not height.enabled
     assert bowl.value is False and not bowl.enabled
+    assert stiff.value is False and not stiff.enabled
+    assert values.value is False and not values.enabled
     table = _element(user, "number", "Table height")
     assert table.value == pytest.approx(page.video.prepared.cfg.scene.table_height_cm) and not table.enabled
     assert table.value == pytest.approx(100.0 * read_track(synthetic_track_file).bite.table_height_m)
+    scene = page.video.prepared.cfg.scene
+    for label, value in (("Seat height", scene.seat_height_cm), ("Distance to table edge", scene.edge_distance_cm)):
+        field = _element(user, "number", label)
+        assert field.value == pytest.approx(value) and not field.enabled
     assert page.state.height_cm == 150 and page.state.dishes == ["plate", "bowl"]     # the setup is not changed
+    assert page.state.ticked_conditions == ["stiff-elbow"]
     await user.should_not_see("pitch scoop")
     click(user, CLEAR_VIDEO)
     await user.should_not_see(BADGE)
     assert height.value == 150 and height.enabled
     assert weight.visible and weight.enabled and weight.value == 90
     assert bowl.value is True and bowl.enabled
+    assert stiff.value is True and stiff.enabled and values.enabled
     assert _named(user, MARKER_NAME) == []
     assert _dish_drawn(user)
     await user.should_see("pitch scoop")
@@ -584,3 +600,225 @@ async def test_a_level_1_run_shown_in_video_mode_plays_level_1s_way(user, pages,
     set_number(user, "tilt up", 30)                                     # a change of the setup: the video idle view
     await user.should_see(IDLE_VIDEO_CAPTION)
     assert len(_named(user, MARKER_NAME)) == 1 and not page.playback.variant.visible
+
+
+# --- carried over from the reviews of Tasks 4 and 5 -----------------------------------------------------
+
+async def test_a_track_that_cannot_be_prepared_is_not_loaded(user, pages, synthetic_track_file, left_track_file,
+                                                             monkeypatch):
+    refused = "A hand-built refusal of this track."
+    real = gui_video.tracked_prepared
+    refusing = [True]
+
+    def stand_in(track, **kwargs):
+        if refusing[0]:
+            raise ConfigError(refused)
+        return real(track, **kwargs)
+
+    monkeypatch.setattr(gui_video, "tracked_prepared", stand_in)
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    await user.should_see(refused)
+    await user.should_not_see(BADGE)                                    # level 1 stays as it was
+    (page,) = pages
+    assert not page.video.active and page.video.prepared is None
+    assert _element(user, "number", "Height").enabled and _dish_drawn(user)
+    refusing[0] = False
+    await open_track_file(user, synthetic_track_file)
+    await user.should_see(BADGE); await user.should_not_see(refused)
+    loaded, prepared = page.video.setup, page.video.prepared
+    refusing[0] = True
+    await open_track_file(user, left_track_file)                         # the track loaded before stays
+    await user.should_see(refused)
+    assert page.video.setup is loaded and page.video.prepared is prepared
+    await user.should_see("synthetic-track.json"); await user.should_not_see("left-track.json")
+    assert page.cfg.person.arm == "right"
+
+
+async def test_a_missing_utensil_in_video_mode_is_shown_beside_the_utensil(user, pages, synthetic_track_file,
+                                                                         tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    from importlib import resources
+    from nicegui.elements.upload_files import SmallFileUpload
+    folder = resources.files("easybite").joinpath("data/utensils")
+    await user.open("/")
+    (upload,) = user.find(kind=ui.upload, marker="utensil-upload").elements
+    with user:
+        await upload.handle_uploads([SmallFileUpload("my fork.stl", "model/stl", folder.joinpath("fork.stl").read_bytes()),
+                                     SmallFileUpload("my fork.toml", "text/plain",
+                                                     folder.joinpath("fork.toml").read_bytes())])
+    await user.should_see("my_fork")
+    await open_track_file(user, synthetic_track_file)
+    await user.should_see(BADGE)
+    (page,) = pages
+    kept = tmp_path / "utensils" / "my_fork.stl"
+    assert page.state.utensil == str(kept) and page.sim.utensil.kind == "fork"
+    kept.unlink()
+    with pytest.raises(ConfigError) as e:
+        to_config(GuiState(utensil=str(kept)))
+    set_number(user, "tilt up", 30)                                     # any change draws the setup again
+    await user.should_see(str(e.value))
+    assert page.panel._messages["utensil"].visible and page.panel._messages["utensil"].text == str(e.value)
+    assert not page.video.group._message.visible
+    await user.should_see(BADGE)
+
+
+# --- the time line (Task 6) ------------------------------------------------------------------------------
+
+def _timeline(user) -> ui.range:
+    (found,) = user.find(kind=ui.range, marker=TIMELINE).elements
+    return found
+
+
+def _release(user, load_s: float, mouth_s: float) -> None:
+    """Put the time line's thumbs at ``load_s`` and ``mouth_s`` and let go, as the browser reports it."""
+    value = {"min": load_s, "max": mouth_s}
+    with user:
+        _timeline(user).value = value
+    user.find(kind=ui.range, marker=TIMELINE).trigger("change", value)
+
+
+def _theirs_at(path, mouth_time_s=None, load_time_s=None):
+    """The run ``easybite score --track`` builds for the track at ``path`` with the instants typed."""
+    return tracked_prepared(read_track(path), utensil="spoon", hand_posture="clip", overrides=(), check_hand=True,
+                            mouth_time_s=mouth_time_s, load_time_s=load_time_s)
+
+
+def _refused_at(path, mouth_time_s=None, load_time_s=None) -> str:
+    with pytest.raises(ConfigError) as e:
+        _theirs_at(path, mouth_time_s, load_time_s)
+    return str(e.value)
+
+
+def _at(marker) -> tuple[float, float, float]:
+    return (marker.x, marker.y, marker.z)
+
+
+async def test_the_time_line_shows_the_clips_length_and_the_bites_two_instants(user, pages, synthetic_track_file):
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    (page,) = pages
+    times, bite = page.video.prepared.track.retarget.times_s, page.video.prepared.track.bite
+    line = _timeline(user)
+    assert line.min == pytest.approx(times[0]) and line.max == pytest.approx(times[-1])
+    assert line.props["step"] == pytest.approx(times[1] - times[0])
+    assert line.value == {"min": pytest.approx(bite.load_time_s), "max": pytest.approx(bite.mouth_time_s)}
+    assert line.props["left-label-value"] == f"load {bite.load_time_s:.2f} s"
+    assert line.props["right-label-value"] == f"mouth {bite.mouth_time_s:.2f} s"
+    await user.should_see(RESET_INSTANTS)
+    assert page.video.setup.mouth_time_s is None and page.video.setup.load_time_s is None
+
+
+async def test_moving_the_mouth_marker_finds_the_bite_again(user, pages, synthetic_track_file):
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    (page,) = pages
+    before = timeline(page.video.prepared)
+    typed = before.mouth_s + 0.2
+    _release(user, before.load_s, typed)
+    theirs = _theirs_at(synthetic_track_file, mouth_time_s=typed)
+    prepared = page.video.prepared
+    bite, times = prepared.track.bite, prepared.track.retarget.times_s
+    assert page.video.setup.mouth_time_s == typed and page.video.setup.load_time_s is None   # the load was not moved
+    assert bite.mouth_time_s == float(times[np.argmin(np.abs(times - typed))]) != before.mouth_s
+    assert bite.mouth_time_s == theirs.track.bite.mouth_time_s and bite.load_time_s == theirs.track.bite.load_time_s
+    assert _element(user, "number", "Table height").value == pytest.approx(theirs.cfg.scene.table_height_cm)
+    np.testing.assert_allclose(_at(_marker(user)), theirs.track.bite.scoop_point_m, atol=1e-9)
+    _, shown, _ = movement_frames(prepared.sim, times, prepared.track.retarget.Q, bite.phases)
+    assert page.playback.slider.value == int(np.argmin(np.abs(np.asarray(shown) - bite.mouth_time_s)))
+    assert not page.playback.playing and page.playback.caption.text.startswith(IDLE_VIDEO_CAPTION)
+    assert _timeline(user).value == {"min": pytest.approx(bite.load_time_s), "max": pytest.approx(bite.mouth_time_s)}
+    assert _timeline(user).props["right-label-value"] == f"mouth {bite.mouth_time_s:.2f} s"
+
+
+async def test_moving_a_marker_runs_the_shown_score_again(user, pages, synthetic_track_file):
+    await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    first = runs().state
+    before = timeline(page.video.prepared)
+    typed = before.load_s + 6 * before.step_s
+    _release(user, typed, before.mouth_s)
+    assert runs().state is not first and runs().state.running                # started by itself
+    await finished()
+    state = runs().state
+    assert state.kind == "score" and state.video.load_time_s == typed and state.video.mouth_time_s is None
+    expected = row_cells(YOUR_POSE, score_pose(_theirs_at(synthetic_track_file, load_time_s=typed), KNOWN_POSE))
+    (row,) = table(user).rows
+    assert {key: row[key] for key in expected} == expected
+    assert state.video.prepared.track.bite.load_time_s == page.video.prepared.track.bite.load_time_s != before.load_s
+
+
+async def test_moving_a_marker_does_not_start_a_run_when_no_video_results_are_shown(user, pages, synthetic_track_file,
+                                                                                    stand_ins):
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    (page,) = pages
+    before = timeline(page.video.prepared)
+    nothing = runs().state
+    _release(user, before.load_s + before.step_s, before.mouth_s)          # no results at all
+    assert runs().state is nothing and not nothing.running
+    assert page.video.prepared.track.bite.load_time_s != before.load_s
+    allowed, _ = runs().start("score", to_config(GuiState(radius_cm=0)), run_pose(GuiState().pose))   # a level 1 run
+    assert allowed
+    await finished()
+    level_1 = runs().state
+    assert level_1.video is None and level_1.rows
+    _release(user, before.load_s + 2 * before.step_s, before.mouth_s)
+    assert runs().state is level_1 and not level_1.running
+    assert len(stand_ins.scored) == 1
+
+
+async def test_a_refused_marker_says_why_and_nothing_is_redrawn(user, pages, synthetic_track_file):
+    # Review Focus 3.
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    (page,) = pages
+    prepared = page.video.prepared
+    before = timeline(prepared)
+    marker = _at(_marker(user))
+    slider = page.playback.slider.value
+    inside = before.mouth_s - 3 * before.step_s                         # in the mouth window
+    sentence = _refused_at(synthetic_track_file, load_time_s=inside)
+    _release(user, inside, before.mouth_s)
+    await user.should_see(sentence)
+    message = page.video.group._timeline_message
+    assert message.visible and message.text == sentence                 # under the time line
+    assert not page.video.group._message.visible
+    assert page.video.prepared is prepared and page.cfg is prepared.cfg
+    assert _at(_marker(user)) == marker and page.playback.slider.value == slider
+    assert _timeline(user).value == {"min": inside, "max": before.mouth_s}     # where the user put it
+    click(user, "Score this pose")
+    await user.should_see(f"Fix the setup first: {sentence}")
+    assert not runs().state.running and runs().state.video is None
+    click(user, RESET_INSTANTS)
+    assert not message.visible                  # (the refused start's message stays in the results area)
+    assert page.video.setup.mouth_time_s is None and page.video.setup.load_time_s is None
+    own = read_track(synthetic_track_file).bite
+    bite = page.video.prepared.track.bite
+    assert bite.load_time_s == pytest.approx(own.load_time_s) and bite.mouth_time_s == pytest.approx(own.mouth_time_s)
+    assert _timeline(user).value == {"min": pytest.approx(own.load_time_s), "max": pytest.approx(own.mouth_time_s)}
+
+
+async def test_the_mouth_marker_at_the_clips_first_instant_is_refused_with_its_sentence(user, pages,
+                                                                                        synthetic_track_file):
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    (page,) = pages
+    prepared = page.video.prepared
+    before = timeline(prepared)
+    # The thumbs cannot cross: the mouth's at the first instant takes the load's with it.
+    sentence = _refused_at(synthetic_track_file, mouth_time_s=before.start_s, load_time_s=before.start_s)
+    _release(user, before.start_s, before.start_s)
+    await user.should_see(sentence)
+    assert page.video.group._timeline_message.text == sentence
+    assert page.video.prepared is prepared
+    assert page.video.setup.mouth_time_s == before.start_s == page.video.setup.load_time_s
+
+
+async def test_saved_results_keep_the_typed_instants(user, pages, synthetic_track_file, downloaded_names):
+    await user.open("/"); await open_track_file(user, synthetic_track_file)
+    (page,) = pages
+    before = timeline(page.video.prepared)
+    typed = before.mouth_s + 4 * before.step_s
+    _release(user, before.load_s, typed)
+    click(user, "Score this pose")
+    await finished()
+    click(user, "Save report")
+    await until(lambda: len(user.download.http_responses) == 3, what="three downloads")
+    assert downloaded_names == ["result.json", "report.html", "track.json"]
+    saved = json.loads(user.download.http_responses[0].content)
+    assert saved["instants"] == {"mouth_time_s": typed, "load_time_s": None}      # exactly, every digit

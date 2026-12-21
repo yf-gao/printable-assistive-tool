@@ -12,7 +12,8 @@ from easybite.condition import list_presets
 from easybite.gui import video
 from easybite.gui.state import PLAYBACK_FPS, FieldError, GuiState, HolderState, holder_lines, holder_shape, to_config
 from easybite.gui.video import (CANCELLED, CLIP_TYPES, VARIANTS, VIDEO_COLUMNS, VideoRun, VideoSetup,
-                                default_variant, is_landmarks_file, locked_values, movement_frames, open_track,
+                                default_variant, is_landmarks_file, locked_values, movement_frames, movements,
+                                open_track,
                                 safe_name, timeline, variant_title, video_first_to_watch, video_frames,
                                 video_generate, video_notes, video_playable, video_prepared, video_report_files,
                                 video_run, video_table_rows)
@@ -263,6 +264,17 @@ def test_the_first_to_watch_is_the_first_feasible_else_the_first_playable():
     assert video_first_to_watch(rows) == "A"
     assert video_first_to_watch([("your pose", _result("rejected"))]) is None
     assert video_first_to_watch([]) is None
+
+
+def test_a_row_offers_the_recorded_movement_and_its_adjusted_one_when_it_has_one(searched):
+    baseline, first = searched.baseline, searched.shortlist[0]
+    assert baseline.status == "rejected" and first.Q_adjusted is not None
+    assert movements(first) == ("recorded", "adjusted") == VARIANTS
+    assert movements(baseline) == ("recorded",)
+    without = dataclasses.replace(first, Q_adjusted=None, adjusted=None, change=None)
+    assert movements(without) == ("recorded",)
+    for r in (baseline, first, without):
+        assert default_variant(r) == movements(r)[-1]                  # the same condition decides both
 
 
 def test_frames_are_in_clip_time_at_the_playback_rate(run, searched):

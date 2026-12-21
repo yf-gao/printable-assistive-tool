@@ -55,7 +55,8 @@ CLOSED_ENDS = {"thumb": "thumb side", "little_finger": "little-finger side"}
 CLIP_UPLOAD, UTENSIL_UPLOAD = "clip-upload", "utensil-upload"      # markers, for tests
 
 
-def _heading(text: str) -> None:
+def heading(text: str) -> None:
+    """A group's heading in the setup column, in capitals (the VIDEO group's too)."""
     ui.label(text).classes("text-xs font-bold tracking-wider text-grey-8 mt-3")
 
 
@@ -85,14 +86,14 @@ class SetupPanel:
     # --- the column ---------------------------------------------------------------------------------
 
     def _build(self) -> None:
-        _heading("PERSON")
+        heading("PERSON")
         with ui.row().classes("w-full no-wrap gap-2"):
             for name, label, unit in _PERSON:
                 self._number(name, label, unit)
         self._arm = ui.radio(["right", "left"], value=self.state.arm,
                              on_change=lambda e: self._set("arm", e.value)).props("inline dense")
 
-        _heading("CONDITIONS")
+        heading("CONDITIONS")
         self._conditions = ui.column().classes("w-full gap-0")
         self._render_conditions()
         self._message("conditions")
@@ -108,7 +109,7 @@ class SetupPanel:
         if self._video is not None:
             self._video()                       # the VIDEO group, built by the page
 
-        _heading("UTENSIL")
+        heading("UTENSIL")
         with ui.row().classes("w-full items-center no-wrap gap-2"):
             self._utensils = ui.radio(self._utensil_options(), value=self.state.utensil,
                                       on_change=self._utensil_chosen).props("inline dense")
@@ -136,7 +137,7 @@ class SetupPanel:
 
         self._build_holder()
 
-        _heading("DISH")
+        heading("DISH")
         with ui.row().classes("gap-2"):
             for kind in DISHES:
                 self._dish_boxes[kind] = ui.checkbox(
@@ -150,7 +151,7 @@ class SetupPanel:
             for name, label, unit in _TABLE:
                 self._number(name, label, unit)
 
-        _heading("POSE")
+        heading("POSE")
         for title, fields in (("offsets", POSE_FIELDS[:3]), ("angles", POSE_FIELDS[3:])):
             ui.label(title).classes("text-xs text-grey-7")
             with ui.row().classes("w-full no-wrap gap-2"):
@@ -170,7 +171,7 @@ class SetupPanel:
             self.search_hint = ui.label().classes("text-xs text-grey-7")
 
     def _build_holder(self) -> None:
-        _heading("HOLDER")
+        heading("HOLDER")
         with ui.row().classes("w-full items-center no-wrap gap-2"):
             self._clips = ui.select(self._clip_options(), value=self.state.holder_clip, label="Clip",
                                     on_change=lambda e: self._set("holder_clip", e.value)) \

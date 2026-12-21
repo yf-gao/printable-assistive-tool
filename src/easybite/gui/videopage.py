@@ -7,6 +7,10 @@ is called from the page's branch points: ``_Page.refresh`` hands over to
 the setup column places it); opening a track or clearing it gives a fresh
 one.
 
+``open`` loads a track only if its run can be built: a track refused for
+anything but the utensil leaves the page with the setup it had, and says why
+under the VIDEO group.
+
 ``refresh`` builds the run of the track as the command line's ``--track``
 does (``video.video_prepared``) and draws it on the page: the PERSON,
 CONDITIONS and DISH groups locked to what the track gives, the body at the
@@ -14,7 +18,11 @@ table with no dish, a marker at the bite's scoop point, and the recorded
 movement with the utensil at the typed pose, paused at the mouth instant
 (``IDLE_VIDEO_CAPTION``: it is not a result). The page's model is the one
 this run built (``prepared``); nothing else works on it but the band's
-placement, which reads only the hand's shape.
+placement, which reads only the hand's shape. A refusal of the instants
+typed on the time line is shown under the time line, and nothing is redrawn.
+When the instants typed change and the run is drawn, the results shown, if
+they are a finished video run of this track, are run again: the same kind of
+run, with the new bite (``start``).
 
 ``start`` hands a run of the track to the server's ``Runs``
 (``start_video``) on a ``Prepared`` of its own (``video.video_run``).
@@ -31,11 +39,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-from nicegui import ui
 
 from easybite.gui.state import FieldError, can_start, run_pose
 from easybite.gui.video import (VARIANTS, VideoSetup, default_variant, is_landmarks_file, locked_values,
-                                movement_frames, open_track, variant_title, video_frames, video_playable,
+                                movement_frames, movements, open_track, variant_title, video_frames, video_playable,
                                 video_prepared, video_run)
 from easybite.gui.videopanel import VideoGroup
 from easybite.report import pose_words
@@ -57,6 +64,7 @@ class VideoPage:
         self.group: VideoGroup | None = None
         self.variant = "adjusted"                   # the movement played of the watched row: a key of VARIANTS
         self._variant_of: TrackedPoseResult | None = None   # the row ``variant`` was chosen for
+        self._instants: tuple | None = None         # the instants typed when the run was last drawn (load, mouth)
 
     @property
     def active(self) -> bool:
@@ -69,26 +77,32 @@ class VideoPage:
                                 on_clear=self.clear)
 
     def _use(self, setup: VideoSetup) -> None:
-        self.setup, self.prepared = setup, None
+        self.setup, self.prepared, self._instants = setup, None, None
         self.group.setup = setup
 
     def open(self, path: Path) -> None:
-        """Open the track file at ``path`` in place of any loaded track; if it is not one, say why and change nothing.
+        """Open the track file at ``path`` in place of any loaded track; if it cannot run, say why and change nothing.
 
-        The group's message names the file by its name, not by the folder it
-        was kept in.
+        A file that is not a track, or a track whose run cannot be built
+        (``video_prepared``) for anything but the utensil, leaves the setup as
+        it was. A mistake with the utensil does not: the track is loaded and
+        the mistake shown beside the UTENSIL group, as for a track already
+        loaded. The group's message names the file by its name, not by the
+        folder it was kept in.
         """
         path = Path(path)
         if is_landmarks_file(path):
             self.group.show_error(LANDMARKS_NOT_YET)
             return
         try:
-            track = open_track(path)
-        except FieldError as e:
-            self.group.show_error(str(e).replace(str(path), path.name))
-            return
+            setup = VideoSetup(track=open_track(path), track_path=path)
+            video_prepared(setup, self.page.state)
+        except ConfigError as e:
+            if getattr(e, "field", None) != "utensil":
+                self.group.show_error(str(e).replace(str(path), path.name))
+                return
         self.group.clear_error()
-        self._use(VideoSetup(track=track, track_path=path))
+        self._use(setup)
         self.page.refresh()
 
     def clear(self) -> None:
@@ -118,8 +132,7 @@ class VideoPage:
         sim.set_pose(page.state.pose)
         self.prepared = prepared
         page.cfg, page.sim = prepared.cfg, sim
-        page._in_run_view = False               # the track is drawn: a run's holder is not for this hand
-        page._set_shape(page._band_mesh())
+        page.setup_drawn()
         page.panel.lock(locked_values(prepared))
         page.view.rebuild(sim, prepared.cfg.person.arm)
         page.view.show_dish({})
@@ -132,15 +145,23 @@ class VideoPage:
         page.playback.load(IDLE_VIDEO_CAPTION, frames, times, phases, "", start_at=mouth, autoplay=False)
         self.group.render(prepared)
         page.update_band()
+        instants = (self.setup.load_time_s, self.setup.mouth_time_s)
+        moved, self._instants = self._instants is not None and instants != self._instants, instants
+        if moved:
+            self._run_again()
         return True
 
     def _show_error(self, e: ConfigError) -> None:
-        """Show a mistake beside the UTENSIL group if it is the utensil's, else under the VIDEO group."""
+        """Show a mistake beside the UTENSIL group, under the time line (the instants') or under the VIDEO group."""
         self.group.clear_error()
-        if isinstance(e, FieldError) and e.field == "utensil":
+        field = getattr(e, "field", None)
+        if field == "utensil":
             self.page.panel.show_error(e)
+            return
+        self.page.panel.clear_errors()
+        if field == "timeline":
+            self.group.show_timeline_error(str(e))
         else:
-            self.page.panel.clear_errors()
             self.group.show_error(str(e))
 
     # --- runs ----------------------------------------------------------------------------------------
@@ -158,10 +179,17 @@ class VideoPage:
             else:
                 allowed, message = page.runs.start_video(kind, run, run_pose(page.state.pose))
         if not allowed:
-            ui.notify(message, type="warning")
-            page.results.show_message(message)
+            page.refuse(message)
             return
         page.poll()
+
+    def _run_again(self) -> None:
+        """Start the run shown again, of the same kind, if it is a finished video run of this track with rows."""
+        run_state = self.page.runs.state
+        run = run_state.video
+        if run_state.running or run is None or not run_state.rows or run.track_path != self.setup.track_path:
+            return
+        self.start(run_state.kind)
 
     # --- watching ------------------------------------------------------------------------------------
 
@@ -197,7 +225,7 @@ class VideoPage:
             page.playback.variants(None)
             page.playback.nothing(label, r.reason, pose_words(r.pose))
             return
-        page.playback.variants(_movements(r), self.variant)
+        page.playback.variants({v: v for v in movements(r)}, self.variant)
         frames, times, phases = video_frames(sim, r, self.variant)
         page.playback.load(variant_title(label, r, self.variant), frames, times, phases, "", pose=pose_words(r.pose))
 
@@ -207,8 +235,3 @@ class VideoPage:
             return
         self.variant = variant
         self.play()
-
-
-def _movements(r: TrackedPoseResult) -> dict[str, str]:
-    """The movements ``r`` can play, by key with their names: the recorded one, and the adjusted one if it has one."""
-    return {v: v for v in VARIANTS if v == "recorded" or (r.Q_adjusted is not None and r.change is not None)}

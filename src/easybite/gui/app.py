@@ -446,8 +446,7 @@ class _Page:
         self.panel.clear_errors()
         sim.set_pose(self.state.pose)
         self.cfg, self.sim = cfg, sim
-        self._in_run_view = False               # the setup is drawn: a run's holder is not for this hand
-        self._set_shape(self._band_mesh())
+        self.setup_drawn()
         self.playback.idle()
         self.view.rebuild(sim, cfg.person.arm)
         self.view.show(sim.frame(idle_posture(sim, run_defaults(cfg))))
@@ -456,6 +455,11 @@ class _Page:
         self.view.show_points(dish_points(cfg.scene, run_defaults(cfg)))
         self.update_band()
         return True
+
+    def setup_drawn(self) -> None:
+        """The setup (or a loaded track) is drawn: a run's holder is not for this hand, so the band is drawn on it."""
+        self._in_run_view = False
+        self._set_shape(self._band_mesh())
 
     # --- the band ------------------------------------------------------------------------------------
 
@@ -547,10 +551,14 @@ class _Page:
             else:
                 allowed, message = self.runs.start(kind, cfg, run_pose(self.state.pose))
         if not allowed:
-            ui.notify(message, type="warning")
-            self.results.show_message(message)
+            self.refuse(message)
             return
         self.poll()
+
+    def refuse(self, message: str) -> None:
+        """Say why a run did not start: as a warning, and in the results area."""
+        ui.notify(message, type="warning")
+        self.results.show_message(message)
 
     def poll(self) -> None:
         """Take news of the run and draw it; when a run has just ended, play what it picked to watch."""

@@ -24,7 +24,8 @@ Once a video run has results: ``video_table_rows`` are the results table's
 rows, every number through the terminal table's own cells
 (``video.report.row_cells``), with a ``VIDEO_COLUMNS`` count of warnings;
 ``video_first_to_watch`` picks the row that plays first. A watched row plays
-its recorded or its adjusted movement (``VARIANTS``, ``default_variant``),
+its recorded or its adjusted movement (``VARIANTS``; ``movements`` are the
+ones it offers, ``default_variant`` the one it plays first),
 sampled for playback in the clip's time by ``video_frames`` (any movement by
 ``movement_frames``) and named by ``variant_title``. ``video_notes`` are the
 sentences shown with every video result, ``video_report_files`` the three
@@ -223,9 +224,17 @@ def video_first_to_watch(rows: Sequence[tuple[str, TrackedPoseResult]]) -> str |
     return None
 
 
+def movements(r: TrackedPoseResult) -> tuple[str, ...]:
+    """The movements a watched row offers (keys of ``VARIANTS``): the recorded one, and the adjusted one if it has one.
+
+    A rejected pose has no adjusted movement, nor any movement to play: it is never watched.
+    """
+    return tuple(v for v in VARIANTS if v == "recorded" or (video_playable(r) and r.Q_adjusted is not None))
+
+
 def default_variant(r: TrackedPoseResult) -> str:
     """The movement a watched row plays first: the adjusted one when the pose has one, else the recorded one."""
-    return "adjusted" if video_playable(r) and r.Q_adjusted is not None else "recorded"
+    return movements(r)[-1]
 
 
 def video_table_rows(rows: Sequence[tuple[str, TrackedPoseResult]]) -> list[dict]:
