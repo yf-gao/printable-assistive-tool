@@ -22,7 +22,6 @@ import json
 import threading
 import time
 import zipfile
-from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -51,7 +50,7 @@ from easybite.video.io import read_track
 from easybite.video.commands import _status_line
 from easybite.video.optimize import joint_words, score_pose
 from easybite.video.report import (CLAIMS, REJECTED_NO_REPLAY, REPLAY_ADJUSTED, SEARCH_NOTE, holder_notes,
-                                   pose_from_video_result, row_cells, tracking_block, write_result)
+                                   pose_from_video_result, row_cells, write_result)
 from easybite.video.run import tracked_holder, tracked_prepared
 from easybite.video.search import search as real_tracked_search
 from easybite.video.track import JUMPED
@@ -905,17 +904,10 @@ async def test_a_video_holder_says_which_movement_was_replayed(user, pages, synt
     for sentence in (replayed, hs.holder.reason, hs.replay.reason):
         await user.should_see(sentence)
     # Under the buttons: the holder's lines (the replay's own sentence, then which movement it used), then the
-    # pose's status as the command line's holder prints it, then what was weak in the tracking.
+    # pose's status as the command line's holder prints it. The tracking warnings are the results' notes' alone.
     lines = holder_lines(hs)
     assert lines.index(replayed) == lines.index(hs.replay.reason) + 1
-    assert _holder_lines(page) == [*lines, _status_line(r), *tracking_block(hs.notes["tracking_warnings"])]
-    weak = replace(hs, notes={**hs.notes, "tracking_warnings": [JUMPED.format(n=3)]})
-    with user:
-        page.results.show_holder(weak)
-    assert _holder_lines(page) == [*lines, _status_line(r), *tracking_block([JUMPED.format(n=3)])]
-    assert tracking_block([JUMPED.format(n=3)])[-1] == f"- {JUMPED.format(n=3)}"
-    with user:
-        page.results.show_holder(hs)
+    assert _holder_lines(page) == [*lines, _status_line(r)]
     # The built holder is drawn on the hand, in place of the band, while the adjusted movement plays.
     assert page._generated is not None
     await until(lambda: _holder_args(user) != band, 10, "the holder to be drawn")
@@ -966,7 +958,7 @@ async def test_a_rejected_poses_holder_is_built_without_a_replay(user, pages, sy
     with user:
         page._render(state)
     lines = _holder_lines(page)
-    assert lines == [*holder_lines(page.hs), _status_line(r), *tracking_block(notes["tracking_warnings"])]
+    assert lines == [*holder_lines(page.hs), _status_line(r)]
     assert lines[:len(holder.warnings) + 2] == [holder.reason, *holder.warnings, REJECTED_NO_REPLAY]
     assert not any(sentence in lines for sentence in (CLEAR, CLEAR_NO_DISH, NO_MOVEMENT, NOT_BUILT))
     (first, *_) = [e for e in page.results.holder_box.descendants() if isinstance(e, ui.label)]
@@ -1057,3 +1049,20 @@ async def test_a_new_run_or_another_watched_row_clears_a_video_holder(user, page
     assert page.hs == HolderState() and not page.results.holder_box.visible
     assert not button(user, "Download holder files").enabled
     await until(lambda: _holder_args(user) == band, 10, "the band to be back")
+
+
+async def test_tracking_warnings_are_on_the_page_once_with_a_holder_shown(user, pages, weak_track_file,
+                                                                          downloaded_names):
+    await _run_track(user, weak_track_file, pose=KNOWN_POSE)
+    (page,) = pages
+    jumped = JUMPED.format(n=3)
+    click(user, "Generate holder for your pose")
+    await _generated(page)
+    assert page.hs.holder.outcome == "built" and jumped in page.hs.notes["tracking_warnings"]
+    await user.should_see(jumped)
+    assert len(user.find(content=jumped).elements) == 1             # the results' notes, not the holder's lines again
+    assert not any(jumped in line for line in _holder_lines(page))
+    click(user, "Download holder files")
+    archive = zipfile.ZipFile(io.BytesIO((await user.download.next(timeout=30)).content))
+    assert downloaded_names == [HOLDER_ZIP]
+    assert jumped in archive.read("README.txt").decode("utf-8")      # the files still name it, as the command line's do

@@ -19,9 +19,9 @@ row lists the row's ``lines`` (the reason, both movements' numbers, the
 change and the warnings) under the pose's numbers, and has no tested
 points. A video search's progress is its steps in words. A video run has no
 ghost and no reference file: neither is shown for it. A video run's holder
-says more under the buttons (``shown_holder_lines``): the pose's status and
-reason, as the command line's holder prints them, and what was weak in the
-tracking.
+says one line more under the buttons (``shown_holder_lines``): the pose's
+status and reason, as the command line's holder prints them. What was weak in
+the tracking is in the results' notes, once, and not repeated there.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from nicegui import events, ui
 from easybite.gui.state import HolderState, RunState, can_generate, holder_lines, is_playable, table_rows
 from easybite.gui.video import VIDEO_COLUMNS, video_table_rows
 from easybite.report import COLUMNS
-from easybite.video.report import STATUS_WORDS, tracking_block
+from easybite.video.report import STATUS_WORDS
 
 CANCEL = "Cancel"
 EXPORT = "Export reference file"
@@ -110,11 +110,12 @@ def _columns(video: bool) -> list[dict]:
 
 
 def shown_holder_lines(hs: HolderState) -> list[str]:
-    """The lines under the buttons for ``hs``: ``holder_lines``, then, for a video run's holder, more.
+    """The lines under the buttons for ``hs``: ``holder_lines``, then, for a video run's holder, its pose's status.
 
     A video run's holder (``hs.notes`` set) is followed by the pose's status
-    and reason, as ``easybite holder --track`` prints them ("Status: …"),
-    then what was weak in the tracking (``tracking_block``). A level 1
+    and reason, as ``easybite holder --track`` prints them ("Status: …").
+    What was weak in the tracking is not repeated: the results' notes show it
+    for the run the holder belongs to (the holder's files keep it). A level 1
     holder's lines are ``holder_lines`` alone.
     """
     lines = holder_lines(hs)
@@ -122,7 +123,7 @@ def shown_holder_lines(hs: HolderState) -> list[str]:
     if hs.holder is None or notes is None:
         return lines
     status = STATUS_WORDS.get(notes["status"], notes["status"])
-    return [*lines, f"Status: {status}. {notes['reason']}", *tracking_block(notes["tracking_warnings"])]
+    return [*lines, f"Status: {status}. {notes['reason']}"]
 
 
 def elapsed_words(seconds: float) -> str:
