@@ -27,7 +27,7 @@ import manifold3d as m3
 import numpy as np
 import trimesh
 
-from easybite.holder.band import BandFit, BandPlacement, PlacedBand, _thinnest
+from easybite.holder.band import NO_PALM_AT_POSITION, BandFit, BandPlacement, PlacedBand, _thinnest
 from easybite.holder.checks import depth_into
 from easybite.holder.settings import HolderSettings
 from easybite.holder.solid import to_manifold
@@ -35,9 +35,6 @@ from easybite.values import ConfigError
 
 if TYPE_CHECKING:
     from easybite.holder.hand_mesh import CustomHand
-
-NO_PALM_AT_POSITION = ("No continuous palm cross-section at {x:.0f} mm toward the fingers; move the band position onto "
-                       "the palm.")
 
 TOO_SHARP = ("The hand's outline changes too sharply within the band's width at {x:.0f} mm toward the fingers (a thumb or "
              "finger may be resting on the palm there); move the band position, or use a hand mesh with the thumb and "

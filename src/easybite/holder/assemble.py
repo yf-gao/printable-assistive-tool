@@ -38,6 +38,13 @@ The order of work:
    model and placing the band onward; a ``ConfigError`` (the user's input) is raised as it is.
 
 Warnings are given for refused holders too, wherever their numbers exist (none when the band could not be placed).
+
+**An uploaded hand** (``HolderRequest.hand``) takes the model hand's place throughout: the band is put on it, or shaped
+to it (``clip`` ``CONTOURED_CLIP``, ``contoured.py``), and the keep-out and the hand the bridge may not enter are its
+own, with level 1's forearm behind a scan that ends at the wrist. In step 1 the utensil is then measured into the
+uploaded hand (``depth_into``) with level 1's threshold and sentence, not into the capsules. Within the footprint of a
+band shaped to the hand, the bridge still keeps ``band_clearance_mm`` off the hand: that band is curved round it, so
+the hull over a piece of the band would cut into the hand. The hand's own warnings come first.
 """
 
 from __future__ import annotations
@@ -58,18 +65,26 @@ from easybite.holder.band import (BandPlacement, PlacedBand, check_scale, keep_o
 from easybite.holder.checks import (  # noqa: F401  (the sentences are part of this module's interface)
     BAND_CUT_IN_TWO, BAND_OVERLAPS, BAND_THIN, BAND_TOO_THIN, BRIDGE_IN_HAND, BRIDGE_TOO_NARROW, LONG_BRIDGE,
     NEAR_HAND_MM, NO_ROOM_FOR_POCKET, NOT_CLOSED, NOT_ONE_PIECE, ON_THE_ARM, ON_THE_ARM_MOVES, SCREW_TOWARD_HAND,
-    SCREW_UNREACHABLE, WALL_TOLERANCE_MM, band_cut, bridge_narrowest, depth_into, pocket_wall, warnings)
+    SCREW_UNREACHABLE, WALL_TOLERANCE_MM, band_cut, bridge_in_hand, bridge_narrowest, depth_into, pocket_wall,
+    warnings)
 from easybite.holder.clip import PARTS, Clip, example_clip, load_clip
+from easybite.holder.contoured import build_contoured_band
+from easybite.holder.hand_mesh import CustomHand, load_hand
 from easybite.holder.pocket import Pocket, build_pocket
 from easybite.holder.screw import ScrewParts, pocket_test_piece, screw_parts
 from easybite.holder.settings import HolderSettings, holder_settings
-from easybite.holder.solid import canonical, part_contacts, reads_back_closed, to_trimesh
+from easybite.holder.solid import canonical, closed_solid, part_contacts, reads_back_closed, to_trimesh
 from easybite.holder.strap import STRAP_IN_THE_WAY, StrapOpenings, strap_openings
 from easybite.person import body_dims
 from easybite.pose import Pose, pose_matrix
-from easybite.values import ConfigError
+from easybite.utensil import Utensil
+from easybite.values import ConfigError, number
 
 BUILT = "The holder was built."
+CONTOURED_CLIP = "contoured"            # ``HolderRequest.clip``: a band shaped to the uploaded hand, not a clip file
+CONTOURED_NEEDS_HAND = "a contoured band is shaped to an uploaded hand, and no hand was given"
+CONTOURED_HAS_NO_SCALE = "a contoured band is built to the uploaded hand's size: it takes no scale factor"
+WRONG_HAND = "This hand model is a {hand} hand, but the run is for the {arm} arm."
 _PROBE_MM = 30.0                        # how far out along the screw the screw side's test point lies
 _MEETS_MM3 = 1e-3                       # two solids sharing less volume than this do not meet
 _FOOTPRINT_SEGMENTS = 48
@@ -83,12 +98,14 @@ ScrewSide = Literal["away from the hand", "toward the hand"]
 class HolderRequest:
     """What the holder is built from besides the run and the pose."""
 
-    clip: str = "example"                     # "example", or the path of a clip STL with its .toml beside it
+    clip: str = "example"                     # "example", the path of a clip STL with its .toml beside it, or
+                                              # CONTOURED_CLIP (with ``hand``, without ``scale``)
     scale: float | None = None                # None: prefill_scale
     closed_end: Literal["thumb", "little_finger"] = "thumb"
     toward_fingers_mm: float | None = None    # None: settings.band_toward_fingers_mm
     overrides: tuple[tuple[str, float], ...] = ()     # holder.* keys only
     strap_openings: bool = True               # cut strap openings, unless the clip has its own (its description)
+    hand: str | None = None                   # an uploaded hand's mesh, its .toml beside it; None: the model hand
 
 
 @dataclass(frozen=True, eq=False)
@@ -117,11 +134,34 @@ class Holder:
     # arm): z = 0 at the boss's outer face, +z along the screw toward the handle
     thread_placement: np.ndarray | None = None
     strap_openings: int = 0                   # how many strap openings were cut: 0 or 2 (strap.StrapOpenings)
+    hand_info: dict | None = None             # the uploaded hand's name, side, units and palm; None: the model hand
 
 
 def load_request_clip(request: HolderRequest) -> Clip:
     """The clip ``request`` names: the example band, or a clip STL with its description beside it."""
     return example_clip() if request.clip == "example" else load_clip(Path(request.clip))
+
+
+def check_contoured(request: HolderRequest) -> bool:
+    """Whether ``request`` asks for a band shaped to its hand; ``ConfigError`` when it then has no hand, or a scale."""
+    if request.clip != CONTOURED_CLIP:
+        return False
+    if request.hand is None:
+        raise ConfigError(CONTOURED_NEEDS_HAND)
+    if request.scale is not None:
+        raise ConfigError(CONTOURED_HAS_NO_SCALE)
+    return True
+
+
+def check_side(hand: CustomHand, arm: str) -> None:
+    """``ConfigError`` when an uploaded hand is not the hand of the run's arm."""
+    if hand.hand != arm:
+        raise ConfigError(WRONG_HAND.format(hand=hand.hand, arm=arm))
+
+
+def _hand_info(hand: CustomHand) -> dict:
+    return {"name": hand.name, "side": hand.hand, "units": hand.units, "palm_breadth_mm": hand.palm_breadth_mm,
+            "palm_thickness_mm": hand.palm_thickness_mm, "thickness_scale_ratio": hand.thickness_scale_ratio}
 
 
 def _move(solid: m3.Manifold, T: np.ndarray) -> m3.Manifold:
@@ -214,10 +254,21 @@ def _bridge(block: m3.Manifold, footprint: m3.Manifold, boss: m3.Manifold, skin:
     return m3.Manifold.batch_hull([block, footprint, boss]) - (skin - ball) - cut
 
 
+def _through_uploaded_hand(cfg: RunConfig, hand: CustomHand, sim, utensil: Utensil, T: np.ndarray,
+                           defaults: dict) -> bool:
+    """Level 1's hand check (``passes_through_hand``) with the uploaded hand, and the forearm behind it, in place of
+    the model hand."""
+    if not cfg.check_hand:
+        return False
+    allowed_mm = number(defaults, "search", "hand_overlap_mm", least="zero")
+    solid = closed_solid(trimesh.Trimesh(utensil.mesh.vertices * 1000.0, utensil.mesh.faces, process=False))
+    return depth_into(hand.keep_out(0.0, sim), _move(solid, T)) > allowed_mm
+
+
 def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderRequest()) -> Holder:
     """The holder for ``cfg``'s person, hand and utensil at ``pose``: built, refused with its reason, or an error.
 
-    A malformed request (a holder setting, the clip, the scale factor or the band's position) raises
+    A malformed request (a holder setting, the clip, the uploaded hand, the scale factor or the band's position) raises
     ``ConfigError`` before anything is built; so does a screw setting that cannot be printed, and any other
     ``ConfigError`` raised later (the utensil's or the clip's files, a band that cannot be placed). Any other
     exception raised while building, from building the model and placing the band onward (from ``manifold3d`` or
@@ -225,11 +276,18 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     """
     defaults = run_defaults(cfg)
     settings = holder_settings(defaults, dict(request.overrides))
-    clip = load_request_clip(request)
+    contoured = check_contoured(request)
+    clip = None if contoured else load_request_clip(request)
+    custom_hand = None if request.hand is None else load_hand(Path(request.hand), settings=settings)
+    if custom_hand is not None:
+        check_side(custom_hand, cfg.person.arm)
     scale = request.scale
-    if scale is None:
-        scale = prefill_scale(clip, body_dims(cfg.person, defaults).hand_length)
-    scale = check_scale(scale, settings)
+    if clip is not None:
+        if scale is None:
+            scale = prefill_scale(clip, body_dims(cfg.person, defaults).hand_length, custom_hand)
+        scale = check_scale(scale, settings)
+    attach = PARTS if clip is None else clip.attach
+    strap_enabled = request.strap_openings and (clip is None or clip.strap_openings)
     toward = settings.band_toward_fingers_mm if request.toward_fingers_mm is None else request.toward_fingers_mm
     if isinstance(toward, bool) or not isinstance(toward, numbers.Real) or not math.isfinite(toward):
         raise ConfigError(f"band position toward the fingers: must be a finite number of millimetres, got {toward!r}")
@@ -249,22 +307,27 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
                openings=0) -> Holder:
         found = () if band is None else warnings(band.fit, s.wall_mm, s.warn_overlap_mm, s.warn_bridge_mm,
                                                  known["band_to_seat_mm"], known["attaches_to"], known["screw_side"],
-                                                 tuple(strap_notes))
+                                                 tuple(strap_notes), uploaded=custom_hand is not None,
+                                                 contoured=contoured)
+        if custom_hand is not None:
+            found = custom_hand.warnings + found
         return Holder(outcome=outcome, reason=reason, warnings=found, pose=pose, cfg=cfg, request=request,
                       settings=settings, band=band, holder=holder, screw=screw, test_piece=test_piece,
-                      right_solid=right_solid, mass_g=mass, strap_openings=openings, **known)
+                      right_solid=right_solid, mass_g=mass, strap_openings=openings,
+                      hand_info=None if custom_hand is None else _hand_info(custom_hand), **known)
 
     def attempt() -> Holder:
         known["band_to_seat_mm"] = _nearest(band.solid, seat)[1]
-        straps = strap_openings(band, s, request.strap_openings and clip.strap_openings)
+        straps = strap_openings(band, s, strap_enabled)
         if straps.warning is not None:
             strap_notes.append(straps.warning)
 
         # Level 1 rejects the pose: the utensil passes through the hand.
         sim.set_pose(pose)
-        if passes_through_hand(cfg, sim, defaults):
+        if (passes_through_hand(cfg, sim, defaults) if custom_hand is None
+                else _through_uploaded_hand(cfg, custom_hand, sim, utensil, T, defaults)):
             return result("refused", REJECTED_REASON)
-        skin = keep_out(sim, s.skin_clearance_mm)
+        skin = keep_out(sim, s.skin_clearance_mm, custom_hand)
 
         # 2. The screw side: the side whose screw points away from the hand first.
         pockets = {side: build_pocket(utensil, side, s) for side in _SIDES}
@@ -296,8 +359,8 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
 
         # 3. The footprint on the nearest band part a bridge may join.
         centroid = to_trimesh(chosen.block).center_mass
-        nearest = {name: _nearest(band.parts[name], centroid) for name in clip.attach}
-        part = min(clip.attach, key=lambda name: nearest[name][1])
+        nearest = {name: _nearest(band.parts[name], centroid) for name in attach}
+        part = min(attach, key=lambda name: nearest[name][1])
         centre = tuple(float(c) for c in nearest[part][0])
         ball = m3.Manifold.sphere(s.footprint_mm / 2, _FOOTPRINT_SEGMENTS).translate(centre)
         footprint = band.parts[part] ^ ball
@@ -324,6 +387,8 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
 
         # 4–5. The bridge and the holder for the right arm.
         bridge = _bridge(chosen.block, footprint, chosen.boss, skin, ball, cut + straps.room)
+        if contoured:
+            bridge -= custom_hand.keep_out(s.band_clearance_mm, sim)
         right_solid = m3.Manifold.batch_boolean([band.solid, pocket_side, bridge], m3.OpType.Add) - cut
         if right_solid.status() != m3.Error.NoError:
             return result("error", NOT_CLOSED.format(detail=f"manifold3d status {right_solid.status().name}"))
@@ -340,7 +405,7 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         wall = pocket_wall(right_solid, chosen.pocket.way_in, T, chosen.pocket.mouth_x,
                            chosen.pocket.pressed_point, chosen.pocket.side * chosen.pocket.axes[:, 2],
                            s.screw_diameter_mm, s.wall_mm,
-                           lambda: keep_out(sim, s.skin_clearance_mm + NEAR_HAND_MM))
+                           lambda: keep_out(sim, s.skin_clearance_mm + NEAR_HAND_MM, custom_hand))
         if wall is not None:
             return refused(NO_ROOM_FOR_POCKET.format(t=wall, wall=s.wall_mm))
         if len(right_solid.decompose()) != 1:
@@ -348,9 +413,9 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         narrowest = bridge_narrowest(right_solid, chosen.block, band.solid, centroid, np.asarray(centre))
         if narrowest is not None and narrowest < s.bridge_min_area_mm2:
             return refused(BRIDGE_TOO_NARROW.format(a=narrowest, min=s.bridge_min_area_mm2))
-        into_hand = depth_into(model_hand(sim), right_solid - band.solid)
+        into_hand = depth_into(model_hand(sim, custom_hand), right_solid - band.solid)
         if into_hand > band.fit.overlap_mm + WALL_TOLERANCE_MM:
-            return refused(BRIDGE_IN_HAND.format(d=into_hand, o=band.fit.overlap_mm))
+            return refused(bridge_in_hand(into_hand, band.fit.overlap_mm, custom_hand is not None))
 
         # 7. The strap openings, then the thread, cut last: after the mirror for a left arm, from a right-handed thread.
         if not straps.openings.is_empty():
@@ -379,7 +444,10 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
     try:
         utensil = _utensil(cfg.utensil)
         sim = build(cfg)
-        band = place_band(clip, BandPlacement(scale, request.closed_end, toward), sim, settings)
+        if contoured:
+            band = build_contoured_band(custom_hand, request.closed_end, toward, settings)
+        else:
+            band = place_band(clip, BandPlacement(scale, request.closed_end, toward), sim, settings, custom_hand)
         return attempt()
     except ConfigError:
         raise

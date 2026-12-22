@@ -9,6 +9,10 @@ A holder of a video run is given ``video``, what its run says beyond a level 1 h
 ``holder.json`` keeps it under ``"video"``, and ``README.txt`` says which movement the replay used and how far it is
 from the recorded one, gives the command that scores the pose again on the track, names what was weak in the tracking
 and ends with the video run's claims. Without ``video`` (every level 1 holder) the files are exactly as they were.
+
+A holder on an uploaded hand (``Holder.hand_info``) says which: ``holder.json`` has the hand's file name, never its
+folder, in ``"request"`` and what was measured on it under ``"custom_hand"``, and lists the settings only such a holder
+uses. A holder on the model hand has none of that.
 """
 
 from __future__ import annotations
@@ -26,7 +30,7 @@ import trimesh
 
 from easybite.condition import packaged_presets
 from easybite.evaluate import RunConfig, _utensil, config_from_dict, run_defaults, saved_config, saved_name
-from easybite.holder.assemble import Holder
+from easybite.holder.assemble import CONTOURED_CLIP, Holder
 from easybite.holder.pocket import build_pocket
 from easybite.holder.replay import Replay, movements_from_file
 from easybite.holder.screw import pocket_test_piece, screw_parts
@@ -94,8 +98,8 @@ def _replay_dict(replay: Replay | None) -> dict | None:
 
 
 def _clip_name(clip: str) -> str:
-    """``"example"``, or a clip file by its file name alone: no folder of the user's reaches a report."""
-    return clip if clip == "example" else saved_name(clip, "utensil")
+    """``"example"``, ``"contoured"``, or a clip file by its file name alone: no folder of the user's reaches a report."""
+    return clip if clip in ("example", CONTOURED_CLIP) else saved_name(clip, "utensil")
 
 
 def holder_report(holder: Holder, replay: Replay | None, video: Mapping | None = None) -> dict:
@@ -110,7 +114,7 @@ def holder_report(holder: Holder, replay: Replay | None, video: Mapping | None =
     overridden = dict(holder.request.overrides)
     settings = {f.name: {"value": getattr(holder.settings, f.name),
                          "source": "user" if f"holder.{f.name}" in overridden else defaults["holder"][f.name].source}
-                for f in fields(HolderSettings) if f.name not in CUSTOM_HAND_SETTINGS}
+                for f in fields(HolderSettings) if holder.hand_info is not None or f.name not in CUSTOM_HAND_SETTINGS}
     notices = [NOTICE, STRENGTH, HELPER] + ([FOOD_SAFE] if holder.cfg.utensil in KINDS else [])
     placement = holder.band.placement if holder.band is not None else None
     mass_note = (None if holder.mass_g is None or video is not None
@@ -118,21 +122,38 @@ def holder_report(holder: Holder, replay: Replay | None, video: Mapping | None =
     estimated = {"table_estimated": True} if holder.cfg.scene.no_dish else {}
     if video is not None:
         estimated["video"] = dict(video)
+    hand = {}
+    if holder.hand_info is not None:
+        hand["hand"] = saved_name(holder.request.hand, "utensil")          # by its file name alone, as a utensil's
+        estimated["custom_hand"] = dict(holder.hand_info)
+    contoured = holder.request.clip == CONTOURED_CLIP                       # its placement's 1.0 is no scale factor
     return _clean({
         "outcome": holder.outcome, "reason": holder.reason, "warnings": list(holder.warnings),
         "pose": holder.pose, "config": saved_config(holder.cfg),
         "request": {"clip": _clip_name(holder.request.clip),
-                    "scale": placement.scale if placement is not None else holder.request.scale,
+                    "scale": (placement.scale if placement is not None and not contoured
+                              else holder.request.scale),
                     "closed_end": placement.closed_end if placement is not None else holder.request.closed_end,
                     "toward_fingers_mm": (placement.toward_fingers_mm if placement is not None
                                           else holder.request.toward_fingers_mm),
-                    "overrides": overridden, "strap_openings": holder.request.strap_openings},
+                    "overrides": overridden, "strap_openings": holder.request.strap_openings, **hand},
         "settings": settings, "band_fit": asdict(holder.band.fit) if holder.band is not None else None,
         "mass_g": holder.mass_g, "mass_note": mass_note, "band_to_seat_mm": holder.band_to_seat_mm,
         "attaches_to": list(holder.attaches_to), "screw_side": holder.screw_side,
         "strap_openings": holder.strap_openings,
         "replay": _replay_dict(replay), "notices": notices, "mirrored": holder.cfg.person.arm == "left",
         **estimated})
+
+
+def _hand_line(file: str, hand: Mapping) -> str:
+    """The uploaded hand a holder was fitted to: its file and the palm sizes it was given or measured to have."""
+    line = (f"The holder was fitted to an uploaded hand mesh, {file} (a {hand['side']} hand): its palm is "
+            f"{hand['palm_breadth_mm']:.1f} mm across and {hand['palm_thickness_mm']:.1f} mm thick at the band's "
+            f"default position.")
+    ratio = hand["thickness_scale_ratio"]
+    if ratio != 1.0:
+        line += f" To reach that thickness the mesh was made {ratio:.2f} times as thick along the palm's normal."
+    return line
 
 
 def _readme(report: dict) -> str:
@@ -173,16 +194,22 @@ def _readme(report: dict) -> str:
     scale = "default" if request["scale"] is None else f"{request['scale']:g}"
     position = ("default position" if request["toward_fingers_mm"] is None
                 else f"{request['toward_fingers_mm']:g} mm")
+    hand = report.get("custom_hand")
+    band = ("shaped to the uploaded hand" if request["clip"] == CONTOURED_CLIP
+            else f"{request['clip']} clip at scale {scale}")
     lines += ["", f"The pose: {pose_words(pose)}.", again,
-              f"The utensil: {report['config']['utensil']}. The band: {request['clip']} clip at scale "
-              f"{scale}, closed end on the {request['closed_end'].replace('_', ' ')} side, "
+              f"The utensil: {report['config']['utensil']}. The band: {band}, "
+              f"closed end on the {request['closed_end'].replace('_', ' ')} side, "
               f"{position} toward the fingers from the palm's centre."]
+    if hand is not None:
+        lines.append(_hand_line(request["hand"], hand))
     if fit is not None:
         gap = f"{fit['gap_mm']:.1f} mm" if fit["gap_mm"] is not None else "open"
         lines.append(
             f"The band's fit: {gap} between the plate and the arm, palm thickness "
             f"{fit['palm_thickness_mm']:.1f} mm, {fit['inner_length_mm']:.1f} mm inside the closed end, palm "
-            f"breadth {fit['palm_breadth_mm']:.1f} mm, overlap with the model hand {fit['overlap_mm']:.1f} mm, "
+            f"breadth {fit['palm_breadth_mm']:.1f} mm, overlap with the "
+            f"{'model' if hand is None else 'uploaded'} hand {fit['overlap_mm']:.1f} mm, "
             f"thinnest part {fit['thinnest_mm']:.1f} mm.")
     if report["mass_g"] is not None:
         lines += [f"The holder weighs about {report['mass_g']:.0f} g." if report["mass_note"] is None

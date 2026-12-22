@@ -20,6 +20,9 @@ How the checks measure:
 - **Bridge in the hand.** Within the footprint the bridge is not kept off the hand, so the holder less the band is
   measured into the model hand (``band.model_hand``) with ``depth_into``; it may go as deep as the band's own overlap
   (``BandFit.overlap_mm``) plus ``WALL_TOLERANCE_MM``.
+
+On an uploaded hand every check measures into that hand instead of the model hand, and the sentences that name the
+model hand name it (``bridge_in_hand``, ``warnings``).
 """
 
 from __future__ import annotations
@@ -58,6 +61,11 @@ ON_THE_ARM = ("The pocket is fused to the clip's springy arm: the clip will open
 ON_THE_ARM_MOVES = (" The utensil may sit up to {o:.1f} mm from the scored pose, because the arm springs open by that "
                     "much on the hand.")
 LONG_BRIDGE = "The handle seat is {d:.0f} mm from the band: a long bridge twists the clip harder on the hand."
+# ... on an uploaded hand, and with the band shaped to it, which has no scale factor.
+BAND_OVERLAPS_UPLOADED = BAND_OVERLAPS.replace("the model hand", "the uploaded hand")
+CONTOURED_OVERLAPS = ("The band overlaps the uploaded hand by {o:.1f} mm, where the thumb or a finger reaches into it. "
+                      "Moving the band position or changing the closed end may clear it.")
+CONTOURED_THIN = "The band is {t:.1f} mm thick in places; {wall:g} mm is the minimum wall."
 SCREW_TOWARD_HAND = "The screw is on the handle's side toward the hand, because there was no room on the other side."
 
 POCKET_SAMPLES = 600
@@ -76,14 +84,16 @@ DEPTH_POINTS = 2000
 
 def warnings(fit: BandFit, wall_mm: float, warn_overlap_mm: float, warn_bridge_mm: float,
              band_to_seat_mm: float | None, attaches_to: tuple[str, ...], screw_side: str | None,
-             strap: tuple[str, ...] = ()) -> tuple[str, ...]:
+             strap: tuple[str, ...] = (), *, uploaded: bool = False, contoured: bool = False) -> tuple[str, ...]:
     """The warnings for a holder, in order, from whichever of its numbers exist; ``strap`` (the strap openings'
-    warnings, ``strap.py``) come last."""
+    warnings, ``strap.py``) come last. ``uploaded``: the hand is an uploaded one; ``contoured``: the band is shaped to
+    it."""
     out = []
     if fit.thinnest_mm < wall_mm:
-        out.append(BAND_THIN.format(t=fit.thinnest_mm, wall=wall_mm))
+        out.append((CONTOURED_THIN if contoured else BAND_THIN).format(t=fit.thinnest_mm, wall=wall_mm))
     if fit.overlap_mm > warn_overlap_mm:
-        out.append(BAND_OVERLAPS.format(o=fit.overlap_mm))
+        words = CONTOURED_OVERLAPS if contoured else BAND_OVERLAPS_UPLOADED if uploaded else BAND_OVERLAPS
+        out.append(words.format(o=fit.overlap_mm))
     if "arm" in attaches_to:
         out.append(ON_THE_ARM + (ON_THE_ARM_MOVES.format(o=fit.overlap_mm) if fit.overlap_mm > 0 else ""))
     if band_to_seat_mm is not None and band_to_seat_mm > warn_bridge_mm:
@@ -91,6 +101,12 @@ def warnings(fit: BandFit, wall_mm: float, warn_overlap_mm: float, warn_bridge_m
     if screw_side == "toward the hand":
         out.append(SCREW_TOWARD_HAND)
     return tuple(out) + tuple(strap)
+
+
+def bridge_in_hand(depth_mm: float, overlap_mm: float, uploaded: bool) -> str:
+    """The refusal for a bridge that deep in the hand."""
+    words = BRIDGE_IN_HAND.replace("the model hand", "the uploaded hand") if uploaded else BRIDGE_IN_HAND
+    return words.format(d=depth_mm, o=overlap_mm)
 
 
 def depth_into(obstacle: m3.Manifold, solid: m3.Manifold) -> float:
