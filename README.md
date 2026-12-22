@@ -74,7 +74,7 @@ version (3.12) for it. Install uv first if you do not have it (see its
 page), and git. Then:
 
 ```
-git clone <address of this repository> easybite
+git clone https://github.com/yf-gao/printable-assistive-tool.git easybite
 cd easybite
 uv sync
 ```
@@ -84,8 +84,22 @@ uv sync
 packages it downloaded, in its own folders in your home directory; nothing
 else is installed. It needs no graphics card.
 
+If you also want to track eating movements from phone clips on an NVIDIA
+graphics card, install the optional video packages instead (about 8 GB;
+see "A holder from a phone clip (video)" below and [docs/video.md](docs/video.md)):
+
+```
+uv sync --extra video
+```
+
+Running plain `uv sync` again later removes the video packages; run
+`uv sync --extra video` to keep them. `uv run easybite ...` leaves them in
+place.
+
 Every command below is run from the `easybite` folder and starts with
-`uv run`.
+`uv run`. (If you prefer to activate the virtual environment with
+`source .venv/bin/activate`, you can drop `uv run` and run `easybite ...`
+directly.)
 
 ## First run: the interface
 
@@ -96,7 +110,9 @@ uv run easybite gui
 This starts easybite on your own computer and opens
 `http://127.0.0.1:8080` in your browser. Nothing is sent over the
 internet, and by default no other computer can reach the page. Stop it
-with Ctrl+C in the terminal. (`--port` chooses another port.)
+with Ctrl+C in the terminal. `--port` chooses another port and `--host`
+chooses another address (binding outside this computer prints a warning,
+as the interface has no login).
 
 To score your first pose:
 
@@ -119,6 +135,28 @@ and **Save as my condition** keeps them. **Export reference file** and
 The **VIDEO** group, under CONDITIONS, tracks a phone clip or opens a track
 file and then scores, searches and builds holders on the person's movement
 from the clip (see "A holder from a phone clip" below).
+
+## Commands at a glance
+
+Every subcommand runs as `uv run easybite <command>`:
+
+| command | what it does |
+|---|---|
+| `gui` | start the browser interface (`--port`, `--host`) |
+| `score` | score one `--pose` across every selected dish and food position (or on `--track`) |
+| `search` | search poses and print a short list, checked for small mounting errors (or on `--track`) |
+| `holder` | build a printable palm-clip holder for a `--pose` or a saved `--result` / `--label`, and replay it |
+| `pocket-test` | write `pocket-test.stl`, `screw.stl` and `utensil.stl` to print first and test the fit |
+| `view` | open MuJoCo's interactive 3D viewer on the model in its starting posture |
+| `presets` | list the built-in condition presets |
+| `track-setup` | download the third-party video tracker's files once (needs `--extra video` and a Hugging Face login) |
+| `track` | track a person eating in a phone clip (GPU), or re-fit a saved track/landmarks `.json` (CPU) |
+
+`uv run easybite --help`, and `uv run easybite <command> --help`, list
+every option. User-saved conditions, uploaded utensils and clips live in
+`~/.config/easybite` (override with `EASYBITE_CONFIG_DIR`), and downloaded
+tracker models live in `~/.config/easybite/models` (override with
+`EASYBITE_MODELS_DIR`).
 
 ## The same example from the command line
 
@@ -158,8 +196,13 @@ Useful variations:
   pose as STL files.
 - `--condition stiff-elbow` scores for a person with a stiff elbow;
   `uv run easybite presets` lists the presets.
+- `--height`, `--weight`, `--arm left`, `--dish bowl` and `--set KEY=VALUE`
+  adjust the person, dish and settings.
 - Without `--utensil fork` the spoon is used; without `--radius 0` the dish
   is tested at its centre and at six more points 5 cm around it.
+- `uv run easybite view --utensil fork --pose 0,15,20,20,0,0` opens
+  MuJoCo's viewer directly on the model in its starting posture (a preview
+  of the setup, not a solved bite).
 
 `uv run easybite --help`, and `--help` after each command, list every
 option.
@@ -439,8 +482,21 @@ graphics card and the optional video packages (`uv sync --extra video`, several 
 under their own licences, which you accept yourself. Everything after
 tracking runs without a graphics card, on a track file. It is new and has
 been tried on one clip only; on that clip no pose that fits the movement
-gave a holder that builds and clears the body. How to film, the commands,
-how to read what they print, and what the numbers do not tell you are in
+gave a holder that builds and clears the body. From the command line:
+
+```
+uv sync --extra video
+uv run hf auth login
+uv run easybite track-setup
+uv run easybite track clip.mp4 --height 170 --out track.json
+uv run easybite search --track track.json --utensil spoon --out video-result
+uv run easybite score --track track.json --utensil spoon --pose 0,15,20,20,0,0
+uv run easybite holder --result video-result/result.json --label A --out my-holder
+```
+
+How to film, every option (including re-tracking a saved `.json` on the
+CPU with new height, arm or start/end times), how to read what the commands
+print, and what the numbers do not tell you are in
 [docs/video.md](docs/video.md). The interface does the same in its
 **VIDEO** group: upload a clip or open a track file, then score, search,
 watch the recorded and the adjusted movement and build the holder
@@ -601,15 +657,16 @@ uv run pytest -m "not slow"
 uv run pytest
 ```
 
-The first runs the quick tests (898 tests, about three and a half
-minutes); the second runs all the usual tests, including ones that solve real
-bites (929 tests, 21 minutes here). The holder generator's own test files
-(`tests/test_holder_*.py`, 186 tests) take about two minutes. The
-comparison with published data runs only on request
-(`uv run pytest -m validation`) and takes about 5.5 hours; the holder's
-acceptance checks (`uv run pytest -m validation -k holder`, 15 tests) take
-about two minutes and write what they measured under
+The first runs the quick tests (1,391 tests, about 9 minutes); the second
+runs all the usual tests, including ones that solve real bites (1,423
+tests). The holder generator's own test files (`tests/test_holder_*.py`,
+222 tests) take a few minutes. The comparison with published data runs
+only on request (`uv run pytest -m validation`) and takes about 5.5 hours;
+the holder's acceptance checks (`uv run pytest -m validation -k holder`,
+15 tests) take about two minutes and write what they measured under
 `results/holder-validation/` ([docs/holder-validation.md](docs/holder-validation.md)).
+The GPU tracking test runs only with `uv run pytest -m gpu` (needs the
+video extra, downloaded models and an NVIDIA GPU).
 
 ## Licence
 
