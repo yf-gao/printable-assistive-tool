@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import manifold3d as m3
 import numpy as np
 import pytest
@@ -172,9 +174,12 @@ def test_a_left_hand_gets_the_same_band_as_its_mirror_image(tmp_path):
 def test_a_band_off_the_palm_is_refused(hand, x):
     with pytest.raises(ConfigError) as refused:
         build_contoured_band(hand, "thumb", x, S)
-    assert str(refused.value) == NO_PALM_AT_POSITION.format(x=x)
-    assert str(refused.value) == (f"No continuous palm cross-section at {x:.0f} mm toward the fingers; move the band "
-                                  "position onto the palm.")
+    assert str(refused.value).startswith(NO_PALM_AT_POSITION.format(x=x))
+    assert NO_PALM_AT_POSITION.format(x=x) == (f"No continuous palm cross-section at {x:.0f} mm toward the fingers; move "
+                                               "the band position onto the palm.")
+    low, high = map(float, re.search(r"On this hand it fits from (-?\d+) to (-?\d+) mm\.$", str(refused.value)).groups())
+    for fits in (low, high):
+        assert len(build_contoured_band(hand, "little_finger", fits, S).solid.decompose()) == 1
 
 
 def test_an_unknown_closed_end_is_refused(hand):

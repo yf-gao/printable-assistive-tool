@@ -56,7 +56,7 @@ import trimesh
 
 from easybite.condition import CONDITION_FIELDS, JOINTS, Condition, load_condition
 from easybite.evaluate import PointResult, PoseResult, RunConfig, run_defaults, run_settings
-from easybite.holder.assemble import (CONTOURED_CLIP, Holder, HolderRequest, check_contoured, check_side,
+from easybite.holder.assemble import (CONTOURED_CLIP, Holder, HolderRequest, band_place, check_contoured, check_side,
                                       load_request_clip)
 from easybite.holder.band import (NO_PALM_AT_POSITION, BandFit, BandPlacement, PlacedBand, check_scale, place_band,
                                   prefill_scale)
@@ -503,7 +503,9 @@ def to_holder_request(state: GuiState) -> HolderRequest:
     ``field`` being ``"holder_scale"``, ``"holder_toward_fingers_mm"``,
     ``"holder_closed_end"``, ``"holder_clip"``, ``"holder_hand"``, or the key
     of the typed holder number that is wrong. A band shaped to the uploaded
-    hand takes no scale factor: what the hidden box holds is left out.
+    hand takes no scale factor: what the hidden box holds is left out. Its
+    position is left to the library while the box holds the default, so that it
+    follows a small palm.
     """
     overrides = tuple(state.holder_edits.items())
     try:
@@ -527,8 +529,9 @@ def to_holder_request(state: GuiState) -> HolderRequest:
     if isinstance(toward, bool) or not isinstance(toward, (int, float)) or not math.isfinite(toward):
         raise FieldError(f"band position toward the fingers: must be a finite number of millimetres, got {toward!r}",
                          "holder_toward_fingers_mm")
+    toward = None if contoured and toward == _band_position_default() else float(toward)
     request = HolderRequest(clip=state.holder_clip, scale=scale, closed_end=state.holder_closed_end,
-                            toward_fingers_mm=float(toward), overrides=overrides,
+                            toward_fingers_mm=toward, overrides=overrides,
                             strap_openings=bool(state.holder_strap_openings), hand=state.holder_hand)
     _holder_checked(lambda: check_contoured(request), "holder_clip")
     return request
@@ -585,7 +588,7 @@ def _clip(name: str) -> Clip:
 
 
 # The [holder] numbers a loaded hand depends on: changing any other one does not load it again.
-_HAND_SETTINGS = ("band_toward_fingers_mm", "skin_clearance_mm", "band_hand_smooth_mm", "warn_thickness_scale")
+_HAND_SETTINGS = ("skin_clearance_mm", "band_hand_smooth_mm", "warn_thickness_scale")
 
 
 @functools.lru_cache(maxsize=2)
@@ -633,23 +636,28 @@ def prefilled_scale(state: GuiState, sim: SimModel) -> float | None:
 
 
 def _placed(state: GuiState, sim: SimModel, request: HolderRequest, settings: HolderSettings,
-            hand: CustomHand | None) -> PlacedBand:
-    position = NO_PALM_AT_POSITION.format(x=request.toward_fingers_mm)
+            hand: CustomHand | None) -> tuple[PlacedBand, tuple[str, ...]]:
+    """The band where the holder would have it, and what to say of its place."""
+    contoured = request.clip == CONTOURED_CLIP
+    toward, moved = request.toward_fingers_mm, ()
+    if toward is None:
+        toward, moved = band_place(hand if contoured else None, settings)
+    position = NO_PALM_AT_POSITION.format(x=toward)
 
     def on_hand(place):
         try:
             return place()
         except ConfigError as e:
-            raise FieldError(str(e), "holder_toward_fingers_mm" if str(e) == position or request.clip == CONTOURED_CLIP
+            raise FieldError(str(e), "holder_toward_fingers_mm" if str(e) == position or contoured
                              else "holder_clip") from None
 
-    if request.clip == CONTOURED_CLIP:
-        return on_hand(lambda: build_contoured_band(hand, request.closed_end, request.toward_fingers_mm, settings))
+    if contoured:
+        return on_hand(lambda: build_contoured_band(hand, request.closed_end, toward, settings)), moved
     clip = _clip(request.clip)
     scale = request.scale if request.scale is not None else _prefill(clip, sim, hand)
     scale = _holder_checked(lambda: check_scale(scale, settings), "holder_scale")
-    placement = BandPlacement(scale, request.closed_end, request.toward_fingers_mm)
-    return on_hand(lambda: place_band(clip, placement, sim, settings, hand))
+    placement = BandPlacement(scale, request.closed_end, toward)
+    return on_hand(lambda: place_band(clip, placement, sim, settings, hand)), moved
 
 
 def band_preview(state: GuiState, sim: SimModel) -> tuple[trimesh.Trimesh, BandFit, list[str]]:
@@ -657,20 +665,20 @@ def band_preview(state: GuiState, sim: SimModel) -> tuple[trimesh.Trimesh, BandF
     its own warnings, an uploaded hand's first.
 
     The mesh is in the palm frame in metres (right arm; the view mirrors it
-    for a left arm). The warnings are the holder report's sentences for a thin
-    band and one overlapping the hand. Raises ``FieldError`` (a
+    for a left arm). The warnings are the holder report's sentences for a band
+    moved back on a small palm, a thin band and one overlapping the hand. Raises ``FieldError`` (a
     ``ConfigError``) for a mistake in the holder fields, a scale factor
     outside its limits (typed, or prefilled) included.
     """
     request = to_holder_request(state)
     settings = holder_settings(load_defaults(), dict(request.overrides))
     hand, _ = _hand(state, settings)
-    placed = _placed(state, sim, request, settings, hand)
+    placed, moved = _placed(state, sim, request, settings, hand)
     mesh = to_trimesh(placed.solid)
     mesh.vertices = mesh.vertices * 0.001
     notes = band_warnings(placed.fit, settings.wall_mm, settings.warn_overlap_mm, settings.warn_bridge_mm,
                           None, (), None, uploaded=hand is not None, contoured=request.clip == CONTOURED_CLIP)
-    return mesh, placed.fit, [*(() if hand is None else hand.warnings), *notes]
+    return mesh, placed.fit, [*(() if hand is None else hand.warnings), *moved, *notes]
 
 
 def fit_words(fit: BandFit) -> str:

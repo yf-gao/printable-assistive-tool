@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import fields, replace
 
 import manifold3d as m3
@@ -14,16 +15,17 @@ from easybite.evaluate import REJECTED_REASON, RunConfig, build
 from easybite.holder.assemble import (BAND_OVERLAPS, BRIDGE_IN_HAND, BUILT, CONTOURED_CLIP, HolderRequest,
                                       generate_holder)
 from easybite.holder.band import BandPlacement, _palm_dimensions, keep_out, model_hand, place_band, prefill_scale
+from easybite.holder.checks import warnings
 from easybite.holder.clip import example_clip
-from easybite.holder.contoured import NO_PALM_AT_POSITION
-from easybite.holder.hand_mesh import load_hand
+from easybite.holder.contoured import NO_PALM_AT_POSITION, build_contoured_band
+from easybite.holder.hand_mesh import auto_align_hand, format_hand_toml, load_hand
 from easybite.holder.output import _readme, holder_report, holder_zip, write_holder
 from easybite.holder.settings import CUSTOM_HAND_SETTINGS, HolderSettings, holder_settings
 from easybite.holder.solid import reads_back_closed
 from easybite.person import Person
 from easybite.pose import Pose
 from easybite.values import ConfigError, load_defaults
-from hand_fixtures import HandFile, distance_to, refined, right_hand
+from hand_fixtures import HandFile, distance_to, holed, refined, right_hand
 from holder_poses import BUILDS
 from test_holder_assemble import thread_handedness
 
@@ -166,7 +168,32 @@ def test_a_band_position_off_the_palm_is_refused(hands):
     for clip in (CONTOURED_CLIP, "example"):
         with pytest.raises(ConfigError) as e:
             generate_holder(RIGHT, BUILDS, HolderRequest(clip=clip, hand=hands(), toward_fingers_mm=110.0))
-        assert str(e.value) == NO_PALM_AT_POSITION.format(x=110.0)
+        assert str(e.value).startswith(NO_PALM_AT_POSITION.format(x=110.0))
+
+
+@pytest.fixture(scope="module")
+def small(tmp_path_factory):
+    """A hand with a 66 mm broad palm, aligned by its shape: the default position is past where the band fits."""
+    file = HandFile(refined(right_hand()), units="unknown", mm_per_unit=97.0)
+    path = file.write(tmp_path_factory.mktemp("small"), "small")
+    path.with_suffix(".toml").write_text(format_hand_toml(auto_align_hand(file.file_mesh, "right"), "unknown", 66.0, None))
+    return str(path)
+
+
+def test_the_default_band_position_follows_a_small_palm(small):
+    h = generate_holder(RIGHT, Pose(25.0, 24.0, 5.0, 30.0, 0.0, 0.0), _contoured(small))
+    place = h.band.placement.toward_fingers_mm
+    assert h.outcome == "built" and 20.0 < place < S.band_toward_fingers_mm
+    said, = [w for w in h.warnings if "default" in w]
+    assert f"{place:.0f} mm toward the fingers" in said and "35 mm" in said
+    assert holder_report(h, None)["request"]["toward_fingers_mm"] == place
+    with pytest.raises(ConfigError, match=rf"at 35 mm .* On this hand it fits from -?\d+ to {place:.0f} mm\."):
+        generate_holder(RIGHT, OVER_PLATE, _contoured(small, toward_fingers_mm=35.0))      # a position asked for is kept
+
+
+def test_the_default_band_position_is_kept_where_it_fits(built):
+    assert built.band.placement.toward_fingers_mm == S.band_toward_fingers_mm
+    assert not any("default" in w for w in built.warnings)
 
 
 def test_the_bands_own_settings_are_used(hands, built):
@@ -183,6 +210,13 @@ def test_a_utensil_through_the_uploaded_thumb_is_refused(hands, clip):
     assert (h.outcome, h.reason) == ("refused", REJECTED_REASON)
     without = generate_holder(RIGHT, THUMB, HolderRequest(clip=clip, hand=hands("no-thumb", shape=dict(thumb="none"))))
     assert without.reason != REJECTED_REASON
+
+
+def test_a_hole_in_the_scans_back_does_not_cost_the_thumb(tmp_path):
+    # the spoon goes 8 mm into the thumb; taken for an open wrist, this hole once cut the thumb off and this was built
+    mesh = holed(refined(right_hand(), 2.0), (-20.0, -23.0, 0.0), 28.0)
+    h = generate_holder(RIGHT, Pose(30.0, 7.0, 45.0, 7.0, 28.0, 0.0), _contoured(str(HandFile(mesh).write(tmp_path))))
+    assert (h.outcome, h.reason) == ("refused", REJECTED_REASON)
 
 
 def test_a_utensil_through_an_uploaded_curled_finger_is_refused(hands, default):
@@ -258,6 +292,53 @@ def test_a_thumb_in_a_contoured_band_is_warned_about_without_a_scale_factor(hand
     words = [w for w in h.warnings if "overlaps" in w]
     assert len(words) == 1 and "the uploaded hand" in words[0] and "scale" not in words[0]
     assert "band position" in words[0] and "closed end" in words[0]
+
+
+@pytest.mark.parametrize("overlap", [0.8, 2.9])
+def test_a_band_shaped_to_the_hand_warns_of_a_smaller_overlap_than_a_springy_clip(hand, overlap):
+    fit = replace(build_contoured_band(hand, "thumb", 35.0, S).fit, overlap_mm=overlap)
+    said = warnings(fit, S.wall_mm, S.warn_overlap_mm, S.warn_bridge_mm, None, (), None, uploaded=True, contoured=True)
+    assert len(said) == 1 and f"overlaps the uploaded hand by {overlap} mm" in said[0]
+    assert warnings(replace(fit, overlap_mm=0.3), S.wall_mm, S.warn_overlap_mm, S.warn_bridge_mm, None, (), None,
+                    uploaded=True, contoured=True) == ()
+    assert warnings(fit, S.wall_mm, S.warn_overlap_mm, S.warn_bridge_mm, None, (), None, uploaded=True) == ()
+
+
+# --- putting the holder on ---------------------------------------------------------------------------
+
+def _in_the_way(h, hand) -> float:
+    """The most of the holder (mm³), band aside, that the palm meets on its way in from the band's open side."""
+    slab = m3.Manifold.cube((29.0, 200.0, 200.0)).translate((35.0 - 14.5, -100.0, -100.0))
+    palm = max((hand.solid ^ slab).decompose(), key=lambda p: p.volume())
+    side = 1.0 if h.request.closed_end == "thumb" else -1.0
+    rest = h.right_solid - h.band.solid
+    return max((palm.translate((0.0, 0.0, -side * t)) ^ rest).volume() for t in np.arange(0.0, 100.0, 4.0))
+
+
+def test_the_palm_slides_into_a_built_holder(built, hand):
+    assert built.outcome == "built" and _in_the_way(built, hand) < 1.0
+
+
+@pytest.mark.parametrize("pose", [(45.0, 5.0, 60.0, 90.0, 0.0, 0.0), (45.0, -12.0, 70.0, 90.0, 0.0, 0.0)])
+def test_a_holder_whose_pocket_closes_the_open_side_is_refused(hands, pose):
+    path = hands("no-thumb", shape=dict(thumb="none"))
+    h = generate_holder(RIGHT, Pose(*pose), _contoured(path, closed_end="little_finger"))
+    assert _in_the_way(h, load_hand(path)) > 1000
+    assert h.outcome == "refused" and "could not be put on" in h.reason and "other closed end" in h.reason
+    other = generate_holder(RIGHT, Pose(*pose), _contoured(path, closed_end="thumb"))
+    assert "could not be put on" not in other.reason
+
+
+def test_a_holder_the_palm_only_brushes_past_is_warned_about(hands):
+    h = generate_holder(RIGHT, Pose(32.0, 12.0, 48.0, 67.0, 20.0, 0.0), _contoured(hands(), closed_end="little_finger"))
+    said = [w for w in h.warnings if "slides" in w]
+    assert h.outcome == "built" and len(said) == 1 and re.search(r"by 1\.[4-8] mm", said[0])
+
+
+@pytest.mark.parametrize("out", [-44.0, -45.0])
+def test_a_sliver_beside_the_bridge_does_not_spoil_a_holder(hands, out):
+    h = generate_holder(RIGHT, Pose(40.0, out, 0.0, 70.0, 0.0, 0.0), _contoured(hands()))
+    assert (h.outcome, h.reason) == ("built", BUILT) and reads_back_closed(h.holder)
 
 
 # --- what is written ---------------------------------------------------------------------------------

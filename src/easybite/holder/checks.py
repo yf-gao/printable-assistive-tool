@@ -21,6 +21,10 @@ How the checks measure:
   measured into the model hand (``band.model_hand``) with ``depth_into``; it may go as deep as the band's own overlap
   (``BandFit.overlap_mm``) plus ``WALL_TOLERANCE_MM``.
 
+- **Way in.** A band shaped to an uploaded hand slides on from its open side, so the holder less the band is measured
+  into the room the palm passes through (``contoured.way_in``) with ``depth_into``: over ``WAY_IN_BLOCKED_MM`` it is
+  refused, over ``WAY_IN_BRUSHED_MM`` warned about. The thumb and the fingers are not in that room.
+
 On an uploaded hand every check measures into that hand instead of the model hand, and the sentences that name the
 model hand name it (``bridge_in_hand``, ``warnings``).
 """
@@ -49,6 +53,8 @@ NOT_ONE_PIECE = "No solid path from the clip to the pocket: the pocket and the b
 BRIDGE_TOO_NARROW = ("No solid path from the clip to the pocket: the bridge is {a:.0f} mm² at its narrowest, where "
                      "{min:g} mm² is needed.")
 BRIDGE_IN_HAND = "The bridge goes {d:.1f} mm into the model hand, deeper than the band's own overlap ({o:.1f} mm)."
+WAY_IN_BLOCKED = ("The holder could not be put on: as the hand slides in from the band's open side, the pocket or its "
+                  "bridge is {d:.1f} mm into the palm's way. Try the other closed end.")
 NOT_CLOSED = ("Error: the holder is not one closed solid ({detail}). This is a fault in easybite, not a property of "
               "the pose.")
 
@@ -65,9 +71,14 @@ LONG_BRIDGE = "The handle seat is {d:.0f} mm from the band: a long bridge twists
 BAND_OVERLAPS_UPLOADED = BAND_OVERLAPS.replace("the model hand", "the uploaded hand")
 CONTOURED_OVERLAPS = ("The band overlaps the uploaded hand by {o:.1f} mm, where the thumb or a finger reaches into it. "
                       "Moving the band position or changing the closed end may clear it.")
+WAY_IN_BRUSHED = ("As the hand slides in from the band's open side, the pocket or its bridge presses into the palm by "
+                  "{d:.1f} mm; the other closed end may avoid that.")
 CONTOURED_THIN = "The band is {t:.1f} mm thick in places; {wall:g} mm is the minimum wall."
 SCREW_TOWARD_HAND = "The screw is on the handle's side toward the hand, because there was no room on the other side."
 
+WAY_IN_BLOCKED_MM = 2.0             # as deep as level 1 lets a utensil press into the skin (search.hand_overlap_mm)
+WAY_IN_BRUSHED_MM = 0.5             # as far as the band itself stays off the skin (holder.band_clearance_mm)
+CONTOURED_OVERLAP_MM = 0.5          # a band shaped to the hand is rigid and made to touch nothing: warned about from here
 POCKET_SAMPLES = 600
 BAND_CUT_SAMPLES = 400
 WALL_TOLERANCE_MM = 0.05            # walls this much under wall_mm still pass: the facets of the growing sphere
@@ -87,11 +98,11 @@ def warnings(fit: BandFit, wall_mm: float, warn_overlap_mm: float, warn_bridge_m
              strap: tuple[str, ...] = (), *, uploaded: bool = False, contoured: bool = False) -> tuple[str, ...]:
     """The warnings for a holder, in order, from whichever of its numbers exist; ``strap`` (the strap openings'
     warnings, ``strap.py``) come last. ``uploaded``: the hand is an uploaded one; ``contoured``: the band is shaped to
-    it."""
+    it, and then an overlap is warned about from ``CONTOURED_OVERLAP_MM`` on."""
     out = []
     if fit.thinnest_mm < wall_mm:
         out.append((CONTOURED_THIN if contoured else BAND_THIN).format(t=fit.thinnest_mm, wall=wall_mm))
-    if fit.overlap_mm > warn_overlap_mm:
+    if fit.overlap_mm > (min(CONTOURED_OVERLAP_MM, warn_overlap_mm) if contoured else warn_overlap_mm):
         words = CONTOURED_OVERLAPS if contoured else BAND_OVERLAPS_UPLOADED if uploaded else BAND_OVERLAPS
         out.append(words.format(o=fit.overlap_mm))
     if "arm" in attaches_to:

@@ -35,7 +35,7 @@ _THIN_PERCENTILE = 5.0               # single rays at sharp edges read too thin:
 _RAY_START_MM = 1e-3                 # rays start this far off a face, into the gap
 
 
-def _band_position_default() -> float:
+def band_position_default() -> float:
     """The band's default position toward the fingers (mm): the ``[holder] band_toward_fingers_mm`` setting."""
     return float(load_defaults()["holder"]["band_toward_fingers_mm"].value)
 
@@ -44,7 +44,7 @@ def _band_position_default() -> float:
 class BandPlacement:
     scale: float
     closed_end: Literal["thumb", "little_finger"] = "thumb"
-    toward_fingers_mm: float = field(default_factory=_band_position_default)
+    toward_fingers_mm: float = field(default_factory=band_position_default)
 
 
 @dataclass(frozen=True)

@@ -240,10 +240,11 @@ palm_breadth_mm = 84.0
 palm_thickness_mm = 29.0
 ```
 
-"Where the band sits" is the default position, `holder.band_toward_fingers_mm`
-(35 mm toward the fingers from `palm_point`), whatever position a holder is
-later built at, so the hand's size does not change with the band's place. On
-a small hand whose palm ends before that, it is where the palm ends.
+"Where the band sits" is always the default position, 35 mm toward the
+fingers from `palm_point`, whatever position or
+`--set holder.band_toward_fingers_mm` a holder is later built with, so the
+hand's size does not change with the band's place. On a small hand whose palm
+ends before that, it is where the palm ends.
 
 No other fields are allowed, and the description carries no `source`: it is
 your own statement about the hand. A field that is wrong is refused with a
@@ -251,8 +252,11 @@ message that names it: a `palm_point` that is not on the skin, an
 `out_of_palm` that points into the hand, a palm outside the sizes above.
 
 **What easybite does to the mesh.** Loose pieces are dropped and small holes
-closed; a wrist left open is cut flat. A mesh with a larger opening, such as
-the palm's skin alone, is refused. The surface is then smoothed
+closed, wherever they are; a wrist left open, which is an opening that goes
+round most of the hand behind the palm, is cut flat. A mesh with a larger
+opening, such as the palm's skin alone, is refused, and so is one whose open
+wrist reaches so far into the palm that the flat cut would take the thumb or
+another part of the hand with it. The surface is then smoothed
 (`holder.band_hand_smooth_mm`), so that a scan's bumps are not printed. What
 was done is told in the holder's warnings. The files themselves are not
 changed.
@@ -887,7 +891,7 @@ Keys are sorted; numbers are rounded to six decimals.
 | `warnings` | a list of sentences, empty when there are none. They are the ones in the README's "Make a holder" section. |
 | `pose` | the six pose numbers (`toward_fingers_mm`, `out_of_palm_mm`, `toward_thumb_mm`, `swing_toward_fingers_deg`, `tilt_up_deg`, `roll_deg`), as in `result.json` |
 | `config` | the run the pose was scored with (person, conditions, utensil, scene, scoop styles), as in `result.json`'s `config`; a utensil of your own is named by its file name only |
-| `request` | what the holder was built from besides the run: `clip` (`"example"`, `"contoured"`, or the clip's STL file name), `scale` (the scale factor used; `null` for a contoured band), `hand` (only for a holder on an uploaded hand: the mesh's file name), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm), `strap_openings` (`true` or `false`: whether the request asked for strap openings) and `overrides` (the holder settings you changed, `{}` if none) |
+| `request` | what the holder was built from besides the run: `clip` (`"example"`, `"contoured"`, or the clip's STL file name), `scale` (the scale factor used; `null` for a contoured band), `hand` (only for a holder on an uploaded hand: the mesh's file name), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm, as it was placed), `strap_openings` (`true` or `false`: whether the request asked for strap openings) and `overrides` (the holder settings you changed, `{}` if none) |
 | `settings` | every holder setting, each as `{ "value": ..., "source": ... }`; the source is `"estimate"` or `"definition"` as in [sources.md](sources.md), or `"user"` for one you changed. The six settings of an uploaded hand and its contoured band ([the hand description](#the-hand-description)) are listed only for a holder on an uploaded hand |
 | `band_fit` | the band on the model hand, or on the uploaded one: `gap_mm` (the plate to the arm at the band's centre), `palm_thickness_mm`, `inner_length_mm` (inside the closed end to the plate's far end), `palm_breadth_mm`, `overlap_mm` (the deepest the band lies inside the model hand; 0 when it does not) and `thinnest_mm` (the band's thickness: the 5th percentile over sampled points, since single rays at sharp edges read too thin) |
 | `strap_openings` | how many strap openings were cut: 2, or 0 if none were (turned off, the clip has its own, a part was too narrow or too short where its opening would be, or the pocket or screw was in the strap's way); both are cut or neither |

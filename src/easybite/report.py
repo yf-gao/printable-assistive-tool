@@ -66,6 +66,7 @@ from easybite.bite import external_force
 from easybite.condition import JOINTS, Settings
 from easybite.evaluate import PointResult, PoseResult, RunConfig, _combine, as_dict, build, run_defaults, \
     run_files, run_settings, saved_config
+from easybite.holder.settings import CUSTOM_HAND_SETTINGS
 from easybite.measures import Headline
 from easybite.person import Person
 from easybite.pose import POSE_FIELDS, Pose
@@ -394,6 +395,8 @@ def _sources(cfg: RunConfig, defaults: dict, settings: Settings) -> dict:
                 for k, v in node.items() if isinstance(v, (Sourced, Mapping))}
 
     out = walk(defaults)
+    # no run uses these
+    out["holder"] = {k: v for k, v in out.get("holder", {}).items() if k not in CUSTOM_HAND_SETTINGS}
     out["joints"] = {name: dict(joint.sources) for name, joint in settings.joints.items()}
     if isinstance(settings.hand_posture, Mapping):
         out["hand_posture"] = {k: v.source for k, v in settings.hand_posture.items() if isinstance(v, Sourced)}

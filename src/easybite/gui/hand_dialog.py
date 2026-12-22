@@ -119,7 +119,7 @@ def _look(mesh: trimesh.Trimesh, shown: _Shown, frame: HandFrame, before: _Seen 
     settings, palm, ring = holder_settings(load_defaults()), None, None
     try:
         palm = before.palm if before is not None and before.frame is frame and before.palm else AlignedPalm(mesh, frame)
-        ring = shown.url(palm.ring(units, breadth, settings))
+        ring = shown.url(palm.ring(units, breadth))
         if units == "unknown" and breadth is None:
             return _Seen(frame, palm, ring)
         return _Seen(frame, palm, ring, palm.measure(units, breadth, thickness, settings))

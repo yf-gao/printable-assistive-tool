@@ -330,6 +330,12 @@ def test_sources_follow_conditions_and_overrides(feasible):
     assert d["notices"] == [NOTICE, TABLE_REST_NOTE]
 
 
+def test_the_settings_of_an_uploaded_hand_are_not_in_a_runs_sources(feasible):
+    from easybite.holder.settings import CUSTOM_HAND_SETTINGS
+    holder = result_dict(CFG, [("A", feasible)])["sources"]["holder"]
+    assert "clearance_mm" in holder and not set(holder) & set(CUSTOM_HAND_SETTINGS)
+
+
 def test_a_hand_posture_table_has_its_sources(feasible):
     posture = {"fingers": [10.0, 10.0, 10.0], "thumb": [10.0, 10.0, 10.0, 10.0]}
     cfg = RunConfig(scene=SceneSetup(radius_cm=0.0), overrides=(("hand_posture", posture),))

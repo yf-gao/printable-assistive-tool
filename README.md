@@ -331,10 +331,13 @@ The movement is still solved with the model hand, and the pose is not moved
 to suit yours. So a pose that builds on the model hand can be refused on a
 real one, most often because the utensil passes through the band: a hollow
 palm holds the band a few millimetres higher than the flat model palm does.
-Then score a pose a few millimetres further out of the palm. If the message
-says there is no continuous palm cross-section at the band's position, the
-hand is too small for the default 35 mm: lower **Band position toward
-fingers**. Nothing here has been printed and worn on a real hand yet.
+Then score a pose a few millimetres further out of the palm. A pose is also
+refused when the pocket or the bridge would be in the hand's way as it slides
+into the band: choose the other closed end, or another pose. On a hand whose
+palm is too short for a band at the default 35 mm, the band is moved back to
+where it fits, and a warning says where that is; a position you type yourself
+is kept, or refused with the range that fits. Nothing here has been printed
+and worn on a real hand yet.
 
 **Strap openings.** So that a hook-and-loop strap can hold the clip on the
 hand, the generator cuts an opening through the plate and one through the
@@ -461,7 +464,11 @@ and the hand (a handle on the skin), for the screw's room meeting the hand or
 the band on both sides, for no solid path from the band to the pocket, for
 the bridge being too narrow, or for the bridge going deeper into the model
 hand than the band itself does. Each has its own sentence, listed in
-[docs/holder-validation.md](docs/holder-validation.md).
+[docs/holder-validation.md](docs/holder-validation.md). A band contoured to
+your own hand is stiff and goes on from its open side only, so a pose is
+also refused when the pocket or the bridge reaches more than 2 mm into the
+palm's way there. This looks at the palm only: the thumb and the fingers can
+be moved out of the way.
 
 **Settings that cannot work are refused too**, before anything is built, with
 a message naming the setting: a `holder.screw_diameter_mm` under 8 mm (too
@@ -510,6 +517,12 @@ interface, in `README.txt` and in `holder.json`:
 - *The band is too narrow for the strap openings*, *The band's plate (or
   arm) is too short for the strap openings* or *The pocket or screw is in the
   strap's way*: no strap openings were cut (see "Strap openings" above).
+- *The band overlaps the uploaded hand by N mm, where the thumb or a finger
+  reaches into it*, for a contoured band, from 0.5 mm.
+- *As the hand slides in from the band's open side, the pocket or its bridge
+  presses into the palm by N mm*, for a contoured band, from 0.5 to 2 mm.
+- *The band sits N mm toward the fingers, not at the default 35 mm*, for a
+  contoured band on a short palm.
 - On a hand of your own, what was done to its mesh: loose pieces dropped, a
   hole filled, an open wrist closed with a flat cut, or a palm stretched or
   compressed by more than 25% to the thickness you typed. Look at the hand in
@@ -729,10 +742,10 @@ uv run pytest -m "not slow"
 uv run pytest
 ```
 
-The first runs the quick tests (1,605 tests, roughly 15 minutes); the second
-runs all the usual tests, including ones that solve real bites (1,637
+The first runs the quick tests (1,626 tests, roughly 15 minutes); the second
+runs all the usual tests, including ones that solve real bites (1,658
 tests). The holder generator's own test files (`tests/test_holder_*.py`,
-353 tests) take a few minutes. The comparison with published data runs
+370 tests) take a few minutes. The comparison with published data runs
 only on request (`uv run pytest -m validation`) and takes about 5.5 hours;
 the holder's acceptance checks (`uv run pytest -m validation -k holder`,
 15 tests) take about two minutes and write what they measured under

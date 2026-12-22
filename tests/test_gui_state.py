@@ -488,6 +488,37 @@ def test_a_hand_of_the_other_side_is_a_message_about_the_hand(kept_hand, sim):
     assert view.hand_mesh is None and view.mesh is None
 
 
+@pytest.fixture
+def small_hand(hand_file, tmp_path, monkeypatch):
+    """The synthetic hand with a 56 mm palm, which ends before the band's default position."""
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    return save_uploaded_hand("small", hand_file.file_mesh, hand_file.description(palm_breadth_mm=56.0), hands_folder())
+
+
+def test_the_default_position_follows_a_small_palm(small_hand, sim):
+    state = _on(small_hand)
+    assert to_holder_request(state).toward_fingers_mm is None               # so the holder built follows it too
+    view = band_view(state, sim)
+    assert view.error is None and view.mesh is not None
+    note, = [w for w in view.warnings if "not at the default 35 mm" in w]
+    centre = 1000 * view.mesh.bounds[:, 0].mean()
+    assert f"sits {centre:.0f} mm toward the fingers" in note and 5.0 < centre < 30.0
+
+
+def test_a_position_typed_for_a_small_palm_is_kept(small_hand, sim):
+    typed = _on(small_hand, holder_toward_fingers_mm=34.0)
+    assert to_holder_request(typed).toward_fingers_mm == 34.0
+    view = band_view(typed, sim)
+    assert view.error.field == "holder_toward_fingers_mm" and "On this hand it fits from" in str(view.error)
+    fits = band_view(_on(small_hand, holder_toward_fingers_mm=15.0), sim)
+    assert fits.error is None and not any("default" in w for w in fits.warnings)
+
+
+def test_the_default_position_is_kept_on_a_palm_long_enough(kept_hand, sim):
+    view = band_view(_on(kept_hand), sim)
+    assert 1000 * view.mesh.bounds[:, 0].mean() == pytest.approx(35.0, abs=0.01) and view.warnings == ()
+
+
 def test_a_hand_changed_on_disk_is_loaded_again(kept_hand, hand_file, sim):
     before = band_view(_on(kept_hand), sim)
     save_uploaded_hand("my hand", hand_file.file_mesh, hand_file.description(palm_breadth_mm=70.0), hands_folder())

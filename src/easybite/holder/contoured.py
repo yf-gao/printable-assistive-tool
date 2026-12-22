@@ -12,6 +12,8 @@ fingers. In what follows w is z counted toward the closed end, so the hand slide
 - **Rims.** Toward both rims the inside opens and the outside draws in along a quarter circle of
   ``band_edge_round_mm``, held back so that at least a tenth of the wall is left at the rim itself.
 - **Free ends.** Both end on one plane, at the palm's edge on the open side.
+- **Place.** The palm must reach across the band's whole width. Where it is too short for the default position, the
+  band's default is as far toward the fingers as it fits (``default_position``); a position asked for is never moved.
 
 Inside and outside are sampled at the same places round the C, so a wall is a grid of quads between them and the band
 is closed however the palm is shaped.
@@ -40,6 +42,11 @@ TOO_SHARP = ("The hand's outline changes too sharply within the band's width at 
              "finger may be resting on the palm there); move the band position, or use a hand mesh with the thumb and "
              "fingers clear of the palm.")
 
+FITS_FROM = " On this hand it fits from {low:.0f} to {high:.0f} mm."
+MOVED_BACK = ("The band sits {x:.0f} mm toward the fingers, not at the default {default:g} mm: this palm is too short "
+              "for the band there.")
+
+_LOOK_MM = 90                        # how far from the palm's centre places for the band are looked for
 _STATION_MM = 2.0                    # stations are at most this far apart
 _STATIONS_LEAST = 11
 _RIM_STATIONS = 4                    # extra stations over each rounded rim
@@ -169,6 +176,40 @@ def _lofted(inner: np.ndarray, outer: np.ndarray) -> m3.Manifold:
     return to_manifold(trimesh.Trimesh(vertices, faces, process=False))
 
 
+def _fits(hand: CustomHand, width: float) -> tuple[int, int] | None:
+    """The first and the last whole mm toward the fingers at which the palm reaches across a band ``width`` wide, in the
+    stretch round the palm's centre; ``None`` for a palm shorter than the band."""
+    def last(way: int) -> int:
+        return next((d - 1 for d in range(1, _LOOK_MM) if hand.palm_component_slices([way * d])[0].is_empty()), _LOOK_MM)
+    low, high = math.ceil(width / 2 - last(-1)), math.floor(last(1) - width / 2)
+    return (low, high) if low <= high else None
+
+
+def default_position(hand: CustomHand, settings: HolderSettings) -> float:
+    """Where the band goes when no position is asked for: ``band_toward_fingers_mm``, or on a palm that ends before the
+    band would there, as far toward the fingers as the band fits."""
+    default = settings.band_toward_fingers_mm
+    rim = default + settings.band_width_mm / 2
+    if not hand.palm_component_slices([rim])[0].is_empty():
+        return default
+    fits = _fits(hand, settings.band_width_mm)
+    return default if fits is None else min(default, float(fits[1]))
+
+
+def way_in(hand: CustomHand, closed_end: Literal["thumb", "little_finger"], x0: float, x1: float,
+           from_z: float) -> m3.Manifold:
+    """The room the palm between ``x0`` and ``x1`` passes through as it slides into the band from ``from_z`` on the open
+    side, and where it ends up. The thumb and the fingers are left out: they can be moved aside."""
+    side = 1.0 if closed_end == "thumb" else -1.0
+    count = max(1, math.ceil((x1 - x0) / _STATION_MM))
+    step = (x1 - x0) / count
+    starts = x0 + step * np.arange(count)
+    slabs = [_inside(palm, side, 0.0, side * from_z).region().extrude(step).transform(
+                [[0.0, 0.0, 1.0, float(start)], [1.0, 0.0, 0.0, 0.0], [0.0, side, 0.0, 0.0]])
+             for start, palm in zip(starts, hand.palm_component_slices(starts + step / 2)) if not palm.is_empty()]
+    return m3.Manifold.batch_boolean(slabs, m3.OpType.Add) if slabs else m3.Manifold()
+
+
 def build_contoured_band(hand: CustomHand, closed_end: Literal["thumb", "little_finger"], toward_fingers_mm: float,
                          settings: HolderSettings) -> PlacedBand:
     """The band round ``hand``'s palm, ``toward_fingers_mm`` from the palm's centre, open on the side away from
@@ -183,7 +224,9 @@ def build_contoured_band(hand: CustomHand, closed_end: Literal["thumb", "little_
     x, inset = _stations(centre, width, edge)
     palms = hand.palm_component_slices([*x, centre])
     if any(p.is_empty() for p in palms):
-        raise ConfigError(NO_PALM_AT_POSITION.format(x=centre))
+        fits = _fits(hand, width)
+        raise ConfigError(NO_PALM_AT_POSITION.format(x=centre)
+                          + ("" if fits is None else FITS_FROM.format(low=fits[0], high=fits[1])))
     boxes = np.array([p.bounds() for p in palms])                                   # y0, z0, y1, z1
     open_w = float((side * boxes[:, 1 if side > 0 else 3]).min())                   # the palm's edge on the open side
     *insides, middle = [_inside(p, side, settings.band_clearance_mm, open_w - 4 * wall) for p in palms]

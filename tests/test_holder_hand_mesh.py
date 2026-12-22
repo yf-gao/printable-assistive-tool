@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -15,8 +16,8 @@ from easybite.holder.hand_mesh import (AlignedPalm, HandFrame, align_from_two_po
 from easybite.holder.settings import holder_settings
 from easybite.holder.solid import to_trimesh
 from easybite.values import ConfigError, load_defaults
-from hand_fixtures import (HOLLOW_DEPTH, WRIST_X, HandFile, bumpy, distance_to, open_wrist, palm_only_sheet, refined, right_hand,
-                           with_debris)
+from hand_fixtures import (HOLLOW_DEPTH, WRIST_X, HandFile, bumpy, distance_to, holed, open_wrist, palm_only_sheet, refined,
+                           right_hand, with_debris)
 
 S = holder_settings(load_defaults())
 BREADTH, THICKNESS = 82.0, 27.2          # the synthetic palm 35 mm toward the fingers
@@ -86,6 +87,28 @@ def test_a_closed_mesh_is_not_cut(tmp_path):
 def test_a_cut_into_the_palm_is_warned_about(tmp_path):
     hand = load_hand(HandFile(open_wrist(refined(right_hand()), -12.0)).write(tmp_path))
     assert any("reaches into the palm" in w for w in hand.warnings)
+
+
+@pytest.mark.parametrize(("x", "across", "wrist"), [(-25.0, 14.0, False), (-20.0, 28.0, False), (-45.0, 20.0, False),
+                                                    (-20.0, 28.0, True)])
+def test_a_hole_in_the_back_of_the_hand_is_filled_not_taken_for_the_wrist(tmp_path, x, across, wrist):
+    whole = refined(right_hand(), 2.0)
+    mesh = holed(open_wrist(whole, -55.0) if wrist else whole, (x, -23.0, 0.0), across)
+    assert len(mesh.faces) < len(whole.faces) - 20
+    hand = load_hand(HandFile(mesh).write(tmp_path))
+    end = -51.0 if wrist else WRIST_X
+    assert hand.wrist_x_mm == pytest.approx(end, abs=5.0 if wrist else 0.5)              # the heel of the palm is there
+    assert hand.solid.winding_number(np.array([[22.0, -4.0, 68.0]]))[0] != 0             # and the thumb
+    assert any("wrist" in w for w in hand.warnings) == wrist
+    if across > 20:
+        said, = [re.search(r"A hole about (\d+) mm across", w) for w in hand.warnings if "hole" in w]
+        assert int(said[1]) == pytest.approx(across, abs=4)
+
+
+def test_an_opening_that_would_cost_the_thumb_is_refused(tmp_path):
+    # the scan ends in the middle of the palm: the thumb beside it would come loose
+    with pytest.raises(ConfigError, match="cut off .* thumb"):
+        load_hand(HandFile(open_wrist(refined(right_hand(), 2.0), -5.0)).write(tmp_path))
 
 
 def test_a_small_hole_is_filled_without_a_word(tmp_path):
@@ -238,6 +261,13 @@ def test_the_band_position_may_be_past_a_small_palm(tmp_path):
     assert hand.palm_component_slices([S.band_toward_fingers_mm + 5])[0].is_empty()
 
 
+def test_the_hands_size_does_not_change_with_the_bands_place(tmp_path):
+    path = HandFile(refined(right_hand())).write(tmp_path, palm_breadth_mm=85.0)
+    moved = replace(S, band_toward_fingers_mm=5.0)                       # nearer the wrist, where the palm is narrower
+    plain, other = load_hand(path), load_hand(path, settings=moved)
+    assert other.solid.bounding_box() == plain.solid.bounding_box() and other.palm_breadth_mm == plain.palm_breadth_mm
+
+
 def test_a_measured_thickness_stretches_the_hand_off_the_palms_skin(tmp_path):
     file = HandFile(refined(right_hand()))
     hand = load_hand(file.write(tmp_path, palm_thickness_mm=31.0))
@@ -287,7 +317,7 @@ def test_an_aligned_palm_is_measured_and_ringed_without_closing_it_again(scan, h
     palm = AlignedPalm(file.file_mesh, frame)
     for sizes in (("cm", None, None), ("unknown", 90.0, 30.0)):
         assert palm.measure(*sizes, S) == measure_palm_at_band(file.file_mesh, frame, *sizes, S)
-    ring = palm.ring("cm", None, S)                     # in the file's coordinates, round the palm where the band sits
+    ring = palm.ring("cm", None)                     # in the file's coordinates, round the palm where the band sits
     assert ring.is_watertight and ring.volume > 0 and ring.euler_number == 0
     at = (ring.vertices - frame.palm_point) @ palm_axes(frame).T * 10.0
     assert at[:, 0].mean() == pytest.approx(S.band_toward_fingers_mm, abs=0.2) and np.ptp(at[:, 0]) < 6
@@ -297,7 +327,7 @@ def test_an_aligned_palm_is_measured_and_ringed_without_closing_it_again(scan, h
 def test_the_ring_is_shown_before_the_size_is_known(scan):
     file = HandFile(scan, units="unknown", mm_per_unit=105.0)
     frame = HandFrame("right", file.palm_point, file.out_of_palm, file.toward_fingers)
-    ring = AlignedPalm(file.file_mesh, frame).ring("unknown", None, S)
+    ring = AlignedPalm(file.file_mesh, frame).ring("unknown", None)
     at = (ring.vertices - frame.palm_point) @ palm_axes(frame).T * 105.0
     assert at[:, 0].mean() == pytest.approx(S.band_toward_fingers_mm, abs=3.0)
 

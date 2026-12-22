@@ -96,6 +96,12 @@ def open_wrist(mesh: trimesh.Trimesh, at_x: float, ragged_mm: float = 4.0, seed:
                            process=True)
 
 
+def holed(mesh: trimesh.Trimesh, centre, across_mm: float) -> trimesh.Trimesh:
+    """``mesh`` with a round hole about ``across_mm`` across in its skin at ``centre``."""
+    away = np.linalg.norm(mesh.triangles_center - np.asarray(centre, dtype=float), axis=1)
+    return trimesh.Trimesh(mesh.vertices, mesh.faces[away > across_mm / 2], process=True)
+
+
 def bumpy(mesh: trimesh.Trimesh, by_mm: float = 0.3, seed: int = 0) -> trimesh.Trimesh:
     """``mesh`` with every vertex moved along its normal by up to ``by_mm``: scan noise."""
     rng = np.random.default_rng(seed)

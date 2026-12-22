@@ -9,7 +9,8 @@ state. Beside it lies a TOML description (same name, ``.toml``), the user's own 
 ``palm_point`` (the centre of the palm's skin, in the file's coordinates)
 ``out_of_palm`` (the palm skin's outward normal)
 ``toward_fingers`` (from the wrist to the fingers; made square to ``out_of_palm``)
-``palm_breadth_mm`` (the palm's breadth at the band, by ruler: scales the whole hand; needed when ``units`` is unknown)
+``palm_breadth_mm`` (the palm's breadth at the band, by ruler: scales the whole hand; needed when ``units`` is unknown.
+The band's default position is meant, wherever a holder's band is put, so one file is always one size of hand)
 ``palm_thickness_mm`` (optional: the palm's thickness there, by ruler: scales only along ``out_of_palm``)
 
 **Palm frame** (``docs/palm-frame.md``): the origin at ``palm_point``, x toward the fingers, y out of the palm, z
@@ -38,7 +39,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import breadth_first_order, connected_components
 from scipy.spatial import cKDTree
 
-from easybite.holder.band import forearm_capsules
+from easybite.holder.band import band_position_default, forearm_capsules
 from easybite.holder.settings import HolderSettings, holder_settings
 from easybite.holder.solid import to_manifold, to_trimesh
 from easybite.utensil import UNITS_TO_M
@@ -52,6 +53,8 @@ HAND_UNITS = (*UNITS_TO_M, "unknown")
 HANDS = ("right", "left")
 _FIELDS = {"hand", "units", "palm_point", "out_of_palm", "toward_fingers", "palm_breadth_mm", "palm_thickness_mm"}
 
+CUT_OFF = ("The hand mesh's open wrist reaches so far into the palm that closing it would cut off the thumb or another "
+           "part of the hand; capture more of the wrist.")
 OPEN_MESH = ("The hand mesh is open and cannot be closed into a solid hand; capture both the palm and the back of the "
              "hand.")
 BAD_NORMAL = ("out_of_palm does not point out of the hand surface at palm_point (flip palm/back or re-pick palm "
@@ -65,10 +68,12 @@ _RING = 0.012                    # the drawn ring's wall, as a share of the hand
 
 # Shares of the mesh's longest side.
 _WELD = 1e-5                     # vertices this close are one vertex
-_WRIST_LOOP = 0.1                # an opening behind the palm's centre larger than this is the scan's open wrist
+_WRIST_LOOP = 0.1                # an opening behind the palm's centre larger than this may be the scan's open wrist
+_ROUND_WRIST = 0.5               # ... and is, when seen along x it covers this share of the hand's cross-section there
 _LARGE_HOLE = 0.2                # an opening anywhere else larger than this cannot be filled
 _SEEN_HOLE = 0.08                # ... and one larger than this is filled, and said
 _PAST_CUT = 1e-3                 # the wrist is cut this far past the opening's edge
+_CUT_OFF = 0.01                  # a cut that parts more than this share of the hand from the palm is refused
 _NEAR_POINT = 0.05               # palm_point must be this near the skin; the skin around it gives its normal
 
 _DEBRIS_WARN = 0.05              # a warning when the pieces dropped are more than this share of the surface
@@ -389,7 +394,7 @@ class _Closed:
     solid: m3.Manifold
     longest: float
     wrist_cut: float | None          # x of the flat cut that closed an open wrist
-    hole: float                      # the largest other opening that was filled, from corner to corner
+    hole: float                      # how far across the largest other opening was, which was filled
 
 
 def _largest(solid: m3.Manifold) -> m3.Manifold:
@@ -397,32 +402,48 @@ def _largest(solid: m3.Manifold) -> m3.Manifold:
     return solid if len(pieces) == 1 else max(pieces, key=lambda p: p.volume(), default=solid)
 
 
+def _goes_round(opening: np.ndarray, solid: m3.Manifold, x: float) -> bool:
+    """Whether an opening goes round the hand, as an open wrist does and a hole in the skin does not: seen along x it
+    covers most of the hand's cross-section at ``x``."""
+    hand = max(solid.transform(_ACROSS_X).slice(x).decompose(), key=lambda piece: piece.area(), default=None)
+    return hand is not None and (hand ^ m3.CrossSection.hull_points(opening[:, 1:])).area() > _ROUND_WRIST * hand.area()
+
+
 def _closed(mesh: trimesh.Trimesh, frame: HandFrame) -> _Closed:
-    """The mesh put into the palm frame and closed: small holes filled, an open wrist cut flat, or ``ConfigError``."""
+    """The mesh put into the palm frame and closed: holes in the skin filled, an open wrist cut flat, or
+    ``ConfigError``.
+
+    The wrist is an opening behind the palm's centre that goes round the hand. One too large to fill counts as the
+    wrist too when all of it lies behind the palm, where no part of the holder is.
+    """
     axes = _check_frame(mesh, frame)
     vertices = (np.asarray(mesh.vertices) - np.asarray(frame.palm_point)) @ axes.T
     faces = np.asarray(mesh.faces)[:, ::-1] if frame.hand == "left" else np.asarray(mesh.faces)
     longest = _longest(mesh)
     loops, cut, hole = _openings(faces), None, 0.0
-    for loop in loops:
-        points = vertices[loop]
-        size, inward = float(np.linalg.norm(np.ptp(points, axis=0))), float(points[:, 0].max())
-        if inward < 0 and size > _WRIST_LOOP * longest:
-            cut = max(inward, -math.inf if cut is None else cut)
-        elif size > _LARGE_HOLE * longest:
-            raise ConfigError(OPEN_MESH)
-        elif size > _SEEN_HOLE * longest:
-            hole = max(hole, size)
     try:
         solid = to_manifold(_filled(vertices, faces, loops))
     except m3.ManifoldError as e:
         raise ConfigError(OPEN_MESH) from e
+    for loop in loops:
+        points = vertices[loop]
+        size = 2 * float(np.linalg.norm(points - points.mean(axis=0), axis=1).max())
+        past = float(points[:, 0].max()) + _PAST_CUT * longest
+        behind = past < 0 and size > _WRIST_LOOP * longest
+        if behind and (_goes_round(points, solid, past) or size > _LARGE_HOLE * longest and past < -_half_palm(solid)):
+            cut = max(past, -math.inf if cut is None else cut)
+        elif size > _LARGE_HOLE * longest:
+            raise ConfigError(OPEN_MESH)
+        elif size > _SEEN_HOLE * longest:
+            hole = max(hole, size)
     if cut is not None:
-        solid = solid.trim_by_plane((1.0, 0.0, 0.0), cut + _PAST_CUT * longest)
-    solid = _largest(solid)
+        solid = solid.trim_by_plane((1.0, 0.0, 0.0), cut)
+    whole, solid = solid.volume(), _largest(solid)
     if solid.is_empty() or solid.volume() <= 0:
         raise ConfigError(OPEN_MESH)
-    return _Closed(solid, longest, None if cut is None else cut + _PAST_CUT * longest, hole)
+    if cut is not None and whole - solid.volume() > _CUT_OFF * whole:
+        raise ConfigError(CUT_OFF)
+    return _Closed(solid, longest, cut, hole)
 
 
 # --- the palm's cross-sections and the hand's size ---------------------------------------------------
@@ -531,6 +552,10 @@ def _thickness(section: m3.CrossSection) -> float:
     return float(box[2] - box[0])
 
 
+def _half_palm(solid: m3.Manifold) -> float:
+    return _breadth(PalmSections(solid).toward(0.0)[1]) / 2
+
+
 @dataclass(frozen=True)
 class _Size:
     scale: float                     # file units to millimetres
@@ -553,7 +578,7 @@ def _scale_to(sections: PalmSections, breadth_mm: float, band_x_mm: float) -> fl
 
 def _sized(closed: _Closed, units: str, breadth_mm: float | None, thickness_mm: float | None,
            settings: HolderSettings) -> _Size:
-    sections, band_x = PalmSections(closed.solid), settings.band_toward_fingers_mm
+    sections, band_x = PalmSections(closed.solid), band_position_default()
     scale = UNITS_TO_M[units] * 1000.0 if breadth_mm is None else _scale_to(sections, breadth_mm, band_x)
     section = sections.toward(band_x / scale)[1]
     breadth, thickness = _breadth(section) * scale, _thickness(section) * scale
@@ -601,10 +626,10 @@ class AlignedPalm:
         size = _sized(self._closed, units, breadth, thickness, settings)
         return size.breadth_mm, size.thickness_mm, size.ratio, size.warnings
 
-    def ring(self, units: str, palm_breadth_mm: float | None, settings: HolderSettings) -> trimesh.Trimesh:
-        """A thin ring round the palm where the band sits, in the file's coordinates. While the hand's size is not
-        known (or not a hand's), it is where the band would sit on a palm of ordinary breadth."""
-        sections, band_x = PalmSections(self._closed.solid), settings.band_toward_fingers_mm
+    def ring(self, units: str, palm_breadth_mm: float | None) -> trimesh.Trimesh:
+        """A thin ring round the palm where the band sits and the palm is measured, in the file's coordinates. While the
+        hand's size is not known (or not a hand's), it is where the band would sit on a palm of ordinary breadth."""
+        sections, band_x = PalmSections(self._closed.solid), band_position_default()
         try:
             breadth = _sizes(units, palm_breadth_mm, None)[0]
         except ConfigError:
