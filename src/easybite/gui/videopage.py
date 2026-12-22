@@ -244,7 +244,7 @@ class VideoPage:
         """
         page = self.page
         run_state = page.runs.state
-        run, label = run_state.video, run_state.watching
+        run, label = run_state.video, page.watching
         r = dict(run_state.rows).get(label)
         if run is None or r is None or run_state.cfg is None:
             return

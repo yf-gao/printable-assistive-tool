@@ -56,9 +56,18 @@ def test_number_reads_one_checked_value():
     ("cost", "limit_zone", float("inf"), "positive", r"cost\.limit_zone: value must be finite"),
 ])
 def test_number_refuses_values_out_of_bounds(table, key, value, least, message):
-    d = with_overrides(load_defaults(), {f"{table}.{key}": value})
+    d = load_defaults()
+    d[table][key] = Sourced(value, "user")
     with pytest.raises(ConfigError, match=message):
         number(d, table, key, least=least)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_with_overrides_and_read_sourced_refuse_non_finite(bad):
+    with pytest.raises(ConfigError, match="value must be finite"):
+        with_overrides(load_defaults(), {"cost.limit_zone": bad})
+    with pytest.raises(ConfigError, match="value must be finite"):
+        read_sourced({"x": {"value": bad, "source": "estimate"}}, "x")
 
 
 def test_number_refuses_missing_or_list_values():

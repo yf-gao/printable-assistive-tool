@@ -163,6 +163,32 @@ def missing_files(folder: Path, backbone: str) -> list[str]:
     return [name for name in required_files(backbone) if not (folder / name).is_file()]
 
 
+def verify_models(folder: Path, backbone: str) -> None:
+    """Verify every pinned source tree digest and file SHA-256 in ``folder`` before executing or loading them.
+
+    Raises ``ConfigError`` if any file is missing or its content no longer matches the pinned digest/SHA-256.
+    """
+    folder = Path(folder)
+    if missing := missing_files(folder, backbone):
+        raise ConfigError(f"The tracker's files are missing from {folder}: {', '.join(missing)}. "
+                          f"Run 'easybite track-setup'.")
+    for source in sources(backbone):
+        target = folder / source.folder
+        if source.host == "github" and source.digest:
+            if source_digest(target) != source.digest:
+                raise ConfigError(f"The tracker source in {target} does not match its pinned commit: "
+                                  f"run 'easybite track-setup' again.")
+        elif source.host == "url" and source.digest:
+            for name in source.files:
+                if _file_sha256(target / name) != source.digest:
+                    raise ConfigError(f"The tracker file {source.folder}/{name} does not match its pinned SHA-256: "
+                                      f"run 'easybite track-setup' again.")
+        for name, expected in source.sha256:
+            if _file_sha256(target / name) != expected:
+                raise ConfigError(f"The tracker file {source.folder}/{name} does not match its pinned SHA-256: "
+                                  f"run 'easybite track-setup' again.")
+
+
 # --- checking what was downloaded ----------------------------------------------------------------------------
 
 def source_digest(root: Path) -> str:

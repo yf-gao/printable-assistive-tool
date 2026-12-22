@@ -52,7 +52,10 @@ class Sourced:
 def _number(x: object, where: str) -> float:
     if isinstance(x, bool) or not isinstance(x, (int, float)):
         raise ConfigError(f"{where}: value must be a number, got {x!r}")
-    return float(x)
+    value = float(x)
+    if not math.isfinite(value):
+        raise ConfigError(f"{where}: value must be finite, got {x!r}")
+    return value
 
 
 def _to_value(raw: object, where: str) -> float | tuple[float, ...]:

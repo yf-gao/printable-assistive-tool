@@ -216,34 +216,50 @@ async def test_a_column_sorts_on_the_server(user, stand_ins):
     assert table(user).rows == table_rows(rows)
 
 
-async def test_picking_a_row_plays_it_and_a_ghost_plays_in_step(user, stand_ins):
+@pytest.fixture
+def pages(monkeypatch):
+    """Every ``_Page`` opened during a test, in order."""
+    opened: list[gui_app._Page] = []
+    real = gui_app._Page
+
+    class Recording(real):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            opened.append(self)
+
+    monkeypatch.setattr(gui_app, "_Page", Recording)
+    return opened
+
+
+async def test_picking_a_row_plays_it_and_a_ghost_plays_in_step(user, pages, stand_ins):
     await user.open("/"); click(user, "Search for best poses")
     await finished(120)
+    (page,) = pages
     user.find(kind=ResultsTable).trigger("watch", "B")
     state = runs().state
-    assert state.watching == "B" and [r["label"] for r in table(user).selected] == ["B"]
+    assert page.watching == "B" and [r["label"] for r in table(user).selected] == ["B"]
     assert _object(user, "ghost/utensil/hull0").visible_ is False
     with user:
         _element(user, "checkbox", "show second pose as ghost").value = True
     (menu,) = [s for s in user.find(kind=ui.select).elements if "A" in (s.options or [])]
     with user:
         menu.value = "A"
-    assert state.ghost == "A" and _object(user, "ghost/utensil/hull0").visible_ is True
+    assert page.ghost == "A" and _object(user, "ghost/utensil/hull0").visible_ is True
     # The ghost is pose A's bite at the instant shown for pose B.
     rows = dict(state.rows)
     sim = gui_app.build(state.cfg)
     sim.set_pose(rows["A"].pose)
-    ghost_frames = frames_for(sim, rows["A"].points[state.point_index])
+    ghost_frames = frames_for(sim, rows["A"].points[page.point_index])
     hull = _object(user, "ghost/utensil/hull0")
     assert any(np.allclose((hull.x, hull.y, hull.z), f["utensil/hull0"][0]) for f in ghost_frames)
 
 
-async def test_a_tested_point_is_chosen_from_a_row_the_menu_or_a_dot(user, stand_ins):
+async def test_a_tested_point_is_chosen_from_a_row_the_menu_or_a_dot(user, pages, stand_ins):
     await user.open("/"); click(user, "Search for best poses")
     await finished(120)
+    (page,) = pages
     user.find(kind=ResultsTable).trigger("point", {"label": "B", "index": 3})
-    state = runs().state
-    assert (state.watching, state.point_index) == ("B", 3)
+    assert (page.watching, page.point_index) == ("B", 3)
     await user.should_see("plate, ring 3")
     user.find(kind=ui.scene).trigger("click3d", {"click_type": "click", "button": 0, "alt_key": False,
                                                  "ctrl_key": False, "meta_key": False, "shift_key": False,
@@ -251,11 +267,11 @@ async def test_a_tested_point_is_chosen_from_a_row_the_menu_or_a_dot(user, stand
                                                            "point": {"x": 0, "y": 0, "z": 0}},
                                                           {"object_id": "y", "object_name": "point/5",
                                                            "point": {"x": 0, "y": 0, "z": 0}}]})
-    assert state.point_index == 5
+    assert page.point_index == 5
     (menu,) = [s for s in user.find(kind=ui.select).elements if s.props.get("label") == "Food position"]
     with user:
         menu.value = 1
-    assert state.point_index == 1
+    assert page.point_index == 1
     dots = _dots(user)
     assert len(dots) == 7 and all(d.color == "#2e7d32" for d in dots)      # found at every point
 

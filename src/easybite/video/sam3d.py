@@ -43,8 +43,10 @@ from __future__ import annotations
 import contextlib
 import io
 import logging
+import multiprocessing
 import os
 import sys
+import threading
 import time
 import warnings
 from collections.abc import Iterable
@@ -55,9 +57,11 @@ import numpy as np
 from easybite.values import ConfigError
 from easybite.video import setup
 from easybite.video.backend import Cancelled, check_backbone, models_dir
-from easybite.video.frames import camera_drift, clip_timing, frames_kept, read_frames
+from easybite.video.frames import DriftTracker, clip_timing, frames_kept, read_frames
 from easybite.video.mhr import MHR_JOINT_COUNT, rawtrack_from_mhr
 from easybite.video.types import RawTrack
+
+_MODEL_LOCK = threading.Lock()
 
 NAME = "sam3d_body"
 # The frames the camera's movement is measured on are shrunk to at most this height (pixels), to keep them in memory.
@@ -91,16 +95,37 @@ def choose_box(boxes: np.ndarray, previous_centre: np.ndarray | None) -> np.ndar
 
 @contextlib.contextmanager
 def _quiet():
-    """The tracker's own printing, warnings and DINOv3's log lines are kept off the terminal."""
+    """The tracker's own printing, warnings and DINOv3's log lines are kept off the terminal.
+
+    On a worker thread, process-global ``sys.stdout`` and ``warnings.filters`` are left untouched so concurrent
+    threads are never raced.
+    """
     logger = logging.getLogger("dinov3")
     level = logger.level
     logger.setLevel(logging.ERROR)
     try:
-        with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
-            warnings.simplefilter("ignore")
+        if threading.current_thread() is threading.main_thread():
+            with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                yield
+        else:
             yield
     finally:
         logger.setLevel(level)
+
+
+@contextlib.contextmanager
+def _hf_offline():
+    """Set ``HF_HUB_OFFLINE=1`` while tracking runs and restore its previous value afterwards."""
+    before = os.environ.get("HF_HUB_OFFLINE")
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    try:
+        yield
+    finally:
+        if before is None:
+            os.environ.pop("HF_HUB_OFFLINE", None)
+        else:
+            os.environ["HF_HUB_OFFLINE"] = before
 
 
 @contextlib.contextmanager
@@ -179,37 +204,44 @@ class _Model:
         import torch
         from rtmlib import YOLOX
 
+        setup.verify_models(folder, backbone)
         paths = setup.layout(folder, backbone)
         if not torch.cuda.is_available():
             raise ConfigError("Tracking a clip needs an NVIDIA GPU with CUDA, and PyTorch finds none.")
         self.torch, self.cuda = torch, torch.device("cuda")
         self.device = torch.cuda.get_device_name(0)
-        code = str(paths["code"])
-        if code not in sys.path:
-            sys.path.insert(0, code)
-        with _quiet(), _momentum_off(), _hub_from(paths["dinov3"]):
-            from sam_3d_body import SAM3DBodyEstimator
-            from sam_3d_body.models.meta_arch import SAM3DBody
-            from sam_3d_body.utils.config import get_config
+        self.model = self.estimator = self.detector = None
+        try:
+            with _MODEL_LOCK:
+                code = str(paths["code"])
+                if code not in sys.path:
+                    sys.path.insert(0, code)
+                with _quiet(), _momentum_off(), _hub_from(paths["dinov3"]):
+                    from sam_3d_body import SAM3DBodyEstimator
+                    from sam_3d_body.models.meta_arch import SAM3DBody
+                    from sam_3d_body.utils.config import get_config
 
-            cfg = get_config(str(paths["config"]))
-            cfg.defrost()
-            cfg.MODEL.MHR_HEAD.MHR_MODEL_PATH = str(paths["mhr"])
-            cfg.freeze()
-            model = SAM3DBody(cfg)
-            checkpoint = torch.load(paths["checkpoint"], map_location="cpu", weights_only=False)
-            state = checkpoint["state_dict"] if "state_dict" in checkpoint else checkpoint
-            result = model.load_state_dict(state, strict=False)
-            del checkpoint, state
-        check_checkpoint_keys(result.missing_keys, result.unexpected_keys, body_model_keys(model.state_dict()),
-                              paths["checkpoint"])
-        self.model = model.to(self.cuda).eval()
-        with _quiet():
-            self.estimator = SAM3DBodyEstimator(sam_3d_body_model=self.model, model_cfg=cfg, human_detector=None,
-                                                human_segmentor=None, fov_estimator=None)
-        with _quiet():
-            self.detector = YOLOX(onnx_model=str(paths["yolox"]), model_input_size=(640, 640),
-                                  backend="onnxruntime", device="cpu")
+                    cfg = get_config(str(paths["config"]))
+                    cfg.defrost()
+                    cfg.MODEL.MHR_HEAD.MHR_MODEL_PATH = str(paths["mhr"])
+                    cfg.freeze()
+                    model = SAM3DBody(cfg)
+                    checkpoint = torch.load(paths["checkpoint"], map_location="cpu", weights_only=False)
+                    state = checkpoint["state_dict"] if "state_dict" in checkpoint else checkpoint
+                    result = model.load_state_dict(state, strict=False)
+                    del checkpoint, state
+            check_checkpoint_keys(result.missing_keys, result.unexpected_keys, body_model_keys(model.state_dict()),
+                                  paths["checkpoint"])
+            self.model = model.to(self.cuda).eval()
+            with _quiet():
+                self.estimator = SAM3DBodyEstimator(sam_3d_body_model=self.model, model_cfg=cfg, human_detector=None,
+                                                    human_segmentor=None, fov_estimator=None)
+            with _quiet():
+                self.detector = YOLOX(onnx_model=str(paths["yolox"]), model_input_size=(640, 640),
+                                      backend="onnxruntime", device="cpu")
+        except BaseException:
+            self.close()
+            raise
 
     def detect(self, frame_bgr: np.ndarray) -> np.ndarray:
         """YOLOX's person boxes (k, 4) in ``frame_bgr``."""
@@ -218,7 +250,7 @@ class _Model:
 
     def estimate(self, frame_rgb: np.ndarray, box: np.ndarray):
         """(joints (127, 3), shape (45,), scale (28,)) of the person in ``box``; None when the tracker finds nobody."""
-        with _quiet():
+        with self.torch.no_grad(), _quiet():
             outputs = self.estimator.process_one_image(frame_rgb, bboxes=np.asarray(box, np.float32)[None, :4],
                                                        use_mask=False, inference_type="full")
         if not outputs:
@@ -257,14 +289,96 @@ class _Model:
     def close(self) -> None:
         import gc
 
-        del self.estimator, self.model, self.detector
+        self.estimator = None
+        self.model = None
+        self.detector = None
         gc.collect()
-        self.torch.cuda.empty_cache()
+        if getattr(self, "torch", None) is not None and self.torch.cuda.is_available():
+            self.torch.cuda.empty_cache()
 
 
-def _load_model(folder: Path, backbone: str) -> _Model:
-    """The tracker and the detector, loaded (a test replaces this with a stand-in)."""
+def _real_load_model(folder: Path, backbone: str) -> _Model:
     return _Model(folder, backbone)
+
+
+_load_model = _real_load_model
+
+
+def _subprocess_worker(conn, cancel_event, backbone: str, video_path: Path, sample_fps: float,
+                       start_s: float | None, end_s: float | None) -> None:
+    try:
+        def report(done: int, total: int, words: str) -> None:
+            conn.send(("progress", (done, total, words)))
+
+        raw = Sam3dBackend(backbone)._track_in_process(
+            video_path, sample_fps=sample_fps, start_s=start_s, end_s=end_s, progress=report, cancel=cancel_event)
+        conn.send(("ok", raw))
+    except Cancelled:
+        conn.send(("cancelled", None))
+    except ConfigError as e:
+        conn.send(("config_error", str(e)))
+    except Exception as e:  # noqa: BLE001 - forwarded across the pipe
+        conn.send(("error", f"{type(e).__name__}: {e}"))
+    finally:
+        conn.close()
+
+
+def _track_in_subprocess(backbone: str, video_path: Path, *, sample_fps: float, start_s: float | None,
+                         end_s: float | None, progress=None, cancel=None) -> RawTrack:
+    """Run ``Sam3dBackend`` in an isolated spawned subprocess so PyTorch, ``sys.path`` and globals stay out of the
+    host process and CUDA memory is reclaimed completely on exit."""
+    ctx = multiprocessing.get_context("spawn")
+    parent, child = ctx.Pipe(duplex=False)
+    cancel_event = ctx.Event()
+    process = ctx.Process(target=_subprocess_worker,
+                          args=(child, cancel_event, backbone, video_path, sample_fps, start_s, end_s), daemon=True)
+    try:
+        process.start()
+    except BaseException:
+        child.close()
+        parent.close()
+        process.close()
+        raise
+    child.close()
+    try:
+        while True:
+            if cancel is not None and cancel.is_set():
+                cancel_event.set()
+            if parent.poll(0.1):
+                try:
+                    kind, payload = parent.recv()
+                except EOFError:
+                    break
+                if kind == "progress":
+                    if progress is not None:
+                        progress(*payload)
+                elif kind == "ok":
+                    return payload
+                elif kind == "cancelled":
+                    raise Cancelled()
+                elif kind == "config_error":
+                    raise ConfigError(payload)
+                else:
+                    raise RuntimeError(payload)
+            elif not process.is_alive():
+                break
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        raise RuntimeError(f"tracking subprocess exited unexpectedly (code {process.exitcode})")
+    finally:
+        if process.is_alive():
+            cancel_event.set()
+            process.join(2.0)
+            if process.is_alive():
+                process.terminate()
+                process.join(1.0)
+            if process.is_alive():
+                process.kill()
+                process.join()
+        else:
+            process.join()
+        parent.close()
+        process.close()
 
 
 def _shrunk_grey(frame_bgr: np.ndarray) -> tuple[np.ndarray, float]:
@@ -300,47 +414,64 @@ class Sam3dBackend:
         video_path = Path(video_path)
         folder = models_dir()
         self.check_ready(folder)
-        os.environ["HF_HUB_OFFLINE"] = "1"
-        started = time.perf_counter()
-        fps, count = clip_timing(video_path)
-        total = frames_kept(fps, count, sample_fps, start_s, end_s)
-        if total == 0:
-            raise ConfigError(f"The clip {video_path.name} has no frames between {start_s or 0:g} s and "
-                              f"{count / fps if end_s is None else end_s:g} s.")
-        model = _load_model(folder, self.backbone)
-        times, joints, shapes, scales, detected, small, boxes = [], [], [], [], [], [], []
-        frames = read_frames(video_path, sample_fps, start_s, end_s)
-        try:
-            model.reset_peak()
-            centre = None
-            for i, (t, frame) in enumerate(frames, start=1):
-                if cancel is not None and cancel.is_set():
-                    raise Cancelled()
-                box = choose_box(model.detect(frame), centre)
-                found = None if box is None else model.estimate(np.ascontiguousarray(frame[:, :, ::-1]), box)
-                if found is None:
-                    joints.append(np.full((MHR_JOINT_COUNT, 3), np.nan, np.float32))
-                else:
-                    centre = (box[:2] + box[2:4]) / 2
-                    joints.append(found[0])
-                    shapes.append(found[1])
-                    scales.append(found[2])
-                times.append(t)
-                detected.append(found is not None)
-                grey, factor = _shrunk_grey(frame)
-                small.append(grey)
-                boxes.append(None if box is None else box * factor)
-                if progress is not None:
-                    progress(i, total, f"Tracking frame {i} of {total}")
-            peak = model.peak_gib()
-            if not shapes:
-                raise ConfigError(f"No person was found in any frame of the clip {video_path.name}.")
-            stature = model.stature(np.median(np.stack(shapes), axis=0), np.median(np.stack(scales), axis=0))
-            device = model.device
-        finally:
-            frames.close()
-            model.close()
-        drift = camera_drift(small, boxes)
+        if cancel is not None and cancel.is_set():
+            raise Cancelled()
+        # From a worker thread (e.g. the NiceGUI web server) with the real model loader, isolate tracking in a
+        # spawned subprocess so global state, sys.path and CUDA memory never leak into the server process.
+        if threading.current_thread() is not threading.main_thread() and _load_model is _real_load_model:
+            return _track_in_subprocess(self.backbone, video_path, sample_fps=sample_fps, start_s=start_s,
+                                        end_s=end_s, progress=progress, cancel=cancel)
+        return self._track_in_process(video_path, sample_fps=sample_fps, start_s=start_s, end_s=end_s,
+                                      progress=progress, cancel=cancel)
+
+    def _track_in_process(self, video_path: Path, *, sample_fps: float, start_s: float | None, end_s: float | None,
+                          progress=None, cancel=None) -> RawTrack:
+        folder = models_dir()
+        with _hf_offline():
+            started = time.perf_counter()
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            fps, count = clip_timing(video_path)
+            total = frames_kept(fps, count, sample_fps, start_s, end_s)
+            if total == 0:
+                raise ConfigError(f"The clip {video_path.name} has no frames between {start_s or 0:g} s and "
+                                  f"{count / fps if end_s is None else end_s:g} s.")
+            if cancel is not None and cancel.is_set():
+                raise Cancelled()
+            model = _load_model(folder, self.backbone)
+            times, joints, shapes, scales, detected = [], [], [], [], []
+            drift_tracker = DriftTracker()
+            frames = read_frames(video_path, sample_fps, start_s, end_s)
+            try:
+                model.reset_peak()
+                centre = None
+                for i, (t, frame) in enumerate(frames, start=1):
+                    if cancel is not None and cancel.is_set():
+                        raise Cancelled()
+                    box = choose_box(model.detect(frame), centre)
+                    found = None if box is None else model.estimate(np.ascontiguousarray(frame[:, :, ::-1]), box)
+                    if found is None:
+                        joints.append(np.full((MHR_JOINT_COUNT, 3), np.nan, np.float32))
+                    else:
+                        centre = (box[:2] + box[2:4]) / 2
+                        joints.append(found[0])
+                        shapes.append(found[1])
+                        scales.append(found[2])
+                    times.append(t)
+                    detected.append(found is not None)
+                    grey, factor = _shrunk_grey(frame)
+                    drift_tracker.update(grey, None if box is None else box * factor)
+                    if progress is not None:
+                        progress(i, total, f"Tracking frame {i} of {total}")
+                peak = model.peak_gib()
+                if not shapes:
+                    raise ConfigError(f"No person was found in any frame of the clip {video_path.name}.")
+                stature = model.stature(np.median(np.stack(shapes), axis=0), np.median(np.stack(scales), axis=0))
+                device = model.device
+            finally:
+                frames.close()
+                model.close()
+        drift = drift_tracker.result()
         metadata = {"backend": NAME, "backbone": self.backbone,
                     "revision": setup.SOURCES[f"weights_{self.backbone}"].revision,
                     "source_fps": fps, "duration_s": count / fps, "sample_fps": min(float(sample_fps), fps),

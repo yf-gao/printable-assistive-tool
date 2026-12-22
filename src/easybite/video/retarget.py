@@ -43,7 +43,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.optimize import least_squares
 from scipy.signal import savgol_filter
-from scipy.spatial.transform import Rotation
+from scipy.spatial.transform import Rotation, Slerp
 
 from easybite.condition import ANGLE_LIMIT_DEG, JOINTS, RANGE_ALLOWANCE_DEG
 from easybite.hand import FINGERS
@@ -206,7 +206,10 @@ def _jumps(raw: RawTrack, usable: np.ndarray, times: np.ndarray, height_m: float
         return left_out
     hand = (np.asarray(raw.joints["wrist_right"], dtype=float) - np.asarray(raw.joints["mouth"], dtype=float))[seen]
     speed = np.linalg.norm(np.diff(hand, axis=0), axis=1) * (height_m / float(raw.stature_m)) / np.diff(times[seen])
-    runs = np.split(seen, np.flatnonzero(speed > fastest) + 1)
+    cuts = np.flatnonzero(speed > fastest)
+    if cuts.size == 0:
+        return left_out
+    runs = np.split(seen, cuts + 1)
     step = float(np.median(np.diff(times)))
     short = [run for run in runs if times[run[-1]] - times[run[0]] + step < shortest]
     if len(runs) > 1 and len(short) == len(runs):
@@ -284,9 +287,23 @@ def _interp(t: np.ndarray, values: np.ndarray, grid: np.ndarray) -> np.ndarray:
 
 
 def _orthonormal(M: np.ndarray) -> np.ndarray:
-    """The nearest rotation to each matrix of ``M`` (..., 3, 3)."""
+    """The nearest proper rotation (det = +1) to each matrix of ``M`` (..., 3, 3)."""
     U, _, Vt = np.linalg.svd(M)
-    return U @ Vt
+    R = U @ Vt
+    neg = np.linalg.det(R) < 0.0
+    if np.any(neg):
+        U = U.copy()
+        U[neg, :, -1] *= -1.0
+        R = U @ Vt
+    return R
+
+
+def _interp_rotations(t: np.ndarray, rotations: np.ndarray, grid: np.ndarray) -> np.ndarray:
+    """Interpolate proper rotations ``(len(t), 3, 3)`` geodesically onto ``grid`` via Slerp."""
+    if len(t) == 1:
+        return np.repeat(rotations, len(grid), axis=0)
+    clamped = np.clip(grid, float(t[0]), float(t[-1]))
+    return Slerp(t, Rotation.from_matrix(rotations))(clamped).as_matrix()
 
 
 def _smoothed(t: np.ndarray, Q: np.ndarray, grid: np.ndarray, defaults: dict) -> np.ndarray:
@@ -341,9 +358,12 @@ def retarget(raw: RawTrack, R: np.ndarray, sim: SimModel, height_m: float, defau
     t_fit = times[frames]
     Q = np.clip(_smoothed(t_fit, Q_fit, grid, defaults), lo, hi)
 
-    on_grid = {key: _interp(t_fit, value[frames], grid) for key, value in targets.items()}
-    for key in ("palm", "trunk"):
-        on_grid[key] = _orthonormal(on_grid[key])
+    on_grid = {}
+    for key, value in targets.items():
+        if key in ("palm", "trunk"):
+            on_grid[key] = _interp_rotations(t_fit, value[frames], grid)
+        else:
+            on_grid[key] = _interp(t_fit, value[frames], grid)
     for key in ("upper_arm", "forearm"):
         on_grid[key] = _unit(on_grid[key])
     degrees = np.degrees(Q)

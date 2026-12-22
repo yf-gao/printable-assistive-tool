@@ -31,9 +31,7 @@ from dataclasses import dataclass
 import manifold3d as m3
 import numpy as np
 import trimesh
-from scipy.spatial import cKDTree
-
-from easybite.holder.band import BandFit
+from easybite.holder.band import BandFit, _Body
 from easybite.holder.solid import surface_points, thickness, to_trimesh
 
 # Refusals, in the order they are checked.
@@ -98,23 +96,9 @@ def warnings(fit: BandFit, wall_mm: float, warn_overlap_mm: float, warn_bridge_m
 def depth_into(obstacle: m3.Manifold, solid: m3.Manifold) -> float:
     """How deep ``solid`` reaches into ``obstacle``: the greatest distance to the obstacle's surface over the surface
     of their common part (its vertices and ``DEPTH_POINTS`` points sampled on it). 0 when they do not meet."""
-    common = obstacle ^ solid
-    if common.volume() <= _PIECE_MM3:
+    if (obstacle ^ solid).volume() <= _PIECE_MM3:
         return 0.0
-    points = np.vstack([np.asarray(to_trimesh(common).vertices), surface_points(common, DEPTH_POINTS)[0]])
-    mesh = to_trimesh(obstacle)
-    # The nearest of many surface samples is never nearer than the surface: an upper bound that orders the points,
-    # so the exact distance (to every triangle) is only worked out until no point can beat it.
-    samples, _ = trimesh.sample.sample_surface(mesh, _DEPTH_SAMPLES, seed=0)
-    bound, _ = cKDTree(np.vstack([samples, mesh.vertices])).query(points)
-    triangles = mesh.triangles
-    depth = 0.0
-    for i in np.argsort(-bound):
-        if bound[i] <= depth:
-            break
-        nearest = trimesh.triangles.closest_point(triangles, np.broadcast_to(points[i], (len(triangles), 3)))
-        depth = max(depth, float(np.linalg.norm(nearest - points[i], axis=1).min()))
-    return depth
+    return _Body(to_trimesh(obstacle), obstacle).depth(solid)
 
 
 def _inside(solid: m3.Manifold, points: np.ndarray) -> np.ndarray:
@@ -168,9 +152,10 @@ def pocket_wall(solid: m3.Manifold, way_in: m3.Manifold, T: np.ndarray, mouth_x:
                 near_hand: Callable[[], m3.Manifold]) -> float | None:
     """The thinnest pocket wall whose thin spot ends near the hand, or None if there is none.
 
-    ``way_in``, ``screw_point`` and ``screw_axis`` are in the utensil frame (mm), ``T`` places it in the palm frame
-    and ``solid`` (the holder for the right arm before its thread is cut) is there. ``near_hand()`` gives the hand
-    grown by ``skin_clearance_mm + 0.5``; it is only called when a wall is thin.
+    ``way_in``, ``screw_point`` and ``screw_axis`` (directed outward from the handle toward the screw) are in the
+    utensil frame (mm), ``T`` places it in the palm frame and ``solid`` (the holder for the right arm before its
+    thread is cut) is there. ``near_hand()`` gives the hand grown by ``skin_clearance_mm + 0.5``; it is only called
+    when a wall is thin.
     """
     # the way in starts at the free end; it is cut short of the mouth here, and the cut's cap is left out below
     inner = way_in.trim_by_plane((-1.0, 0.0, 0.0), -(mouth_x - _MOUTH_MARGIN_MM))
@@ -182,7 +167,9 @@ def pocket_wall(solid: m3.Manifold, way_in: m3.Manifold, T: np.ndarray, mouth_x:
     axis = np.asarray(screw_axis, dtype=float) / np.linalg.norm(screw_axis)
     offset = points - np.asarray(screw_point, dtype=float)
     from_axis = np.linalg.norm(offset - np.outer(offset @ axis, axis), axis=1)
-    keep = (points[:, 0] < mouth_x - _MOUTH_MARGIN_MM - 1e-6) & (from_axis > screw_diameter_mm / 2 + _AXIS_MARGIN_MM)
+    # Exclude only the screw's entry hole on the screw's side, never the opposite clamping wall behind the screw.
+    in_screw_hole = ((normals @ axis) > 0.0) & (from_axis <= screw_diameter_mm / 2 + _AXIS_MARGIN_MM)
+    keep = (points[:, 0] < mouth_x - _MOUTH_MARGIN_MM - 1e-6) & ~in_screw_hole
     if not keep.any():
         return None
     points = points[keep] @ T[:3, :3].T + T[:3, 3]
@@ -198,20 +185,20 @@ def pocket_wall(solid: m3.Manifold, way_in: m3.Manifold, T: np.ndarray, mouth_x:
 
 def bridge_narrowest(solid: m3.Manifold, block: m3.Manifold, band: m3.Manifold, centroid: np.ndarray,
                      footprint_centre: np.ndarray) -> float | None:
-    """The smallest cross-section (mm²) of ``solid`` between the block and the band, or None when no plane
-    perpendicular to the line from ``centroid`` to ``footprint_centre`` lies between them."""
+    """The smallest load-bearing cross-section (mm²) of the bridge between the block and the band, or None when the
+    block meets the band directly or no plane perpendicular to the line from ``centroid`` to ``footprint_centre``
+    lies between them."""
+    if (block ^ band).volume() > _PIECE_MM3:
+        return None
+    bridge = solid - band - block
+    if bridge.volume() <= _PIECE_MM3:
+        return None
     line = np.asarray(footprint_centre, dtype=float) - np.asarray(centroid, dtype=float)
     length = float(np.linalg.norm(line))
     if length < 1e-9:
         return None
     d = line / length
 
-    def along(s: m3.Manifold) -> np.ndarray:
-        return np.asarray(s.to_mesh().vert_properties, dtype=float)[:, :3] @ d
-
-    start, end = float(along(block).max()), float(along(band).min())
-    if start >= end:
-        return None
     # A rotation taking d to +z, so each plane is a height to slice at.
     helper = np.array([1.0, 0.0, 0.0]) if abs(d[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
     u = np.cross(d, helper)
@@ -219,7 +206,29 @@ def bridge_narrowest(solid: m3.Manifold, block: m3.Manifold, band: m3.Manifold, 
     v = np.cross(d, u)
     R = np.zeros((3, 4))
     R[:, :3] = np.vstack([u, v, d])
-    turned = solid.transform(R)
+
+    turned_bridge = bridge.transform(R)
+    turned_block = block.transform(R)
+    turned_band = band.transform(R)
+    # Clip the band to the bridge's (x, y) footprint and forward of centroid so a far wing of a U-shaped band does
+    # not pull ``end`` behind ``block`` and skip the check.
+    bb = turned_bridge.bounding_box()
+    c_z = float(np.asarray(centroid, dtype=float) @ d)
+    band_box = turned_band.bounding_box()
+    z_hi = max(bb[5], band_box[5]) + 1.0
+    if z_hi <= c_z:
+        return None
+    corridor = m3.Manifold.cube((bb[3] - bb[0] + 2.0, bb[4] - bb[1] + 2.0, z_hi - c_z)).translate(
+        (bb[0] - 1.0, bb[1] - 1.0, c_z))
+    band_near = turned_band ^ corridor
+    if band_near.volume() <= _PIECE_MM3:
+        band_near = turned_band
+
+    start = float(turned_block.bounding_box()[5])
+    end = float(band_near.bounding_box()[2])
+    if start >= end:
+        return None
     count = max(1, math.ceil((end - start) / _SLICE_MM))
     heights = start + (np.arange(count) + 0.5) * (end - start) / count
-    return float(min(turned.slice(float(h)).area() for h in heights))
+    return float(min(max((p.area() for p in turned_bridge.slice(float(h)).decompose()), default=0.0)
+                     for h in heights))

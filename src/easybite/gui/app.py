@@ -108,8 +108,8 @@ from easybite.gui.state import (REFERENCE_ZIP, STOP_WAIT_S, BandView, FieldError
                                 holder_shape, idle_posture, is_playable, playback_times, point_label, reference_zip,
                                 report_files, run_pose, to_config, to_holder_request)
 from easybite.gui.tracking import Tracking
-from easybite.gui.video import (CANCELLED, VideoProgress, VideoRun, video_first_to_watch, video_generate, video_notes,
-                                video_playable, video_report_files)
+from easybite.gui.video import (CANCELLED, MAX_CLIP_BYTES, VideoProgress, VideoRun, video_first_to_watch, video_generate,
+                                video_notes, video_playable, video_report_files)
 from easybite.gui.videopage import SEARCH_HINT_VIDEO, VideoPage
 from easybite.holder.assemble import Holder, generate_holder
 from easybite.holder.output import HOLDER_ZIP, holder_zip
@@ -131,9 +131,106 @@ TITLE = "easybite"
 OPEN_ADDRESS_WARNING = ("easybite: warning: the interface has no login; anyone who can reach {host}:{port} "
                         "can use it and upload files to this computer")
 POLL_S = 0.25                   # how often a page looks for news of the run
+# Server-side cap on multipart upload bodies (the clip limit plus overhead for multipart framing).
+_MAX_UPLOAD_BODY_BYTES = MAX_CLIP_BYTES + 2_000_000
+
+
+class _UploadLimitMiddleware:
+    """Reject oversized HTTP POST bodies to NiceGUI upload routes with 413 before Starlette buffers them."""
+
+    def __init__(self, app, max_bytes: int = _MAX_UPLOAD_BODY_BYTES) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http" or scope.get("method") != "POST" or "/upload/" not in scope.get("path", ""):
+            await self.app(scope, receive, send)
+            return
+        for key, value in scope.get("headers", ()):
+            if key.lower() == b"content-length":
+                try:
+                    if int(value) > self.max_bytes:
+                        await self._too_large(send)
+                        return
+                except ValueError:
+                    pass
+                break
+        received = 0
+        exceeded = False
+
+        async def limited_receive():
+            nonlocal received, exceeded
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    exceeded = True
+                    raise _PayloadTooLarge()
+            return message
+
+        try:
+            await self.app(scope, limited_receive, send)
+        except _PayloadTooLarge:
+            if exceeded:
+                await self._too_large(send)
+
+    @staticmethod
+    async def _too_large(send) -> None:
+        body = b"Upload exceeds the server's maximum file size."
+        await send({"type": "http.response.start", "status": 413,
+                    "headers": [(b"content-type", b"text/plain; charset=utf-8"),
+                                (b"content-length", str(len(body)).encode())]})
+        await send({"type": "http.response.body", "body": body})
+
+
+class _PayloadTooLarge(Exception):
+    pass
+
+
+class _HolderJobs:
+    """Server-side concurrency gate and shutdown tracker for holder generation jobs."""
+
+    def __init__(self) -> None:
+        self._lock: asyncio.Lock | None = None
+        self._tasks: set[asyncio.Task] = set()
+        self._busy = threading.Event()
+
+    def _gate(self) -> asyncio.Lock:
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._lock
+
+    async def run(self, work, *args):
+        """Run ``work(*args)`` in a worker thread, at most one holder build at a time on the server."""
+        task = asyncio.current_task()
+        if task is not None:
+            self._tasks.add(task)
+        try:
+            async with self._gate():
+                def tracked():
+                    self._busy.set()
+                    try:
+                        return work(*args)
+                    finally:
+                        self._busy.clear()
+
+                return await threads.io_bound(tracked)
+        finally:
+            if task is not None:
+                self._tasks.discard(task)
+
+    async def stop(self) -> None:
+        """Cancel queued holder builds and wait for any active thread to finish (the server is stopping)."""
+        for task in list(self._tasks):
+            task.cancel()
+        deadline = time.monotonic() + STOP_WAIT_S
+        while self._busy.is_set() and time.monotonic() < deadline:
+            await asyncio.sleep(0.05)
+
 
 _runs: Runs | None = None       # the server's run; made by ``run``
 _tracking: Tracking | None = None   # the server's tracking job; made by ``run``
+_holders: _HolderJobs | None = None  # the server's holder-generation gate; made by ``run``
 
 
 def is_loopback(host: str) -> bool:
@@ -152,19 +249,22 @@ def run(host: str = "127.0.0.1", port: int = 8080, show: bool = True) -> None:
     For an address other than a loopback one, a one-line warning goes to
     standard error first.
     """
-    global _runs, _tracking
+    global _runs, _tracking, _holders
     if not is_loopback(host):
         print(OPEN_ADDRESS_WARNING.format(host=host, port=port), file=sys.stderr)
-    _runs, _tracking = Runs(), Tracking()
+    _runs, _tracking, _holders = Runs(), Tracking(), _HolderJobs()
+    if not any(m.cls is _UploadLimitMiddleware for m in nicegui_app.user_middleware):
+        nicegui_app.add_middleware(_UploadLimitMiddleware)
     nicegui_app.add_static_files(MESH_URL, mesh_folder())
     nicegui_app.on_shutdown(_runs.stop)
     nicegui_app.on_shutdown(_tracking.stop)
+    nicegui_app.on_shutdown(_holders.stop)
     ui.run(_page, host=host, port=port, show=show, reload=False, title=TITLE, show_welcome_message=show)
 
 
 def _page() -> None:
-    assert _runs is not None and _tracking is not None, "the page is served only after run()"
-    _Page(GuiState(), _runs, _tracking)
+    assert _runs is not None and _tracking is not None and _holders is not None, "the page is served only after run()"
+    _Page(GuiState(), _runs, _tracking, _holders)
 
 
 # --- the run (one at a time, for the whole server) -------------------------------------------------------
@@ -225,6 +325,7 @@ class Runs:
     def __init__(self) -> None:
         self.state = RunState()
         self.version = 0
+        self.serial = 0                         # bumps whenever a run starts or finishes (for per-page selection sync)
         self._events: queue.Queue[SearchProgress | VideoProgress] = queue.Queue()
         self._cancel = threading.Event()
         self._idle = threading.Event()          # set while no worker thread is running
@@ -269,6 +370,7 @@ class Runs:
         self._pose = pose
         self._idle.clear()
         self.version += 1
+        self.serial += 1
         background_tasks.create(self._work(kind, cfg, pose, video), name="easybite run")
 
     def cancel(self) -> None:
@@ -311,6 +413,7 @@ class Runs:
             self.state = RunState(kind=kind, cfg=cfg, video=video,
                                   message=f"The run failed while its results were taken: {type(e).__name__}: {e}")
             self.version += 1
+            self.serial += 1
 
     def drain(self) -> None:
         """Take the search's progress off the queue: the counts, and the rows found so far (a video search's words)."""
@@ -348,6 +451,7 @@ class Runs:
         if state.video is not None:
             _finish_video(state, result)
             self.version += 1
+            self.serial += 1
             return
         if isinstance(result, SearchResult):
             labeled = search_rows(result)
@@ -363,6 +467,7 @@ class Runs:
                                                             None)
         state.ghost, state.point_index = None, _first_playable_point(dict(state.rows).get(state.watching))
         self.version += 1
+        self.serial += 1
 
 
 def _finish_video(state: RunState, result: TrackedPoseResult | TrackedSearchResult | None) -> None:
@@ -402,16 +507,23 @@ SEARCH_HINT = ("A search can take hours: the default search took about 2 hours o
 class _Page:
     """One open page: its setup column, 3D view and playback, and results area."""
 
-    def __init__(self, state: GuiState, runs: Runs, tracking: Tracking) -> None:
+    def __init__(self, state: GuiState, runs: Runs, tracking: Tracking, holders: _HolderJobs | None = None) -> None:
         self.state = state
         self.runs = runs
         self.tracking = tracking
+        self._holders = holders if holders is not None else _HolderJobs()
+        self._closed = False
+        self._band_task: asyncio.Task | None = None
         self._job_seen = -1                     # the tracking job's version last drawn
         self._job_serial = tracking.state.serial    # the last finished job's track this page has seen
         self.cfg: RunConfig | None = None
         self.sim: SimModel | None = None
         self._seen = -1                         # the run's version last drawn
+        self._run_serial = -1                   # the run's start/finish serial last synced to this page
         self._was_running = runs.state.running
+        self.watching: str | None = None        # this page's watched pose (never shared across tabs)
+        self.ghost: str | None = None           # this page's ghost pose
+        self.point_index: int = 0               # this page's selected food position
         self._run_model: tuple[RunConfig, SimModel] | None = None
         self._band_key: tuple | None = None     # what the band last placed (or refused) was placed for
         self._band_result: BandView | None = None
@@ -421,6 +533,7 @@ class _Page:
         self._generated = None                  # its mesh to draw (palm frame, metres), if built
         self._in_run_view = False               # the view shows a run's model (not the setup's idle one)
         self.video = VideoPage(self)            # video mode: built first, its group is built inside the setup column
+        ui.context.client.on_delete(self._on_delete)
         with ui.row().classes("w-full no-wrap items-start gap-4"):
             with ui.card().classes("w-96 shrink-0"):
                 self.panel = SetupPanel(state, on_change=self.refresh, on_holder_change=self.update_band,
@@ -446,9 +559,17 @@ class _Page:
             button.enable()
         self.refresh()
         self.poll()
-        if not runs.state.running and runs.state.watching is not None:
+        if not runs.state.running and self.watching is not None:
             self.play()                         # a page opened after a run: show what was being watched
         ui.timer(POLL_S, self.poll)
+
+    def _on_delete(self) -> None:
+        self._closed = True
+        if self._band_task is not None and not self._band_task.done():
+            self._band_task.cancel()
+
+    def _alive(self) -> bool:
+        return not self._closed and not self.view.scene.is_deleted
 
     # --- the setup -----------------------------------------------------------------------------------
 
@@ -517,11 +638,11 @@ class _Page:
             return
         self._band_busy = True                          # now, not when the task first runs: no second loop may start
         self._band_dirty = True
-        background_tasks.create(self._place_band(), name="easybite band", context=ui.context.client)
+        self._band_task = background_tasks.create(self._place_band(), name="easybite band", context=ui.context.client)
 
     async def _place_band(self) -> None:
         try:
-            while self._band_dirty:
+            while self._band_dirty and self._alive():
                 self._band_dirty = False
                 sim, key = self.sim, self._band_key_of()
                 if self._band_result is not None and key == self._band_key:
@@ -533,6 +654,8 @@ class _Page:
                 except Exception as e:  # noqa: BLE001 - shown beside the clip rather than lost in a background task
                     result = BandView(None, error=FieldError(f"the band could not be placed: {type(e).__name__}: {e}",
                                                              "holder_clip"))
+                if not self._alive():
+                    return
                 if self._band_dirty:
                     continue                            # something changed meanwhile: place that instead
                 self._band_key, self._band_result = key, result
@@ -593,13 +716,22 @@ class _Page:
 
     def poll(self) -> None:
         """Take news of the run and of the tracking job and draw them; play what a run that just ended picked."""
+        if not self._alive():
+            return
         self._poll_tracking()
         self.runs.drain()
         run_state = self.runs.state
         if self.runs.version != self._seen:
             self._seen = self.runs.version
+            prev_serial = self._run_serial
+            if self.runs.serial != self._run_serial:
+                self._run_serial = self.runs.serial
+                self.watching = run_state.watching
+                self.ghost = run_state.ghost
+                self.point_index = run_state.point_index
             self._render(run_state)
-            if self._was_running and not run_state.running and run_state.watching is not None:
+            if prev_serial != -1 and prev_serial != self._run_serial and not run_state.running \
+                    and self.watching is not None:
                 self.play()
             self._was_running = run_state.running
         else:
@@ -629,11 +761,12 @@ class _Page:
     def _render(self, run_state: RunState) -> None:
         """Draw the results, first dropping a holder that is not for the pose watched now."""
         hs = self.hs
-        r = dict(run_state.rows).get(run_state.watching)
+        r = dict(run_state.rows).get(self.watching)
         if not hs.running and hs.label is not None and (run_state.running or r is not hs.result):
             self.hs, self._generated = HolderState(), None
             self._set_shape(self._band_mesh())
-        self.results.render(run_state, self._notes(run_state), self.hs)
+        self.results.render(run_state, self._notes(run_state), self.hs,
+                            watching=self.watching, ghost=self.ghost, _use_page_view=True)
 
     def _notes(self, run_state: RunState) -> list[str]:
         if run_state.video is not None:
@@ -656,8 +789,9 @@ class _Page:
         movement; what its files and the page say of it is kept in ``HolderState.notes``.
         """
         run_state = self.runs.state
-        r = dict(run_state.rows).get(run_state.watching)
-        if r is None or run_state.cfg is None or not can_generate(run_state, self.hs):
+        label = self.watching
+        r = dict(run_state.rows).get(label)
+        if r is None or run_state.cfg is None or not can_generate(run_state, self.hs, watching=label):
             return
         try:
             request = to_holder_request(self.state)
@@ -665,25 +799,29 @@ class _Page:
             self.panel.show_error(e)
             ui.notify(f"Fix the holder settings first: {e}", type="warning")
             return
-        self.hs, self._generated = HolderState(label=run_state.watching, result=r, running=True), None
+        self.hs, self._generated = HolderState(label=label, result=r, running=True), None
         self._set_shape(self._band_mesh())
         self.results.show_holder(self.hs)
         holder = rep = shape = notes = None
         error = ""
         try:
             if run_state.video is not None:
-                holder, rep, shape, notes = await threads.io_bound(_video_generate, run_state.video, r.pose, request)
+                holder, rep, shape, notes = await self._holders.run(_video_generate, run_state.video, r.pose, request)
             else:
-                holder, rep, shape = await threads.io_bound(_generate, run_state.cfg, run_state.watching, r, request)
+                holder, rep, shape = await self._holders.run(_generate, run_state.cfg, label, r, request)
+        except asyncio.CancelledError:
+            return
         except ConfigError as e:
             error = f"The holder could not be generated: {e}"
         except Exception as e:  # noqa: BLE001 - shown on the page rather than lost in the handler
             error = f"The holder could not be generated: {type(e).__name__}: {e}"
+        if not self._alive():
+            return
         now = self.runs.state
-        if now.running or dict(now.rows).get(now.watching) is not r:
+        if now.running or dict(now.rows).get(self.watching) is not r:
             self.hs = HolderState()             # another pose is watched, or a run started, meanwhile
         else:
-            self.hs = HolderState(run_state.watching, holder, rep, False, r, error, notes)
+            self.hs = HolderState(label, holder, rep, False, r, error, notes)
             self._generated = shape
         self._set_shape(self._band_mesh())
         self.results.show_holder(self.hs)
@@ -700,7 +838,10 @@ class _Page:
         try:
             files = await make()
         except ConfigError as e:
-            ui.notify(str(e), type="warning")
+            if self._alive():
+                ui.notify(str(e), type="warning")
+            return
+        if not self._alive():
             return
         for name, data in files.items():
             ui.download.content(data, name)
@@ -709,14 +850,15 @@ class _Page:
         run_state = self.runs.state
         if run_state.video is not None:
             raise ConfigError("a video run has no reference file to export")
-        r = dict(run_state.rows).get(run_state.watching)
+        label = self.watching
+        r = dict(run_state.rows).get(label)
         if r is None or r.status != "feasible" or run_state.cfg is None:
             raise ConfigError("watch a pose for which a movement was found at every point to export it")
-        return {REFERENCE_ZIP: await threads.io_bound(reference_zip, run_state.cfg, r.pose, run_state.watching)}
+        return {REFERENCE_ZIP: await threads.io_bound(reference_zip, run_state.cfg, r.pose, label)}
 
     async def _holder_files(self) -> dict[str, bytes]:
         hs, run_state = self.hs, self.runs.state
-        watched = dict(run_state.rows).get(run_state.watching)
+        watched = dict(run_state.rows).get(self.watching)
         if (hs.holder is None or hs.holder.outcome != "built" or hs.running or run_state.running
                 or watched is None or hs.result is not watched):
             raise ConfigError("generate a holder for the watched pose to download its files")
@@ -752,11 +894,11 @@ class _Page:
         r = dict(run_state.rows).get(label)
         if r is None or not (video_playable(r) if video else is_playable(r)):
             return
-        if label != run_state.watching:
-            run_state.watching = label
-            run_state.point_index = 0 if video else _first_playable_point(r)     # a video run has no tested points
-            if run_state.ghost == label:
-                run_state.ghost = None
+        if label != self.watching:
+            self.watching = label
+            self.point_index = 0 if video else _first_playable_point(r)     # a video run has no tested points
+            if self.ghost == label:
+                self.ghost = None
         self._render(run_state)
         self.play()
 
@@ -768,31 +910,34 @@ class _Page:
         r = dict(run_state.rows).get(label)
         if r is None or not is_playable(r) or not 0 <= index < len(r.points):
             return
-        if label != run_state.watching:
-            self.watch(label)
-        run_state.point_index = index
+        if label != self.watching:
+            self.watching = label
+            if self.ghost == label:
+                self.ghost = None
+        self.point_index = index
+        self._render(run_state)
         self.play()
 
     def point_chosen(self, index: int) -> None:
-        if self.runs.state.watching is not None:
-            self.watch_point(self.runs.state.watching, index)
+        if self.watching is not None:
+            self.watch_point(self.watching, index)
 
     def dot_clicked(self, dot: int) -> None:
         """A dot was clicked while a pose is watched: play that position with the dish being played."""
         run_state = self.runs.state
         if run_state.video is not None:
             return                              # a video run draws no dots
-        r = dict(run_state.rows).get(run_state.watching)
+        r = dict(run_state.rows).get(self.watching)
         if r is None or not r.points:
             return
-        dish = r.points[min(run_state.point_index, len(r.points) - 1)].dish
+        dish = r.points[min(self.point_index, len(r.points) - 1)].dish
         index = next((i for i, p in enumerate(r.points) if p.dish == dish and self._dot_of(r, p) == dot), None)
         if index is not None:
-            self.watch_point(run_state.watching, index)
+            self.watch_point(self.watching, index)
 
     def ghost_chosen(self, label: str | None) -> None:
-        self.runs.state.ghost = label
-        if self.runs.state.watching is not None:
+        self.ghost = label
+        if self.watching is not None:
             self.play()
 
     def _model(self, cfg: RunConfig) -> SimModel:
@@ -814,10 +959,10 @@ class _Page:
         if run_state.video is not None:
             return self.video.play()
         rows = dict(run_state.rows)
-        r = rows.get(run_state.watching)
+        r = rows.get(self.watching)
         if r is None or run_state.cfg is None or not r.points:
             return
-        index = min(max(run_state.point_index, 0), len(r.points) - 1)
+        index = min(max(self.point_index, 0), len(r.points) - 1)
         point = r.points[index]
         cfg = run_state.cfg
         sim = self._model(cfg)
@@ -832,19 +977,19 @@ class _Page:
         self.view.show_points(positions, [outcomes.get(k, "untested") for k in range(len(positions))])
         self.playback.choices({i: point_label(p, r.points) for i, p in enumerate(r.points)}, index)
         self.playback.variants(None)            # one movement per point: no recorded or adjusted to choose
-        title = f"{run_state.watching}, {point_label(point, r.points)}"
+        title = f"{self.watching}, {point_label(point, r.points)}"
         if not can_play(point):
             self.view.show(sim.frame(idle_posture(sim, run_defaults(cfg))))
             self.playback.nothing(title, point.bite.message, pose_words(r.pose))
             return
         frames = frames_for(sim, point)
         ghost_frames = None
-        ghost = rows.get(run_state.ghost) if run_state.ghost is not None else None
+        ghost = rows.get(self.ghost) if self.ghost is not None else None
         if ghost is not None and index < len(ghost.points) and can_play(ghost.points[index]):
             sim.set_pose(ghost.pose)
             ghost_frames = frames_for(sim, ghost.points[index])
             sim.set_pose(r.pose)
-            title += f", ghost: {run_state.ghost}"
+            title += f", ghost: {self.ghost}"
         times = playback_times(point.bite.curve.T)
         phases = [phase_at(point.bite, float(t)) for t in times]
         scoop = f"{point.bite.scoop_style} scoop" if point.bite.kind == "spoon" and point.bite.scoop_style else ""

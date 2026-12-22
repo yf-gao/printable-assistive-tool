@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from easybite.values import ConfigError, Sourced
+from easybite.values import ConfigError, number
 
 HEIGHT_RANGE_CM = (100.0, 220.0)
 WEIGHT_RANGE_KG = (20.0, 200.0)
@@ -86,24 +86,38 @@ def _check(person: Person) -> None:
         raise ConfigError(f"arm must be 'right' or 'left', got {person.arm!r}")
 
 
-def _fraction(body: dict, key: str) -> float:
-    entry = body.get(key)
-    if not isinstance(entry, Sourced) or isinstance(entry.value, tuple):
-        raise ConfigError(f"body.{key}: missing or not a single number")
-    return entry.value
+# [body] length fractions that must be strictly positive (segment lengths and capsule/sphere radii).
+_POSITIVE_LENGTHS = frozenset({
+    "trunk_length", "shoulder_half_width", "upper_arm", "forearm", "hand_length",
+    "trunk_half_depth", "head_radius", "upper_arm_radius", "forearm_radius",
+})
+# [body] length fractions that must be non-negative (offsets that may be 0).
+_NONNEG_LENGTHS = frozenset({"hip_above_seat", "trunk_side_offset"})
 
 
 def body_dims(person: Person, defaults: dict) -> BodyDims:
     """Segment lengths, masses and centres of mass for ``person``.
 
-    Raises ``ConfigError`` if height, weight or arm is out of range.
+    Raises ``ConfigError`` if height, weight, arm or any ``[body]`` number is
+    invalid or breaks the body geometry invariants.
     """
     _check(person)
-    body = defaults.get("body")
-    if not isinstance(body, dict):
+    if not isinstance(defaults.get("body"), dict):
         raise ConfigError("body: missing section")
     stature_m = person.height_cm / 100.0
-    values = {k: _fraction(body, k) * stature_m for k in _LENGTHS}
-    values |= {k: _fraction(body, k) * person.weight_kg for k in _MASSES}
-    values |= {k: _fraction(body, k) for k in _COMS}
+    values: dict[str, float] = {}
+    for k in _LENGTHS:
+        least = "positive" if k in _POSITIVE_LENGTHS else "zero" if k in _NONNEG_LENGTHS else None
+        values[k] = number(defaults, "body", k, least=least) * stature_m
+    for k in _MASSES:
+        values[k] = number(defaults, "body", k, least="positive") * person.weight_kg
+    for k in _COMS:
+        com = number(defaults, "body", k, least="zero")
+        if com > 1.0:
+            raise ConfigError(f"body.{k} must be at most 1, got {com:g}")
+        values[k] = com
+    if values["trunk_length"] <= values["trunk_half_depth"]:
+        raise ConfigError("body.trunk_length must be greater than body.trunk_half_depth")
+    if values["forearm"] <= values["forearm_radius"]:
+        raise ConfigError("body.forearm must be greater than body.forearm_radius")
     return BodyDims(**values)

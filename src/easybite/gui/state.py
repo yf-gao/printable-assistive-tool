@@ -40,9 +40,10 @@ from __future__ import annotations
 import functools
 import io
 import math
+import os
 import re
-import shutil
 import tempfile
+import uuid
 import tomllib
 import zipfile
 from collections.abc import Sequence
@@ -364,6 +365,17 @@ def uploaded_utensils() -> list[Path]:
     return sorted(p for p in folder.glob("*.stl") if p.with_suffix(".toml").is_file())
 
 
+def _write_atomic(dest: Path, data: bytes) -> None:
+    """Write ``data`` to a sibling temp file and atomically replace ``dest``."""
+    part = dest.with_name(f".{dest.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        part.write_bytes(data)
+        os.replace(part, dest)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+
+
 def _save_upload(filename: str, stl: bytes, description: bytes, folder: Path, check, default_name: str,
                  what: str) -> Path:
     for part, data in (("STL", stl), ("description", description)):
@@ -382,8 +394,8 @@ def _save_upload(filename: str, stl: bytes, description: bytes, folder: Path, ch
         try:
             folder.mkdir(parents=True, exist_ok=True)
             kept = folder / checked.name
-            shutil.copyfile(checked, kept)
-            shutil.copyfile(checked.with_suffix(".toml"), kept.with_suffix(".toml"))
+            _write_atomic(kept.with_suffix(".toml"), description)
+            _write_atomic(kept, stl)
         except OSError as e:
             raise ConfigError(f"{folder}: cannot keep the {what}: {e.strerror or e}") from None
     return kept
@@ -630,9 +642,13 @@ class HolderState:
     notes: dict | None = None               # a video run's holder notes (video.report.holder_notes), else None
 
 
-def can_generate(run: RunState, hs: HolderState) -> bool:
+_UNSET = object()
+
+
+def can_generate(run: RunState, hs: HolderState, watching: object = _UNSET) -> bool:
     """Whether "Generate holder" is offered: a pose is watched, and no run and no generation is in progress."""
-    return run.watching is not None and run.watching in dict(run.rows) and not run.running and not hs.running
+    label = run.watching if watching is _UNSET else watching
+    return label is not None and label in dict(run.rows) and not run.running and not hs.running
 
 
 def holder_words(h: Holder, r: Replay | None) -> list[str]:

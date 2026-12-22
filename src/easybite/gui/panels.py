@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 
-from nicegui import events, ui
+from nicegui import events, run as nicegui_run, ui
 
 from easybite.condition import list_presets, load_condition, save_user_condition
 from easybite.gui.state import (MAX_UPLOAD_BYTES, GuiState, clips_folder, condition_to_save, editable_values,
@@ -82,6 +82,7 @@ class SetupPanel:
         self._edit_numbers: dict[str, ui.number] = {}
         self._holder_numbers: dict[str, ui.number] = {}
         self._sources: dict[str, ui.label] = {}
+        self._holder_sources: dict[str, ui.label] = {}
         self._messages: dict[str, ui.label] = {}
         self._build()
 
@@ -210,7 +211,7 @@ class SetupPanel:
         return {"example": EXAMPLE_BAND, **{str(p): p.stem for p in uploaded_clips()}}
 
     def _render_holder_values(self) -> None:
-        self._holder_numbers = {}
+        self._holder_numbers, self._holder_sources = {}, {}
         try:
             rows = holder_values(self.state)
         except ConfigError as e:
@@ -222,13 +223,13 @@ class SetupPanel:
                     row.label, value=row.value, suffix=row.unit,
                     on_change=lambda e, key=row.key: self._holder_edited(key, e.value)) \
                     .props("dense debounce=300").without_auto_validation().classes("grow").mark(row.key)
-                self._sources[row.key] = ui.label(row.source).classes("text-xs text-grey-7 w-28 text-right")
+                self._holder_sources[row.key] = ui.label(row.source).classes("text-xs text-grey-7 w-28 text-right")
 
     def _holder_edited(self, key: str, value) -> None:
         if self._quiet:
             return
         self.state.holder_edits[key] = value
-        self._sources[key].set_text("user")
+        self._holder_sources[key].set_text("user")
         self._holder_changed()
 
     def show_band(self, fit, notes, prefill: float | None) -> None:
@@ -359,7 +360,8 @@ class SetupPanel:
                 self._show_message(place, f"Each file must be at most {MAX_UPLOAD_BYTES // 1_000_000} MB.")
                 return None
             try:
-                path = save(stls[0].name, await stls[0].read(), await descriptions[0].read(), folder)
+                stl_bytes, desc_bytes = await stls[0].read(), await descriptions[0].read()
+                path = await nicegui_run.io_bound(save, stls[0].name, stl_bytes, desc_bytes, folder)
             except ConfigError as error:
                 self._show_message(place, str(error))
                 return None

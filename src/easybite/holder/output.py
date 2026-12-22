@@ -112,7 +112,7 @@ def holder_report(holder: Holder, replay: Replay | None, video: Mapping | None =
                          "source": "user" if f"holder.{f.name}" in overridden else defaults["holder"][f.name].source}
                 for f in fields(HolderSettings)}
     notices = [NOTICE, STRENGTH, HELPER] + ([FOOD_SAFE] if holder.cfg.utensil in KINDS else [])
-    placement = holder.band.placement
+    placement = holder.band.placement if holder.band is not None else None
     mass_note = (None if holder.mass_g is None or video is not None
                  else f"The movement was solved without the holder's weight ({holder.mass_g:.0f} g).")
     estimated = {"table_estimated": True} if holder.cfg.scene.no_dish else {}
@@ -121,10 +121,13 @@ def holder_report(holder: Holder, replay: Replay | None, video: Mapping | None =
     return _clean({
         "outcome": holder.outcome, "reason": holder.reason, "warnings": list(holder.warnings),
         "pose": holder.pose, "config": saved_config(holder.cfg),
-        "request": {"clip": _clip_name(holder.request.clip), "scale": placement.scale,
-                    "closed_end": placement.closed_end, "toward_fingers_mm": placement.toward_fingers_mm,
+        "request": {"clip": _clip_name(holder.request.clip),
+                    "scale": placement.scale if placement is not None else holder.request.scale,
+                    "closed_end": placement.closed_end if placement is not None else holder.request.closed_end,
+                    "toward_fingers_mm": (placement.toward_fingers_mm if placement is not None
+                                          else holder.request.toward_fingers_mm),
                     "overrides": overridden, "strap_openings": holder.request.strap_openings},
-        "settings": settings, "band_fit": asdict(holder.band.fit),
+        "settings": settings, "band_fit": asdict(holder.band.fit) if holder.band is not None else None,
         "mass_g": holder.mass_g, "mass_note": mass_note, "band_to_seat_mm": holder.band_to_seat_mm,
         "attaches_to": list(holder.attaches_to), "screw_side": holder.screw_side,
         "strap_openings": holder.strap_openings,
@@ -167,14 +170,20 @@ def _readme(report: dict) -> str:
     request = report["request"]
     again = (f"To score it again: easybite score {pose_option(pose)}" if video is None
              else f"To score it again on the track: {video['score_command']}")
+    scale = "default" if request["scale"] is None else f"{request['scale']:g}"
+    position = ("default position" if request["toward_fingers_mm"] is None
+                else f"{request['toward_fingers_mm']:g} mm")
     lines += ["", f"The pose: {pose_words(pose)}.", again,
               f"The utensil: {report['config']['utensil']}. The band: {request['clip']} clip at scale "
-              f"{request['scale']:g}, closed end on the {request['closed_end'].replace('_', ' ')} side, "
-              f"{request['toward_fingers_mm']:g} mm toward the fingers from the palm's centre.",
-              f"The band's fit: {fit['gap_mm']:.1f} mm between the plate and the arm, palm thickness "
-              f"{fit['palm_thickness_mm']:.1f} mm, {fit['inner_length_mm']:.1f} mm inside the closed end, palm "
-              f"breadth {fit['palm_breadth_mm']:.1f} mm, overlap with the model hand {fit['overlap_mm']:.1f} mm, "
-              f"thinnest part {fit['thinnest_mm']:.1f} mm."]
+              f"{scale}, closed end on the {request['closed_end'].replace('_', ' ')} side, "
+              f"{position} toward the fingers from the palm's centre."]
+    if fit is not None:
+        gap = f"{fit['gap_mm']:.1f} mm" if fit["gap_mm"] is not None else "open"
+        lines.append(
+            f"The band's fit: {gap} between the plate and the arm, palm thickness "
+            f"{fit['palm_thickness_mm']:.1f} mm, {fit['inner_length_mm']:.1f} mm inside the closed end, palm "
+            f"breadth {fit['palm_breadth_mm']:.1f} mm, overlap with the model hand {fit['overlap_mm']:.1f} mm, "
+            f"thinnest part {fit['thinnest_mm']:.1f} mm.")
     if report["mass_g"] is not None:
         lines += [f"The holder weighs about {report['mass_g']:.0f} g." if report["mass_note"] is None
                   else f"The holder weighs about {report['mass_g']:.0f} g. {report['mass_note']}"]
@@ -288,21 +297,25 @@ def _stored_conditions(data: Mapping, conditions: tuple[str, ...], folder: Path,
 def _stored_utensil(data: Mapping, name: str, path: Path) -> str:
     """The path of the result's own utensil ``name`` in the user's uploaded utensils folder, once its STL (by SHA-256)
     and description are found to be the ones the result keeps (``utensil_files``)."""
-    found = utensils_folder() / name
-    if not found.is_file():
+    if not isinstance(name, str) or not name or name in (".", "..") or "/" in name or "\\" in name:
+        raise ConfigError(f"{path}: the result's utensil {name!r} is not a file name")
+    base = utensils_folder().resolve()
+    found = (base / name).resolve()
+    if found.parent != base or not found.is_file():
         raise ConfigError(f"the result's utensil {name} is not in your utensils folder ({utensils_folder()}); "
                           f"upload it in the interface first")
     kept = data.get("utensil_files")
-    if not isinstance(kept, Mapping) or not isinstance(kept.get("stl_sha256"), str):
-        raise ConfigError(f"{path}: the result does not keep the SHA-256 of its utensil {name} (utensil_files), so "
-                          f"the utensil in your folder cannot be checked")
+    if (not isinstance(kept, Mapping) or not isinstance(kept.get("stl_sha256"), str)
+            or not isinstance(kept.get("description"), str)):
+        raise ConfigError(f"{path}: the result does not keep the SHA-256 and description of its utensil {name} "
+                          f"(utensil_files), so the utensil in your folder cannot be checked")
     try:
         sha = hashlib.sha256(found.read_bytes()).hexdigest()
         description = found.with_suffix(".toml").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as e:
         raise ConfigError(f"utensil {found}: cannot read its files: {getattr(e, 'strerror', None) or e}") from None
     differs = ("its STL's SHA-256 differs" if sha != kept["stl_sha256"] else
-               "its description differs" if "description" in kept and description != kept["description"] else None)
+               "its description differs" if description != kept["description"] else None)
     if differs:
         raise ConfigError(f"the utensil {name} in your utensils folder is not the one the result was run with "
                           f"({differs}); upload the result's own utensil")

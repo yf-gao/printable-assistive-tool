@@ -146,6 +146,8 @@ class ResultsPanel:
         self._on_watch, self._on_point, self._on_ghost = on_watch, on_point, on_ghost
         self.sort_key, self.descending = _DEFAULT_SORT, False
         self._rows: list = []
+        self._watching: str | None = None
+        self._ghost: str | None = None
         with ui.row().classes("w-full items-center no-wrap gap-2") as self.running:
             self.progress = ui.linear_progress(value=0.0, show_value=False).classes("grow")
             self.progress_text = ui.label().classes("text-sm text-grey-8 whitespace-nowrap")
@@ -231,12 +233,16 @@ class ResultsPanel:
             self.progress_text.set_text(f"{SCORING_VIDEO if run.video is not None else SCORING} · {elapsed} elapsed")
         self.cancel_button.set_visibility(run.kind == "search")
 
-    def render(self, run: RunState, notes: list[str], hs: HolderState | None = None) -> None:
+    def render(self, run: RunState, notes: list[str], hs: HolderState | None = None, *,
+               watching: str | None = None, ghost: str | None = None, _use_page_view: bool = False) -> None:
         """Draw ``run``: its progress, rows, caveat, counts, ghost choice and which downloads are offered.
 
-        ``hs`` is what the page holds of the holder generated for the watched pose.
+        ``hs`` is what the page holds of the holder generated for the watched pose. When ``_use_page_view`` is True,
+        ``watching`` and ``ghost`` come from the page rather than ``run``.
         """
         self._run, self._hs = run, hs if hs is not None else HolderState()
+        self._watching = watching if _use_page_view else run.watching
+        self._ghost = ghost if _use_page_view else run.ghost
         self.tick(run)
         self.show_message(run.message)
         self._rows = list(run.rows)
@@ -244,7 +250,7 @@ class ResultsPanel:
         self.table.set_visibility(bool(run.rows))
         self.table.columns = _columns(run.video is not None)
         self._show_rows()
-        self.table.selected = [row for row in self.table.rows if row["label"] == run.watching]
+        self.table.selected = [row for row in self.table.rows if row["label"] == self._watching]
         self.table.update()
         self.notes.set_text(" ".join(notes))
         self.notes.set_visibility(bool(notes) and bool(run.rows))
@@ -278,13 +284,14 @@ class ResultsPanel:
 
     def _render_actions(self, run: RunState) -> None:
         results = dict(run.rows)
-        watched = results.get(run.watching) if run.watching is not None else None
+        watching, ghost = self._watching, self._ghost
+        watched = results.get(watching) if watching is not None else None
         video = run.video is not None
-        others = [] if video else [label for label, r in run.rows if label != run.watching and is_playable(r)]
+        others = [] if video else [label for label, r in run.rows if label != watching and is_playable(r)]
         self._quiet = True
         try:
-            self.ghost_menu.set_options(others, value=run.ghost if run.ghost in others else None)
-            self.ghost_box.value = run.ghost in others
+            self.ghost_menu.set_options(others, value=ghost if ghost in others else None)
+            self.ghost_box.value = ghost in others
         finally:
             self._quiet = False
         self.actions.set_visibility(bool(run.rows))
@@ -296,10 +303,10 @@ class ResultsPanel:
         self.export_button.set_enabled(watched is not None and watched.status == "feasible" and not run.running
                                        and not hs.running)
         self.save_button.set_enabled(bool(run.rows) and not run.running)
-        label = run.watching if watched is not None and watched.status == "feasible" else None
+        label = watching if watched is not None and watched.status == "feasible" else None
         self.export_button.set_text(f"{EXPORT} for {label}" if label else EXPORT)
-        self.generate_button.set_enabled(can_generate(run, hs))
-        self.generate_button.set_text(GENERATING if hs.running else f"{GENERATE} for {run.watching}" if watched is not None
+        self.generate_button.set_enabled(can_generate(run, hs, watching=watching))
+        self.generate_button.set_text(GENERATING if hs.running else f"{GENERATE} for {watching}" if watched is not None
                                       else GENERATE)
         built = hs.holder is not None and hs.holder.outcome == "built" and hs.result is watched and not hs.running
         self.download_holder_button.set_enabled(built and not run.running)

@@ -113,8 +113,20 @@ class ConstraintValue:
 
 # --- numbers from [bite] --------------------------------------------------------------------
 
+# Largest angle tolerance allowed so tolerance + ANGLE_SCALE_RAD does not cross 180° and invert _angle_form.
+_MAX_ANGLE_TOLERANCE_DEG = 180.0 - math.degrees(ANGLE_SCALE_RAD)
+
+
 def _bite(defaults: dict, key: str, least: Literal["any", "zero", "positive"] = "positive") -> float:
     return number(defaults, "bite", key, least=None if least == "any" else least)
+
+
+def _angle_tolerance(defaults: dict, key: str) -> float:
+    """An angle tolerance in degrees from ``[bite]``, checked to stay within (0, 175°]."""
+    deg = _bite(defaults, key)
+    if deg > _MAX_ANGLE_TOLERANCE_DEG:
+        raise ConfigError(f"bite.{key} must be at most {_MAX_ANGLE_TOLERANCE_DEG:g} degrees, got {deg:g}")
+    return deg
 
 
 def _press_fraction(defaults: dict) -> float:
@@ -138,12 +150,12 @@ def timeline(kind: Literal["spoon", "fork"], style: ScoopStyle | None, defaults:
         if style not in STYLES:
             raise ValueError(f"a spoon's scoop style is one of {', '.join(STYLES)}, got {style!r}")
         load, load_s = "stroke", _bite(defaults, "stroke_s")
-        up = _bite(defaults, "spoon_level_tolerance_deg")
+        up = _angle_tolerance(defaults, "spoon_level_tolerance_deg")
     elif kind == "fork":
         if style is not None:
             raise ValueError(f"a fork has no scoop style, got {style!r}")
         load, load_s = "press", _bite(defaults, "press_s")
-        up = _bite(defaults, "fork_carry_tolerance_deg")
+        up = _angle_tolerance(defaults, "fork_carry_tolerance_deg")
     else:
         raise ValueError(f"the utensil kind is one of {', '.join(KINDS)}, got {kind!r}")
     rows = (("reach_in", "load", _bite(defaults, "reach_in_s"), None, False),
@@ -192,6 +204,9 @@ def _distance(a, b, tolerance: float):
 
 
 def _angle_form(cos_between, tolerance: float):
+    if not (0.0 < tolerance <= math.pi - ANGLE_SCALE_RAD + 1e-12):
+        raise ConfigError(f"angle tolerance must be in (0, {_MAX_ANGLE_TOLERANCE_DEG:g}] degrees, "
+                          f"got {math.degrees(tolerance):g}")
     return (math.cos(tolerance) - cos_between) / (math.cos(tolerance) - math.cos(tolerance + ANGLE_SCALE_RAD))
 
 
@@ -278,14 +293,14 @@ def _rules(sym: SymModel, tl: Timeline, inst: _Instant, s, q, choice, p, default
         out.append(("stroke_position", "task", "working_end",
                     _distance(tip, position, _bite(defaults, "stroke_position_tolerance_mm") / 1000.0)))
         out.append(("stroke_tilt", "task", "utensil",
-                    _turn(axes, target, math.radians(_bite(defaults, "scoop_tilt_tolerance_deg")))))
+                    _turn(axes, target, math.radians(_angle_tolerance(defaults, "scoop_tilt_tolerance_deg")))))
     elif inst.on_path:
         position = _press_path(s, fields["dish_centre"], defaults)
         out.append(("press_position", "task", "working_end",
                     _distance(tip, position, _bite(defaults, "press_position_tolerance_mm") / 1000.0)))
         press = cs.mtimes(axes, cs.DM(sym.press_direction))      # press_direction is in the working end's axes
         out.append(("press_direction", "task", "utensil",
-                    _angle(press, -_UP, math.radians(_bite(defaults, "fork_press_tolerance_deg")))))
+                    _angle(press, -_UP, math.radians(_angle_tolerance(defaults, "fork_press_tolerance_deg")))))
 
     if seg.up_tolerance_deg is not None:
         out.append(("up", "task", "utensil", _angle(axes[:, 2], _UP, math.radians(seg.up_tolerance_deg))))
@@ -295,7 +310,7 @@ def _rules(sym: SymModel, tl: Timeline, inst: _Instant, s, q, choice, p, default
         out.append(("mouth_position", "task", "working_end",
                     _distance(tip, mouth, _bite(defaults, "position_tolerance_mm") / 1000.0)))
         out.append(("mouth_cone", "task", "utensil",
-                    _angle(forward, -axes[:, 0], math.radians(_bite(defaults, "mouth_cone_half_angle_deg")))))
+                    _angle(forward, -axes[:, 0], math.radians(_angle_tolerance(defaults, "mouth_cone_half_angle_deg")))))
 
     torque = sym.holding_torque(q, p, _force(tl, inst, choice, defaults), seg.food_on)
     for i, joint in enumerate(JOINTS):

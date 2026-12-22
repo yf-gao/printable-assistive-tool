@@ -43,7 +43,7 @@ from dataclasses import dataclass
 import numpy as np
 import trimesh
 
-from easybite.values import ConfigError, Sourced
+from easybite.values import ConfigError, Sourced, number
 
 FINGERS: tuple[str, ...] = ("index", "middle", "ring", "little")
 FINGER_SEGMENTS: tuple[str, ...] = ("proximal", "middle", "distal")
@@ -159,19 +159,43 @@ def _chain(prefix: str, names, start: np.ndarray, axis: np.ndarray, lengths, ben
     return capsules
 
 
+def _segment_fractions(hand_table: Mapping, key: str, expected: int) -> tuple[float, ...]:
+    entry = hand_table.get(key)
+    if not isinstance(entry, Sourced) or not isinstance(entry.value, tuple) or len(entry.value) != expected:
+        raise ConfigError(f"hand.{key}: expected {expected} positive numbers")
+    out = []
+    for raw in entry.value:
+        if isinstance(raw, bool) or not isinstance(raw, numbers.Real) or not math.isfinite(raw) or raw <= 0:
+            raise ConfigError(f"hand.{key}: segment fractions must be positive finite numbers, got {entry.value!r}")
+        out.append(float(raw))
+    return tuple(out)
+
+
 def hand_shape(hand_length_m: float, posture: str | Mapping, defaults: dict) -> HandShape:
     """The hand of a person with this hand length, in the given finger posture."""
     if (isinstance(hand_length_m, bool) or not isinstance(hand_length_m, numbers.Real)
             or not math.isfinite(hand_length_m) or hand_length_m <= 0):
         raise ConfigError(f"hand length must be a positive number of metres, got {hand_length_m!r}")
     per_finger, thumb = _posture(posture, defaults)
-    h = defaults["hand"]
+    h = defaults.get("hand")
+    if not isinstance(h, Mapping):
+        raise ConfigError("hand: missing section")
     HL = float(hand_length_m)
-    length = h["palm_length"].value * HL
-    breadth = h["palm_breadth"].value * HL
-    thickness = h["palm_thickness"].value * HL
-    radius = h["finger_radius"].value * HL
-    spacing = h["finger_spacing"].value * HL
+    length = number(defaults, "hand", "palm_length", least="positive") * HL
+    breadth = number(defaults, "hand", "palm_breadth", least="positive") * HL
+    thickness = number(defaults, "hand", "palm_thickness", least="positive") * HL
+    radius = number(defaults, "hand", "finger_radius", least="positive") * HL
+    spacing = number(defaults, "hand", "finger_spacing", least="positive") * HL
+    thumb_distal = number(defaults, "hand", "thumb_base_distal", least="zero") * HL
+    hand_com = number(defaults, "body", "hand_com", least="zero")
+    if hand_com > 1.0:
+        raise ConfigError(f"body.hand_com must be at most 1, got {hand_com:g}")
+    if length <= 2 * radius:
+        raise ConfigError("hand.palm_length must be greater than twice hand.finger_radius")
+    if breadth <= 2 * radius:
+        raise ConfigError("hand.palm_breadth must be greater than twice hand.finger_radius")
+    if thickness <= 2 * radius:
+        raise ConfigError("hand.palm_thickness must be greater than twice hand.finger_radius")
 
     sx, sz = length / 2 - radius, breadth / 2 - radius
     spheres = [(x, y, z) for x in (-sx, sx) for y in (-thickness + radius, -radius) for z in (-sz, sz)]
@@ -181,18 +205,18 @@ def hand_shape(hand_length_m: float, posture: str | Mapping, defaults: dict) -> 
     capsules: list[HandCapsule] = []
     for i, finger in enumerate(FINGERS):
         base = np.array([length / 2, mid, (1.5 - i) * spacing])
-        lengths = [f * HL for f in h[finger].value]
+        lengths = [f * HL for f in _segment_fractions(h, finger, len(FINGER_SEGMENTS))]
         capsules += _chain(finger, FINGER_SEGMENTS, base, x_axis, lengths, per_finger[finger], radius)
 
     abduction, flexion, mcp, ip = thumb
     a = math.radians(abduction)
     thumb_axis = np.array([math.cos(a), 0.0, math.sin(a)])
-    thumb_base = np.array([-length / 2 + h["thumb_base_distal"].value * HL, mid, breadth / 2])
-    thumb_lengths = [f * HL for f in h["thumb"].value]
+    thumb_base = np.array([-length / 2 + thumb_distal, mid, breadth / 2])
+    thumb_lengths = [f * HL for f in _segment_fractions(h, "thumb", len(THUMB_SEGMENTS))]
     capsules += _chain("thumb", THUMB_SEGMENTS, thumb_base, thumb_axis, thumb_lengths, (flexion, mcp, ip), radius)
 
     wrist = np.array([-length / 2, mid, 0.0])
-    com = wrist + np.array([defaults["body"]["hand_com"].value * HL, 0.0, 0.0])
+    com = wrist + np.array([hand_com * HL, 0.0, 0.0])
     return HandShape(palm_spheres=_readonly(spheres), palm_sphere_radius=radius, capsules=capsules,
                      wrist_in_palm=_readonly(wrist), com_in_palm=_readonly(com))
 

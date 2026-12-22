@@ -131,6 +131,9 @@ def check_screw_settings(s: HolderSettings) -> None:
         raise ConfigError(f"holder.screw_pitch_mm: a pitch of {s.screw_pitch_mm:g} mm cuts a thread "
                           f"{_DEPTH_RATIO * s.screw_pitch_mm:g} mm deep, as deep as the screw's radius "
                           f"({s.screw_diameter_mm / 2:g} mm); use a finer pitch or a thicker screw")
+    if s.thread_clearance_mm >= _DEPTH_RATIO * s.screw_pitch_mm:
+        raise ConfigError(f"holder.thread_clearance_mm: {s.thread_clearance_mm:g} mm is at least the thread depth "
+                          f"({_DEPTH_RATIO * s.screw_pitch_mm:g} mm), so the threads would not engage")
     if s.knob_diameter_mm <= s.screw_diameter_mm + 2 * s.thread_clearance_mm:
         raise ConfigError(f"holder.knob_diameter_mm: the knob ({s.knob_diameter_mm:g} mm) must be wider than the "
                           f"screw and its hole ({s.screw_diameter_mm + 2 * s.thread_clearance_mm:g} mm)")
@@ -159,8 +162,9 @@ def screw_parts(pocket: Pocket, settings: HolderSettings) -> ScrewParts:
         return solid.transform(placement[:3])
 
     radius = s.screw_diameter_mm / 2
-    # z = 0 is the boss's outer face; the boss runs from there toward the handle, to just inside the block's wall.
-    boss = placed(_cylinder(radius + s.wall_mm, 0.0, s.boss_length_mm + _EMBED_MM, _BOSS_SEGMENTS))
+    # z = 0 is the boss's outer face; the boss keeps a full wall_mm outside the threaded hole's major diameter and
+    # runs all the way to the handle's pressed face so the hole never breaks out of a narrow handle's side walls.
+    boss = placed(_cylinder(radius + s.thread_clearance_mm + s.wall_mm, 0.0, to_boss_face, _BOSS_SEGMENTS))
 
     # The hole starts one pitch outside the boss's outer face (whole pitches keep the thread's phase) and ends
     # exactly on the handle's pressed face plane: it only has to pass the screw side's wall, and must not cut

@@ -116,47 +116,48 @@ def _palm_dimensions(sim: SimModel) -> tuple[float, float]:
     return mm(extent[1]), mm(extent[2])
 
 
-_BODY_SAMPLES = 200_000
-_PROBE = np.array([0.31, 0.52, 0.79]) / np.linalg.norm([0.31, 0.52, 0.79])    # off every mesh axis and edge
+_BODY_SAMPLES = 20_000
+_DEPTH_POINTS = 2000
+_PIECE_MM3 = 1e-3                    # intersections smaller than this are numerical dust, not overlap
 _TOUCH_MM = 0.05                     # the closed end may overlap the palm by this much, and is moved by this precision
 _CLOSED_END_REACH_MM = 30.0          # least bound on how far the closed end may be moved off the palm's edge
 
 
 class _Body:
-    """A closed mesh (mm) that vertices can be tested against: how deep each lies inside it."""
+    """A closed mesh (mm) that solids can be measured into: the greatest depth of their intersection."""
 
-    def __init__(self, mesh_mm: trimesh.Trimesh) -> None:
+    def __init__(self, mesh_mm: trimesh.Trimesh, manifold: m3.Manifold | None = None) -> None:
         self.mesh = mesh_mm
-        self.manifold = to_manifold(mesh_mm)
-        # Distance to the nearest of many surface samples is never less than the distance to the surface: an upper
-        # bound, tight to the samples' spacing, that orders the candidates, so the exact (all-triangle) distance is
-        # only worked out until no vertex can beat it.
-        samples, _ = trimesh.sample.sample_surface(mesh_mm, _BODY_SAMPLES, seed=0)
+        self.manifold = to_manifold(mesh_mm) if manifold is None else manifold
+        # Distance to the triangle holding the nearest surface sample is never less than the exact distance to the
+        # mesh (and is exact on flat faces): a tight upper bound that orders the candidates so the all-nearby-triangle
+        # check stops after a handful of points.
+        samples, self._sample_faces = trimesh.sample.sample_surface(mesh_mm, _BODY_SAMPLES, seed=0)
         self.samples = cKDTree(samples)
+        self._triangles = mesh_mm.triangles
+        self._centers = self._triangles.mean(axis=1)
+        self._radii = np.linalg.norm(self._triangles - self._centers[:, None, :], axis=2).max(axis=1)
 
     def depth(self, solid: m3.Manifold) -> float:
-        """The deepest a vertex of ``solid`` lies inside this body (its distance to the surface), or 0.
-
-        A vertex is inside when the first surface a ray from it meets is one it leaves. The depth is the exact
-        distance to the nearest triangle (``trimesh.proximity.signed_distance`` would need ``rtree``, which is not
-        a dependency).
+        """How deep ``solid`` reaches into this body: the greatest distance to the body's surface over the surface
+        of their common part (its vertices and ``_DEPTH_POINTS`` points sampled on it), or 0 when they do not meet.
         """
-        inside = []
-        for v in np.asarray(to_trimesh(solid).vertices):
-            hits = self.manifold.ray_cast(tuple(v), tuple(v + _PROBE * 1000.0))
-            if hits and float(np.dot(hits[0].normal, _PROBE)) > 0:
-                inside.append(v)
-        if not inside:
+        common = self.manifold ^ solid
+        if common.volume() <= _PIECE_MM3:
             return 0.0
-        inside = np.array(inside)
-        bound, _ = self.samples.query(inside)
-        triangles = self.mesh.triangles
+        points = np.vstack([np.asarray(to_trimesh(common).vertices), surface_points(common, _DEPTH_POINTS)[0]])
+        _, idx = self.samples.query(points)
+        nearest_on_tri = trimesh.triangles.closest_point(self._triangles[self._sample_faces[idx]], points)
+        bound = np.linalg.norm(nearest_on_tri - points, axis=1)
         depth = 0.0
         for i in np.argsort(-bound):
-            if bound[i] <= depth:
+            if bound[i] <= depth + 1e-9:
                 break
-            nearest = trimesh.triangles.closest_point(triangles, np.broadcast_to(inside[i], (len(triangles), 3)))
-            depth = max(depth, float(np.linalg.norm(nearest - inside[i], axis=1).min()))
+            p = points[i]
+            near = np.linalg.norm(self._centers - p, axis=1) <= bound[i] + self._radii + 1e-9
+            local = self._triangles[near]
+            nearest = trimesh.triangles.closest_point(local, np.broadcast_to(p, (len(local), 3)))
+            depth = max(depth, float(np.linalg.norm(nearest - p, axis=1).min()))
         return depth
 
 
@@ -225,6 +226,11 @@ def place_band(clip: Clip, placement: BandPlacement, sim: SimModel, settings: Ho
 
     band = turned(clip.band)
     inside = _first_hit(band, np.array([0.0, -thickness_mm / 2, 0.0]), np.array([0.0, 0.0, side]))
+    if inside is None:
+        # At small scales the band's opening is narrower than the hand's thickness: shoot across its closed end's own
+        # mid-height instead of missing below it.
+        cb = turned(clip.parts["closed_end"]).bounding_box()
+        inside = _first_hit(band, np.array([0.0, (cb[1] + cb[4]) / 2, 0.0]), np.array([0.0, 0.0, side]))
     if inside is None:
         raise ConfigError("the band has no closed end in its centre plane: nothing to put against the palm's edge")
     shift = (placement.toward_fingers_mm, 0.0, side * breadth_mm / 2 - inside[2])

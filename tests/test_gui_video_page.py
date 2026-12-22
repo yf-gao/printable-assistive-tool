@@ -445,7 +445,7 @@ async def test_a_pose_through_the_hand_is_shown_without_numbers(user, pages, syn
     assert state.watching is None and not page.playback.playing
     assert not page.playback.variant.visible and not page.playback.points.visible
     # Were it watched, it shows why there is nothing to play, and no switch or tested-point menu.
-    state.watching = YOUR_POSE
+    page.watching = YOUR_POSE
     with user:
         page.play()
     assert page.playback.caption.text == YOUR_POSE
@@ -453,7 +453,7 @@ async def test_a_pose_through_the_hand_is_shown_without_numbers(user, pages, syn
     assert not page.playback.play_button.enabled and not page.playback.playing
     assert not page.playback.variant.visible and not page.playback.points.visible
     assert page.playback.pose_line.text == f"Pose (palm frame): {pose_words(r.pose)}"
-    state.watching = None
+    page.watching = None
     click(user, "Save report")
     await until(lambda: len(downloaded_names) == 3, what="three downloads")
     assert downloaded_names == ["result.json", "report.html", "track.json"]
@@ -946,7 +946,7 @@ async def test_a_rejected_poses_holder_is_refused_and_says_there_was_no_replay(u
     assert replay_ is None and notes["replay_line"] == REJECTED_NO_REPLAY and notes["replayed_on"] is None
     assert notes["status"] == "rejected" and notes["reason"] == r.reason
     assert holder.outcome == "refused" and holder.reason == r.reason and mesh is None
-    state.watching = YOUR_POSE                      # were it watched; the server's run state, so put back below
+    page.watching = YOUR_POSE
     try:
         page.hs, page._generated = HolderState(YOUR_POSE, holder, None, False, r, "", notes), mesh
         with user:
@@ -961,7 +961,7 @@ async def test_a_rejected_poses_holder_is_refused_and_says_there_was_no_replay(u
         with pytest.raises(ConfigError, match="generate a holder for the watched pose"):
             await page._holder_files()
     finally:
-        state.watching = None
+        page.watching = None
 
 
 async def test_generating_does_not_disturb_the_run_or_the_view(user, pages, synthetic_track_file, monkeypatch):

@@ -176,6 +176,34 @@ def _turn(before: np.ndarray, after: np.ndarray, box_before, box_after,
     return roll, math.degrees(math.atan2(shift[1], focal_px)), math.degrees(math.atan2(shift[0], focal_px))
 
 
+class DriftTracker:
+    """Streaming camera-drift accumulator keeping only the previous frame (O(1) memory)."""
+
+    def __init__(self, focal_factor: float | None = None) -> None:
+        self._factor = (number(load_defaults(), "video", "drift_focal_factor", least="positive")
+                        if focal_factor is None else float(focal_factor))
+        self._previous: np.ndarray | None = None
+        self._prev_box: np.ndarray | None = None
+        self._total = np.zeros(3, dtype=float)
+        self._lo = np.zeros(3, dtype=float)
+        self._hi = np.zeros(3, dtype=float)
+
+    def update(self, frame: np.ndarray, box: np.ndarray | None) -> None:
+        grey = _grey(frame)
+        if self._previous is not None:
+            turn = _turn(self._previous, grey, self._prev_box, box, self._factor * grey.shape[0])
+            if turn is not None:
+                self._total = self._total + np.asarray(turn, dtype=float)
+                self._lo = np.minimum(self._lo, self._total)
+                self._hi = np.maximum(self._hi, self._total)
+        self._previous = grey
+        self._prev_box = box
+
+    def result(self) -> dict[str, float]:
+        ranges = self._hi - self._lo
+        return {"roll": float(ranges[0]), "tilt": float(ranges[1]), "pan": float(ranges[2])}
+
+
 def camera_drift(frames: Sequence[np.ndarray], boxes: Sequence[np.ndarray | None]) -> dict[str, float]:
     """{"roll", "tilt", "pan"}: the range over the clip of the camera's turn, in degrees (see the module's notes).
 
@@ -183,15 +211,7 @@ def camera_drift(frames: Sequence[np.ndarray], boxes: Sequence[np.ndarray | None
     """
     if len(frames) != len(boxes):
         raise ValueError(f"one box per frame: {len(frames)} frames, {len(boxes)} boxes")
-    factor = number(load_defaults(), "video", "drift_focal_factor", least="positive")
-    totals = np.zeros((max(len(frames), 1), 3))
-    previous = None
-    for i, frame in enumerate(frames):
-        grey = _grey(frame)
-        turn = None if previous is None else _turn(previous, grey, boxes[i - 1], boxes[i],
-                                                  factor * grey.shape[0])
-        if i > 0:
-            totals[i] = totals[i - 1] + (turn if turn is not None else 0.0)
-        previous = grey
-    ranges = totals.max(axis=0) - totals.min(axis=0)
-    return {"roll": float(ranges[0]), "tilt": float(ranges[1]), "pan": float(ranges[2])}
+    tracker = DriftTracker()
+    for frame, box in zip(frames, boxes):
+        tracker.update(frame, box)
+    return tracker.result()

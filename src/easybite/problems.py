@@ -263,7 +263,7 @@ class StageB:
         """The slot parameters, and each slot's basis row (n_slots x n)."""
         if len(slots) > self.n_slots:
             raise ValueError(f"stage B has {self.n_slots} collision slots, {len(slots)} were given")
-        unused = Slot(0.0, (0.0,) * len(SLOT_PAIRS))
+        unused = Slot(0.0, (SLOT_OFF_M,) * len(SLOT_PAIRS))
         filled = [*slots, *[unused] * (self.n_slots - len(slots))]
         rows = basis(self.tl.T, self.n, np.array([s.t for s in filled])) if filled else np.zeros((0, self.n))
         vector = np.concatenate([np.concatenate([row, s.extras]) for row, s in zip(rows, filled)]) if filled \

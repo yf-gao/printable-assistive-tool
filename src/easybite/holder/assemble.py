@@ -304,14 +304,25 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         known["attaches_to"] = tuple(name for name in PARTS if _meets(band.parts[name], ball))
         known["footprint_centre"] = centre
 
-        # 3b. The strap openings give way to the pocket and the screw's boss: none are cut if those meet their room.
+        # 3b. The strap openings give way to the pocket, screw and utensil path: none are cut if those meet the
+        # strap's room or if cutting the openings alongside the utensil path would split or thin the band.
         pocket_side = (chosen.block + chosen.boss) - skin
-        if not straps.room.is_empty() and _meets(pocket_side, straps.room):
-            straps = StrapOpenings(m3.Manifold(), m3.Manifold(), 0, straps.band_width_mm, False)
-            strap_notes.append(STRAP_IN_THE_WAY)
+        cut = chosen.way_in + chosen.knob_room
+        hole = _move(chosen.parts.hole, T)
+        if not straps.room.is_empty():
+            in_way = _meets(pocket_side + cut, straps.room)
+            if not in_way and not straps.openings.is_empty():
+                plain_cut = band_cut(band.solid, cut + hole)
+                if not plain_cut.in_two and (plain_cut.thinnest_mm is None
+                                             or plain_cut.thinnest_mm >= s.wall_mm - WALL_TOLERANCE_MM):
+                    with_straps = band_cut(band.solid - straps.openings, cut + hole)
+                    in_way = with_straps.in_two or (
+                        with_straps.thinnest_mm is not None and with_straps.thinnest_mm < s.wall_mm - WALL_TOLERANCE_MM)
+            if in_way:
+                straps = StrapOpenings(m3.Manifold(), m3.Manifold(), 0, straps.band_width_mm, False)
+                strap_notes.append(STRAP_IN_THE_WAY)
 
         # 4–5. The bridge and the holder for the right arm.
-        cut = chosen.way_in + chosen.knob_room
         bridge = _bridge(chosen.block, footprint, chosen.boss, skin, ball, cut + straps.room)
         right_solid = m3.Manifold.batch_boolean([band.solid, pocket_side, bridge], m3.OpType.Add) - cut
         if right_solid.status() != m3.Error.NoError:
@@ -321,13 +332,14 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
         def refused(reason: str) -> Holder:
             return result("refused", reason, right_solid=right_solid)
 
-        cut_band = band_cut(band.solid, cut + _move(chosen.parts.hole, T))
+        cut_band = band_cut(band.solid, cut + hole)
         if cut_band.in_two:
             return refused(BAND_CUT_IN_TWO)
         if cut_band.thinnest_mm is not None and cut_band.thinnest_mm < s.wall_mm - WALL_TOLERANCE_MM:
             return refused(BAND_TOO_THIN.format(t=cut_band.thinnest_mm, wall=s.wall_mm))
         wall = pocket_wall(right_solid, chosen.pocket.way_in, T, chosen.pocket.mouth_x,
-                           chosen.pocket.pressed_point, chosen.pocket.axes[:, 2], s.screw_diameter_mm, s.wall_mm,
+                           chosen.pocket.pressed_point, chosen.pocket.side * chosen.pocket.axes[:, 2],
+                           s.screw_diameter_mm, s.wall_mm,
                            lambda: keep_out(sim, s.skin_clearance_mm + NEAR_HAND_MM))
         if wall is not None:
             return refused(NO_ROOM_FOR_POCKET.format(t=wall, wall=s.wall_mm))
@@ -341,7 +353,13 @@ def generate_holder(cfg: RunConfig, pose: Pose, request: HolderRequest = HolderR
             return refused(BRIDGE_IN_HAND.format(d=into_hand, o=band.fit.overlap_mm))
 
         # 7. The strap openings, then the thread, cut last: after the mirror for a left arm, from a right-handed thread.
-        right_solid = right_solid - straps.openings
+        if not straps.openings.is_empty():
+            with_openings = right_solid - straps.openings
+            if with_openings.status() != m3.Error.NoError or len(with_openings.decompose()) != 1:
+                straps = StrapOpenings(m3.Manifold(), m3.Manifold(), 0, straps.band_width_mm, False)
+                strap_notes.append(STRAP_IN_THE_WAY)
+            else:
+                right_solid = with_openings
         solid = right_solid.mirror((0.0, 0.0, 1.0)) if left else right_solid
         solid = solid - chosen.parts.hole_at(known["thread_placement"])
         test_piece = pocket_test_piece(chosen.pocket, chosen.parts)
