@@ -40,7 +40,9 @@ It does:
 - generate a printable holder for a pose: a palm clip with a pocket that
   holds the utensil's handle at exactly that pose, and a printed screw
   (see "Make a holder" below), and replay the solved bite with the holder
-  attached to see whether it hits the dish, the table or the body.
+  attached to see whether it hits the dish, the table or the body;
+- build that holder on a 3D mesh of the person's own hand, with a band
+  shaped to it.
 
 It does not:
 
@@ -284,6 +286,56 @@ of the project's owner, a palm clip by another designer, are **not shipped
 with easybite** and are kept out of the repository until the licence of that
 design has been checked.
 
+**Your own hand.** Without a hand of your own, the holder is built on the
+model hand: simple rounded pieces sized from the person's height. You can
+give a 3D mesh of the real hand instead, from a phone scanning app or from a
+photo-to-3D tool such as Meshy. The band is then shaped to that hand (or a
+clip is put on it), and the pocket, the bridge and the checks keep clear of
+the real palm, thumb and fingers. The mesh is an `.stl`, `.obj` or `.glb`
+file of at most 20 MB that shows the palm *and* the back of the hand, with
+the thumb and the fingers clear of the palm. It may be turned any way, end
+openly at the wrist, and have small holes and loose specks. A photo tool may
+send your pictures to its own servers; easybite sends the mesh nowhere.
+
+In the interface, under **Holder**, click **+ add** beside **Hand**:
+
+1. Choose the file and say whether it is a right or a left hand. The hand is
+   lined up by its shape and drawn with three arrows: green points out of the
+   palm, red toward the fingers, blue toward the thumb. An orange ring shows
+   where the band will sit.
+2. **Check the arrows.** The shape alone can be read the wrong way round. If
+   green comes out of the back of the hand, press **Flip palm / back**; if
+   red points to the wrist, press **Reverse wrist / fingers**; if blue points
+   away from the thumb, the other side (right or left) is the right one. If
+   the arrows are crooked, press **Pick 2 points on palm** and click the
+   palm's centre, then a point toward the middle finger. **Reset to auto**
+   goes back to the first guess.
+3. **Give the size.** A scan with a real size can use the unit of its file
+   (**Use file units**: mm, cm, m or inch). A mesh from a photo has no real
+   size: choose **Scale to palm breadth**, and measure across the palm with a
+   ruler where the ring is, without the thumb. Either way, compare the
+   **measured palm breadth** and **thickness** with the real hand. If the
+   thickness is wrong, which is common for a mesh made from photos, type the
+   real one: the mesh is then stretched along that direction only.
+4. **Save hand** keeps it in your own easybite folder, and it is in the
+   **Hand** list from then on. A mesh of a hand is personal data: it stays on
+   this computer, and reports name the file only, never its folder.
+
+With your own hand chosen, **Clip** starts at **contoured to hand**: a band
+25 mm wide and 3.5 mm thick, open on one side, 0.5 mm off the skin and
+smooth inside, so that it slides on from the side. It takes no scale factor,
+because it is made to size. The example band and your own clips can still be
+chosen; they are then scaled and checked on your hand.
+
+The movement is still solved with the model hand, and the pose is not moved
+to suit yours. So a pose that builds on the model hand can be refused on a
+real one, most often because the utensil passes through the band: a hollow
+palm holds the band a few millimetres higher than the flat model palm does.
+Then score a pose a few millimetres further out of the palm. If the message
+says there is no continuous palm cross-section at the band's position, the
+hand is too small for the default 35 mm: lower **Band position toward
+fingers**. Nothing here has been printed and worn on a real hand yet.
+
 **Strap openings.** So that a hook-and-loop strap can hold the clip on the
 hand, the generator cuts an opening through the plate and one through the
 arm, near each one's free end: 18 mm across the band and 3 mm along it, for
@@ -309,7 +361,8 @@ says how many were cut (2, or 0 if none were).
 interface and the command line suggest the one that makes the clip suit the
 model hand's length (1.00 for the example band on the default hand); leaving
 the field empty uses that. A factor outside 0.5 to 2.0, or text, is refused
-with the limits named, and nothing is built.
+with the limits named, and nothing is built. On a hand of your own, the
+suggested factor suits its palm; a band contoured to the hand has none.
 
 **The band's place.** The band sits 35 mm from the palm's centre toward the
 fingers by default (`holder.band_toward_fingers_mm`; at 25 mm the model's
@@ -331,8 +384,8 @@ compared with the palm's breadth. A gap smaller than the palm means the
 clip must spring open to go on; a larger one, that it hangs loose. The
 band's own warnings appear under the line (below).
 
-**In the interface**, under **Holder** in the setup column, choose the clip
-(or add yours with "+ add"), type a scale factor, choose the closed end's
+**In the interface**, under **Holder** in the setup column, choose the hand
+and the clip (or add yours with "+ add"), type a scale factor, choose the closed end's
 side and the band's position; "edit holder settings" changes the pocket and
 screw numbers (clearance, wall, screw size and the rest, each with its
 source). Score a pose and watch it (a row of the results table), then press
@@ -359,6 +412,7 @@ stand-in 0.5 mm from the rim.
 ```
 uv run easybite holder --pose 60,36.5,37.7,67.1,-49.7,-23.7 --out my-holder
 uv run easybite holder --result my-result/result.json --label "your pose" --out my-holder
+uv run easybite holder --result my-result/result.json --label "your pose" --hand ~/.config/easybite/hands/my-hand.stl --out my-holder
 uv run easybite pocket-test --out my-test
 ```
 
@@ -371,8 +425,13 @@ files the result keeps: a condition of your own is read from the text saved
 in the result (so editing it since changes nothing), and a utensil of your
 own is taken from your uploaded utensils folder only if it is the same file
 (its SHA-256 and description are checked; otherwise it stops with a message
-naming the utensil). The
-third writes the pocket test piece, the screw and the utensil, with no
+naming the utensil). The third builds the same on a hand of your own: a hand
+saved in the interface, or any `.stl`, `.obj` or `.glb` with a description
+beside it ([docs/files.md](docs/files.md), "The hand description"). With
+`--hand` the band is contoured to the hand unless `--clip example` or
+`--clip my-clip.stl` names another; `--clip contoured` without `--hand`, or
+with `--scale`, is a mistake (exit code 2). The
+fourth writes the pocket test piece, the screw and the utensil, with no
 pose, to **print first**: if the utensil goes into the test piece and the
 screw holds it against a pull by hand, the pocket's clearance is right; if
 not, change `holder.clearance_mm` (or the thread's) and print again. Only a
@@ -425,6 +484,10 @@ for the meshes' facets) is refused. Pose A with the example band at scale
 1.25 is one: the band barely touches the model hand there, but the bridge
 reaches 1.1 mm into it.
 
+On a hand of your own, "the model hand" above is that hand, and a flat plate
+rests on the palm's highest skin under it. The model's forearm is added
+behind a mesh that ends at the wrist.
+
 **Warnings.** A holder that is built can still carry warnings, in the
 interface, in `README.txt` and in `holder.json`:
 
@@ -447,6 +510,10 @@ interface, in `README.txt` and in `holder.json`:
 - *The band is too narrow for the strap openings*, *The band's plate (or
   arm) is too short for the strap openings* or *The pocket or screw is in the
   strap's way*: no strap openings were cut (see "Strap openings" above).
+- On a hand of your own, what was done to its mesh: loose pieces dropped, a
+  hole filled, an open wrist closed with a flat cut, or a palm stretched or
+  compressed by more than 25% to the thickness you typed. Look at the hand in
+  the 3D view when one of these appears.
 
 **Notices.** Every holder's report repeats the model notice, says "Nothing
 here is checked for strength.", that tightening the screw may need a helper,
@@ -465,7 +532,9 @@ automated interface tests stand in for it. A printed holder has not been tried o
 person: the print test (does the printed spoon go in and does the screw
 hold it) and the worn test are with the project's owner and are recorded
 there as pending. Holders on the owner's two clips (not shipped) build at
-pose A at every scale tried (see that file).
+pose A at every scale tried (see that file). Holders on a hand of one's own
+have been built and checked on made-up hand shapes only, not on a scan of a
+real hand; that print test is with the project's owner too.
 
 ## A holder from a phone clip (video)
 
@@ -622,7 +691,10 @@ that do not match the studies (second and third points). In full in
   with convex stand-ins slightly larger than the holder. It is a warning to
   look at, not a proof of clearance.
 - The model hand is rigid: fingers and thumb do not move, so a holder that
-  needs the fingers to close or open is not modelled.
+  needs the fingers to close or open is not modelled. The same is true of a
+  hand of your own: it stays as it was scanned.
+- A hand of your own is used for the holder only. The movement, the pose's
+  score and the replay still use the model hand and arm.
 
 **Other limits.** One bite is simulated, with one arm (right or left).
 Only a plate and a bowl are modelled. The interface runs on your own
@@ -657,10 +729,10 @@ uv run pytest -m "not slow"
 uv run pytest
 ```
 
-The first runs the quick tests (1,391 tests, about 9 minutes); the second
-runs all the usual tests, including ones that solve real bites (1,423
+The first runs the quick tests (1,605 tests, roughly 15 minutes); the second
+runs all the usual tests, including ones that solve real bites (1,637
 tests). The holder generator's own test files (`tests/test_holder_*.py`,
-222 tests) take a few minutes. The comparison with published data runs
+353 tests) take a few minutes. The comparison with published data runs
 only on request (`uv run pytest -m validation`) and takes about 5.5 hours;
 the holder's acceptance checks (`uv run pytest -m validation -k holder`,
 15 tests) take about two minutes and write what they measured under

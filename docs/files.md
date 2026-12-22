@@ -4,6 +4,7 @@ This page describes every file you give easybite and every file it writes:
 
 - [the utensil description](#the-utensil-description) (a `.toml` beside your utensil's STL),
 - [the clip description](#the-clip-description) (a `.toml` beside the STL of a palm clip, for the holder),
+- [the hand description](#the-hand-description) (a `.toml` beside a mesh of the person's own hand, for the holder),
 - [a condition file](#a-condition-file) (a person's limits),
 - [the result file](#the-result-file-resultjson) (`result.json`, with `report.html` beside it),
 - [the reference export](#the-reference-export) (the hand and the utensil at a pose, for your CAD tool),
@@ -201,6 +202,83 @@ To use a clip of your own:
   your own easybite folder (below) and listed beside the example band from
   then on.
 
+## The hand description
+
+To build a holder on the person's own hand, easybite needs a mesh of that
+hand and a description beside it, with the same name and the extension
+`.toml`. The interface's "Add a hand" writes both (README, "Your own hand");
+this section is for writing or checking the description by hand.
+
+```
+my-hand/
+  my-hand.stl
+  my-hand.toml
+```
+
+The mesh is an `.stl`, `.obj` or `.glb` file, in any position and at any
+size. All points and directions are in the file's own coordinates.
+
+| field | what it is |
+|---|---|
+| `hand` | `"right"` or `"left"`: which hand the mesh is. It must be the hand of the arm the run uses. |
+| `units` | the unit of the mesh and of `palm_point`: `"mm"`, `"cm"`, `"m"` or `"inch"`, or `"unknown"` for a mesh with no real size, such as one made from photos. |
+| `palm_point` | `[x, y, z]`: the centre of the palm, on the skin. It becomes the origin of the [palm frame](palm-frame.md). |
+| `out_of_palm` | `[x, y, z]`: the direction straight out of the palm at that point, away from the hand (it need not have length 1). |
+| `toward_fingers` | `[x, y, z]`: the direction from the wrist to the middle finger. It is made exactly at right angles to `out_of_palm`, and must be at least 45° away from it. |
+| `palm_breadth_mm` | the palm's breadth by ruler, in millimetres, across the palm where the band sits and without the thumb. It scales the whole hand, and is used in place of `units`' size when both are given. Needed when `units = "unknown"`, otherwise optional. 40 to 140. |
+| `palm_thickness_mm` | optional: the palm's thickness by ruler, in millimetres, at the same place. It stretches the hand along `out_of_palm` only. 10 to 60, and 0.5 to 2 times the mesh's own thickness. |
+
+For example, for a mesh made from photos:
+
+```toml
+hand = "right"
+units = "unknown"
+palm_point = [0.02, -0.01, 0.0]
+out_of_palm = [0.0, 0.0, 1.0]
+toward_fingers = [0.0, 1.0, 0.0]
+palm_breadth_mm = 84.0
+palm_thickness_mm = 29.0
+```
+
+"Where the band sits" is the default position, `holder.band_toward_fingers_mm`
+(35 mm toward the fingers from `palm_point`), whatever position a holder is
+later built at, so the hand's size does not change with the band's place. On
+a small hand whose palm ends before that, it is where the palm ends.
+
+No other fields are allowed, and the description carries no `source`: it is
+your own statement about the hand. A field that is wrong is refused with a
+message that names it: a `palm_point` that is not on the skin, an
+`out_of_palm` that points into the hand, a palm outside the sizes above.
+
+**What easybite does to the mesh.** Loose pieces are dropped and small holes
+closed; a wrist left open is cut flat. A mesh with a larger opening, such as
+the palm's skin alone, is refused. The surface is then smoothed
+(`holder.band_hand_smooth_mm`), so that a scan's bumps are not printed. What
+was done is told in the holder's warnings. The files themselves are not
+changed.
+
+**The contoured band** (`--clip contoured`, "contoured to hand" in the
+interface) is made from the palm's cross-sections: an open C that slides on
+from the side. Its shape is set by these `[holder]` settings, in millimetres,
+each with a row in [sources.md](sources.md). They are changed like every
+other holder setting (`--set holder.KEY=VALUE`, "edit holder settings"):
+
+| setting | default | what it is |
+|---|---|---|
+| `band_width_mm` | 25 | the band's width, along the palm |
+| `band_thickness_mm` | 3.5 | its thickness |
+| `band_clearance_mm` | 0.5 | the room between the skin and the band's inside |
+| `band_hand_smooth_mm` | 1 | how far the hand's surface is smoothed first; it must be more than 0 |
+| `band_edge_round_mm` | 1 | how much the band's two rims are rounded |
+| `warn_thickness_scale` | 0.25 | a warning is given when `palm_thickness_mm` stretches or compresses the hand by more than this share |
+
+A mesh of a hand is personal data. A hand added in the interface is kept in
+`hands/` in your own easybite folder (below), as an STL in the file's own
+coordinates with its description. easybite sends it to no service, and
+reports name the file, never its folder. The interface shows it in the
+page, so if you start easybite with `--host` set to another address, whoever
+opens the page can see it. To remove a hand, delete its two files.
+
 ## A condition file
 
 A condition describes a person's limits: joints that move less, joints
@@ -301,9 +379,9 @@ name on the command line.
 
 ### Your own easybite folder
 
-Saved conditions, added utensils and added clips are kept in
-`~/.config/easybite/` (`conditions/`, `utensils/` and `clips/` inside it). Set the
-environment variable `EASYBITE_CONFIG_DIR` to use another folder.
+Saved conditions, added utensils, added clips and added hands are kept in
+`~/.config/easybite/` (`conditions/`, `utensils/`, `clips/` and `hands/` inside
+it). Set the environment variable `EASYBITE_CONFIG_DIR` to use another folder.
 
 ## The result file (`result.json`)
 
@@ -809,9 +887,9 @@ Keys are sorted; numbers are rounded to six decimals.
 | `warnings` | a list of sentences, empty when there are none. They are the ones in the README's "Make a holder" section. |
 | `pose` | the six pose numbers (`toward_fingers_mm`, `out_of_palm_mm`, `toward_thumb_mm`, `swing_toward_fingers_deg`, `tilt_up_deg`, `roll_deg`), as in `result.json` |
 | `config` | the run the pose was scored with (person, conditions, utensil, scene, scoop styles), as in `result.json`'s `config`; a utensil of your own is named by its file name only |
-| `request` | what the holder was built from besides the run: `clip` (`"example"`, or the clip's STL file name), `scale` (the scale factor used), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm), `strap_openings` (`true` or `false`: whether the request asked for strap openings) and `overrides` (the holder settings you changed, `{}` if none) |
-| `settings` | every holder setting, each as `{ "value": ..., "source": ... }`; the source is `"estimate"` or `"definition"` as in [sources.md](sources.md), or `"user"` for one you changed |
-| `band_fit` | the band on the model hand: `gap_mm` (the plate to the arm at the band's centre), `palm_thickness_mm`, `inner_length_mm` (inside the closed end to the plate's far end), `palm_breadth_mm`, `overlap_mm` (the deepest the band lies inside the model hand; 0 when it does not) and `thinnest_mm` (the band's thickness: the 5th percentile over sampled points, since single rays at sharp edges read too thin) |
+| `request` | what the holder was built from besides the run: `clip` (`"example"`, `"contoured"`, or the clip's STL file name), `scale` (the scale factor used; `null` for a contoured band), `hand` (only for a holder on an uploaded hand: the mesh's file name), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm), `strap_openings` (`true` or `false`: whether the request asked for strap openings) and `overrides` (the holder settings you changed, `{}` if none) |
+| `settings` | every holder setting, each as `{ "value": ..., "source": ... }`; the source is `"estimate"` or `"definition"` as in [sources.md](sources.md), or `"user"` for one you changed. The six settings of an uploaded hand and its contoured band ([the hand description](#the-hand-description)) are listed only for a holder on an uploaded hand |
+| `band_fit` | the band on the model hand, or on the uploaded one: `gap_mm` (the plate to the arm at the band's centre), `palm_thickness_mm`, `inner_length_mm` (inside the closed end to the plate's far end), `palm_breadth_mm`, `overlap_mm` (the deepest the band lies inside the model hand; 0 when it does not) and `thinnest_mm` (the band's thickness: the 5th percentile over sampled points, since single rays at sharp edges read too thin) |
 | `strap_openings` | how many strap openings were cut: 2, or 0 if none were (turned off, the clip has its own, a part was too narrow or too short where its opening would be, or the pocket or screw was in the strap's way); both are cut or neither |
 | `mass_g` | the holder's mass, from its volume and `holder.density_g_cm3` |
 | `mass_note` | a sentence: the movement was solved without the holder's weight (and that weight, in grams); `null` for a holder of a video run, whose movement was recorded, not solved |
@@ -821,6 +899,7 @@ Keys are sorted; numbers are rounded to six decimals.
 | `replay` | the replay of the solved bite with the holder attached, or `null` when no movement was given (a pose typed by hand): `outcome` (`"clear"`, `"hits"` or `"not_done"`), `reason` and `hits`, a list of `{ against, dish, from_edge_cm, sideways_cm, phase, time_s, depth_mm }`, deepest first, one for each food position and thing hit; `against` is one of `rim`, `dish_floor`, `table`, `trunk`, `head`, `upper_arm`, `forearm`. `depth_mm` is how far inside the collision margin (`bite.collision_margin_mm`, 2 mm) the holder's convex stand-in came, not how far the holder goes into the thing hit: 1.5 is a stand-in 0.5 mm from it |
 | `notices` | the model notice, then `"Nothing here is checked for strength."`, `"Tightening the screw may need a helper."` and, for the example spoon and fork, that printed plastic is not food-safe by default |
 | `mirrored` | `true` for a left arm: the holder is the right arm's mirrored in z, with a right-handed thread (the screw is the same part) |
+| `custom_hand` | only for a holder on an uploaded hand: `name` (the file's name without its extension), `side` (`"right"` or `"left"`), `units` (as in its description), `palm_breadth_mm` and `palm_thickness_mm` (at the band's default position, after scaling) and `thickness_scale_ratio` (how many times as thick `palm_thickness_mm` made the mesh; 1 when it was not given). `README.txt` says the same in a sentence, and what was done to the mesh is in `warnings`. |
 | `table_estimated` | only for a holder built on a track (`easybite holder --track`, or `--result` of a video result): `true`, the table's height was estimated from the clip, not measured. `README.txt` says so in a sentence. In such a holder's `replay`, each hit's `dish` is `null` and its `from_edge_cm` and `sideways_cm` are 0: there is no dish in a video run; each hit's `time_s` is its time in the clip. |
 | `video` | only for a holder built on a track: what the video run says beyond a holder made without a clip. `status` and `reason` (the pose's, on the movement); `replayed_on` (`"adjusted"`: the replay used the movement as stage 2 adjusted it to the pose, not the recorded one; `null` when there was no replay); `change` (that movement's change from the recorded one: `rms_deg`, `max_deg`, `max_joint`, `max_time_s`; `null` for a rejected pose); `replay_line` (that in a sentence, as `README.txt` and the terminal give it, or why there was no replay); `score_command` (the `easybite score --track ...` command that scores the pose again on the same track, with the utensil, hand posture, hand check, settings and instants the holder was built with; for a holder from a result, the track is its copy `track.json`); `tracking_warnings` (what was weak in the tracking, as in a video `result.json`) and `claims` (the three sentences on what the numbers can claim, which end `README.txt`) |
 
@@ -842,7 +921,7 @@ nothing is replayed. A holder built on a track (`--track` with `--pose`, or
 its `README.txt` says so, gives the `easybite score --track` command, names
 what was weak in the tracking first and ends with the video claims (the
 `video` key above). A holder built without a clip has exactly the files it
-always had.
+always had, and so has one built without an uploaded hand.
 
 In the interface's video mode (a track loaded, or the results of a run on a
 track shown), "Generate holder" builds the holder as `easybite holder
