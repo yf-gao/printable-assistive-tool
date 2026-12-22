@@ -76,6 +76,9 @@ _TOWARD_LEAST_DEG = 45.0         # toward_fingers must be at least this far from
 _PATCH_DEG = 60.0                # skin counted for a clicked point's normal faces within this of the clicked face
 _PALM_SHARE = 0.5                # a cross-section piece smaller than this share of the palm's own is not the palm
 
+_NECK = 0.22                     # a neck between palm and thumb thinner than twice this share of the palm's thickness is cut
+_CORE = 0.01                     # ... when more than this share of the palm hangs on it (not a sliver from rounding)
+
 _GRID_MM = 1.2                   # the distance field's spacing
 _GRID_CELLS = 4_000_000          # ... coarser for a mesh so large (a whole arm) that it would need more points
 _PAD_MM = 6.0                    # the field reaches this far past the skin clearance
@@ -424,6 +427,32 @@ def _closed(mesh: trimesh.Trimesh, frame: HandFrame) -> _Closed:
 _ACROSS_X = np.array([[0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [1.0, 0.0, 0.0, 0.0]])    # (x, y, z) -> (y, z, x)
 
 
+def _along_edges(section: m3.CrossSection, count: int = 400) -> np.ndarray:
+    """Points evenly round an outline."""
+    points = []
+    for p in section.to_polygons():
+        ends = np.vstack([p, p[:1]])
+        far = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(ends, axis=0), axis=1))])
+        at = np.linspace(0.0, far[-1], count, endpoint=False)
+        points.append(np.stack([np.interp(at, far, ends[:, k]) for k in (0, 1)], axis=1))
+    return np.vstack(points)
+
+
+def _parted(palm: m3.CrossSection, body: m3.CrossSection, other: m3.CrossSection) -> m3.CrossSection:
+    """``palm`` without what hangs on it at ``other``, cut straight across halfway between there and its ``body``."""
+    a, b = _along_edges(body), _along_edges(other)
+    away, nearest = cKDTree(a).query(b)
+    i = int(np.argmin(away))
+    start, way = a[nearest[i]], b[i] - a[nearest[i]]
+    size = 4 * float(np.ptp(np.array(palm.bounds()).reshape(2, 2), axis=0).max())
+    beyond = m3.CrossSection.square((size, 2 * size)).translate((0.0, -size)).rotate(
+        math.degrees(math.atan2(way[1], way[0]))).translate(tuple(map(float, start + way / 2)))
+    for piece in (palm ^ beyond).decompose():
+        if (piece ^ other).area() > 0:
+            palm = palm - piece
+    return max(palm.decompose(), key=lambda p: p.area())
+
+
 class PalmSections:
     """The palm's own part of a hand's cross-sections square to x, as (y, z) outlines: a thumb beside it left out."""
 
@@ -436,9 +465,13 @@ class PalmSections:
         ways = [(float(h.position[1]), float(h.normal[1])) for h in hits]
         bodies = [(top, low) for (top, n), (low, m) in zip(ways, ways[1:]) if n > 0 > m]
         self._middle_y = float(np.mean(min(bodies, key=lambda b: abs(b[0])))) if bodies else (box[1] + min(box[4], 0.0)) / 2
-        self._least_area = 0.0
+        self._least_area, self._neck = 0.0, 0.0
         middle = self.at(0.0)
-        self._least_area = _PALM_SHARE * middle.area() if middle is not None else math.inf
+        if middle is None:
+            self._least_area = math.inf
+        else:
+            self._neck = _NECK * _thickness(middle)
+            self._least_area = _PALM_SHARE * middle.area()
 
     def at(self, x: float) -> m3.CrossSection | None:
         """The palm at ``x``, or ``None`` where there is none (across the fingers, off the hand)."""
@@ -454,7 +487,16 @@ class PalmSections:
                 return 0.0
             return min(float(np.hypot(p[:, 0] - self._middle_y, p[:, 1]).min()) for p in piece.to_polygons())
 
-        return min(pieces, key=away)
+        palm = min(pieces, key=away)
+        if self._neck == 0:
+            return palm
+        # a thumb or finger that only touches the palm in the scan hangs on it by a thin neck: part them there
+        cores = palm.offset(-self._neck, m3.JoinType.Round).decompose()
+        body = min((c for c in cores if c.area() > self._least_area / 2), key=away, default=None)
+        for other in cores if body is not None else ():
+            if other is not body and other.area() > _CORE * body.area():
+                palm = _parted(palm, body, other)
+        return palm
 
     def toward(self, x: float) -> tuple[float, m3.CrossSection]:
         """The palm at ``x``, or where it ends if ``x`` is past it, with that x."""

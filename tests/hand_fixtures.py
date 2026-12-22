@@ -50,7 +50,8 @@ def right_hand(*, hollow: bool = True, curl_deg: float = 12.0, thumb: str = "out
     """A right hand in the palm frame, mm. The skin at the origin is at y = 0.
 
     ``hollow`` cuts a concave hollow into the palm between its mounds. ``thumb`` is ``"out"`` (beside the palm, clear
-    of it), ``"across"`` (lying over the palm side of the band's place) or ``"none"``. ``missing_fingers`` leaves
+    of it), ``"beside"`` (resting against the palm's edge and just touching it), ``"across"`` (held over the palm where
+    the band's plate goes), ``"pressed"`` (the same, but on the skin) or ``"none"``. ``missing_fingers`` leaves
     fingers out by number (0 the index).
     """
     # the palm: a rounded slab, narrower at the wrist, 82 mm broad and 27 mm thick where the band sits
@@ -73,8 +74,11 @@ def right_hand(*, hollow: bool = True, curl_deg: float = 12.0, thumb: str = "out
                         if i not in missing_fingers]
     if thumb == "out":
         pieces.append(_chain([(-35.0, -13.0, 24.0), (-8.0, -11.0, 50.0), (22.0, -9.0, 68.0), (45.0, -7.0, 74.0)], 9.5))
-    elif thumb == "across":
-        pieces.append(_chain([(-35.0, -13.0, 24.0), (-8.0, 2.0, 46.0), (15.0, 16.0, 34.0), (38.0, 17.0, 8.0)], 9.5))
+    elif thumb == "beside":
+        pieces.append(_chain([(-35.0, -13.0, 24.0), (0.0, -11.0, 49.7), (45.0, -9.0, 49.7)], 9.5))
+    elif thumb in ("across", "pressed"):
+        y = 12.5 if thumb == "across" else 8.0
+        pieces.append(_chain([(-35.0, -13.0, 24.0), (-10.0, 0.0, 46.0), (8.0, y, 38.0), (38.0, y, 8.0)], 9.5))
     hand = m3.Manifold.batch_boolean(pieces, m3.OpType.Add)
     return hand.translate((0.0, HOLLOW_DEPTH, 0.0)) if hollow else hand
 
