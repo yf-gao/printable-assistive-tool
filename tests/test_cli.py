@@ -18,7 +18,8 @@ from easybite.report import short_list_label, write_result_json
 from easybite.scene import SceneSetup
 from easybite.search import search
 from easybite.solver import idle_posture
-from easybite.values import NOTICE, TABLE_REST_NOTE
+from easybite.values import NOTICE, TABLE_REST_NOTE, ConfigError
+from hand_fixtures import HandFile, refined, right_hand
 from holder_poses import BUILDS, ON_SKIN
 from standins import error_evaluate, played_pose, stand_in_evaluate
 
@@ -646,3 +647,57 @@ def test_holder_out_folder_that_cannot_be_made_is_a_mistake(tmp_path, capsys):
 def test_no_strap_openings_flag(tmp_path, capsys):
     assert main(["holder", "--pose", pose_text(BUILDS), "--no-strap-openings", "--out", str(tmp_path)]) == 0
     assert json.loads((tmp_path / "holder.json").read_text())["request"]["strap_openings"] is False
+
+
+# --- holder on an uploaded hand --------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def hand_file(tmp_path_factory):
+    return HandFile(refined(right_hand(), 6.0)).write(tmp_path_factory.mktemp("private-folder"), "my-hand")
+
+
+def test_holder_command_with_a_hand_shapes_the_band_to_it(tmp_path, capsys, hand_file):
+    code, out, err = cli(capsys, "holder", "--hand", str(hand_file), "--pose", "45,20,10,30,0,0", "--out",
+                         str(tmp_path / "h"))
+    assert code == 0 and "The holder was built." in out, err
+    assert {p.name for p in (tmp_path / "h").iterdir()} == {"holder.stl", "screw.stl", "pocket-test.stl", "holder.json",
+                                                            "README.txt"}
+    text = (tmp_path / "h" / "holder.json").read_text()
+    request = json.loads(text)["request"]
+    assert (request["clip"], request["hand"], request["scale"]) == ("contoured", "my-hand.stl", None)
+    assert "private-folder" not in text + out + (tmp_path / "h" / "README.txt").read_text()
+
+
+def test_holder_command_puts_a_named_clip_on_the_hand(tmp_path, capsys, hand_file):
+    code, _, err = cli(capsys, "holder", "--hand", str(hand_file), "--clip", "example", "--scale", "1.1", "--pose",
+                       pose_text(BUILDS), "--out", str(tmp_path / "h"))
+    assert code == 0, err
+    request = json.loads((tmp_path / "h" / "holder.json").read_text())["request"]
+    assert (request["clip"], request["hand"], request["scale"]) == ("example", "my-hand.stl", 1.1)
+
+
+@pytest.mark.parametrize("given, hand, words", [
+    (["--clip", "contoured"], False, "no hand was given"), (["--scale", "1.1"], True, "takes no scale factor"),
+    (["--clip", "contoured", "--scale", "1.1"], True, "takes no scale factor"),
+    (["--arm", "left"], True, "This hand model is a right hand, but the run is for the left arm.")])
+def test_holder_command_refuses_a_hand_or_band_that_does_not_fit_the_run(tmp_path, capsys, hand_file, given, hand,
+                                                                         words):
+    code, _, err = cli(capsys, "holder", *(["--hand", str(hand_file)] if hand else []), *given, "--pose",
+                       pose_text(BUILDS), "--out", str(tmp_path / "o"))
+    assert code == 2 and words in err and not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize("given, clip", [([], "example"), (["--clip", "example"], "example"),
+                                         (["--hand", "h.stl"], "contoured"),
+                                         (["--hand", "h.stl", "--clip", "my.stl"], "my.stl")])
+def test_the_clip_defaults_to_the_hand_when_there_is_one(monkeypatch, capsys, tmp_path, given, clip):
+    from easybite.holder import assemble
+    asked = []
+
+    def ask(cfg, pose, request):
+        asked.append(request)
+        raise ConfigError("stop here")
+
+    monkeypatch.setattr(assemble, "generate_holder", ask)
+    assert cli(capsys, "holder", *given, "--pose", pose_text(BUILDS), "--out", str(tmp_path / "o"))[0] == 2
+    assert asked[0].clip == clip and asked[0].hand == ("h.stl" if "--hand" in given else None)

@@ -26,6 +26,7 @@ from easybite.video.bite import NO_BITE
 from easybite.video.io import read_landmarks, read_track, write_landmarks, write_track
 from easybite.video.report import CLAIMS, SEARCH_NOTE
 from easybite.video.track import make_track
+from hand_fixtures import HandFile, refined, right_hand
 from holder_poses import BUILDS
 from standins import played_pose
 from video_standins import standard_movement, standard_raw, standard_sim, synthetic_raw
@@ -257,6 +258,18 @@ def test_holder_on_a_track_prints_the_pose_status_first(tmp_path, track_file, ca
     assert lines[0].startswith("Status: feasible. ") and "The holder was built." in lines[1]
     assert (tmp_path / "h" / "holder.stl").exists() and (tmp_path / "h" / "holder.json").exists()
     assert json.loads((tmp_path / "h" / "holder.json").read_text())["replay"]["outcome"] in ("clear", "hits")
+
+
+def test_holder_on_a_track_takes_an_uploaded_hand(tmp_path, track_file, capsys):
+    hand = HandFile(refined(right_hand(), 6.0)).write(tmp_path, "my-hand")
+    code, out, err = cli(capsys, "holder", "--track", track_file, "--pose", POSE, "--hand", hand, "--out", tmp_path / "h")
+    assert code == 0 and "The holder was built." in out, err
+    report = json.loads((tmp_path / "h" / "holder.json").read_text())
+    assert report["request"]["hand"] == "my-hand.stl" and report["request"]["clip"] == "contoured"
+    assert report["custom_hand"]["side"] == "right" and report["replay"]["outcome"] in ("clear", "hits")
+    code, _, err = cli(capsys, "holder", "--track", track_file, "--pose", POSE, "--clip", "contoured", "--out",
+                       tmp_path / "o")
+    assert code == 2 and "no hand was given" in err and not (tmp_path / "o").exists()
 
 
 def test_holder_from_a_video_result_replays(tmp_path, searched, capsys):

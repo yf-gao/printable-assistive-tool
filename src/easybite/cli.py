@@ -11,6 +11,9 @@ dishes and the scene (every distance in centimetres). The six pose numbers
 are millimetres and degrees, in the order of ``pose.POSE_FIELDS``.
 ``--out DIR`` writes ``result.json`` and ``report.html`` there.
 
+``easybite holder --hand PATH`` builds the holder on a mesh of the person's
+own hand, with the band shaped to it unless ``--clip`` names another.
+
 ``easybite track`` turns a phone clip of the person eating, or a track
 file, into a track file; ``--track FILE`` on ``score``, ``search`` and
 ``holder`` judges poses against the movement it recorded. These video
@@ -370,12 +373,17 @@ def _given_common(args: argparse.Namespace, run_sets: Sequence[str]) -> list[str
 
 
 def _holder_request(args: argparse.Namespace, holder_sets: Sequence[str]):
-    from easybite.holder.assemble import HolderRequest
-    return HolderRequest(
-        clip=args.clip, scale=None if args.scale is None else _number(args.scale, "--scale"),
+    """What the options ask of the holder; ``ConfigError`` for a contoured band without ``--hand`` or with ``--scale``.
+    Without ``--clip`` the band is shaped to the hand given, or is the example band."""
+    from easybite.holder.assemble import CONTOURED_CLIP, HolderRequest, check_contoured
+    clip = args.clip if args.clip is not None else "example" if args.hand is None else CONTOURED_CLIP
+    request = HolderRequest(
+        clip=clip, hand=args.hand, scale=None if args.scale is None else _number(args.scale, "--scale"),
         closed_end=args.closed_end.replace("-", "_"),
         toward_fingers_mm=None if args.band_position is None else _number(args.band_position, "--band-position"),
         overrides=tuple(_override(s) for s in holder_sets), strap_openings=not args.no_strap_openings)
+    check_contoured(request)
+    return request
 
 
 def _holder(args: argparse.Namespace) -> int:
@@ -539,10 +547,14 @@ def _parser() -> argparse.ArgumentParser:
     holder.add_argument("--pose", metavar="TF,OP,TT,SW,TU,RO", help=pose_help)
     holder.add_argument("--result", metavar="FILE", help="a saved result.json to take the run and the pose from")
     holder.add_argument("--label", help="the label of the pose in --result")
-    holder.add_argument("--clip", default="example", metavar="example|PATH",
-                        help="the example band, or the path of a clip STL with its .toml description "
-                             "(default: %(default)s)")
-    holder.add_argument("--scale", metavar="S", help="the clip's scale factor, 0.5 to 2 (default: fitted to the hand)")
+    holder.add_argument("--hand", metavar="PATH",
+                        help="a mesh of the person's own hand (.stl, .obj or .glb) with its .toml description beside it, "
+                             "used in place of the model hand")
+    holder.add_argument("--clip", metavar="contoured|example|PATH",
+                        help="a band shaped to the hand given with --hand, the example band, or the path of a clip STL "
+                             "with its .toml description (default: contoured with --hand, example without)")
+    holder.add_argument("--scale", metavar="S", help="the clip's scale factor, 0.5 to 2 (default: fitted to the hand); "
+                                                     "not for a contoured band")
     holder.add_argument("--closed-end", choices=("thumb", "little-finger"), default="thumb",
                         help="the side of the closed end (default: %(default)s)")
     holder.add_argument("--band-position", metavar="MM",
