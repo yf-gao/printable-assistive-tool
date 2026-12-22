@@ -15,8 +15,9 @@ The "Holder" group of the setup is the ``holder_*`` fields of ``GuiState``:
 ``to_holder_request`` turns them into the library's ``HolderRequest``
 (checked as the command line checks it, errors naming the field),
 ``holder_values`` lists the ``[holder]`` numbers for "edit holder settings",
-``save_uploaded_clip`` keeps an uploaded band, and ``band_preview`` /
-``band_view`` place the band on the model hand for the 3D view, in the palm
+``save_uploaded_clip`` keeps an uploaded band and ``save_uploaded_hand`` an
+aligned hand, and ``band_preview`` / ``band_view`` place the band on the
+model hand, or on the uploaded hand chosen, for the 3D view, in the palm
 frame in metres, with ``fit_words`` for the fit line. ``HolderState`` is
 what a page keeps of the holder it generated (``can_generate`` says when the
 button is offered, ``holder_words`` / ``holder_lines`` what is said, and
@@ -47,7 +48,7 @@ import uuid
 import tomllib
 import zipfile
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -55,13 +56,17 @@ import trimesh
 
 from easybite.condition import CONDITION_FIELDS, JOINTS, Condition, load_condition
 from easybite.evaluate import PointResult, PoseResult, RunConfig, run_defaults, run_settings
-from easybite.holder.assemble import Holder, HolderRequest, load_request_clip
-from easybite.holder.band import BandFit, BandPlacement, check_scale, place_band, prefill_scale
+from easybite.holder.assemble import (CONTOURED_CLIP, Holder, HolderRequest, check_contoured, check_side,
+                                      load_request_clip)
+from easybite.holder.band import (NO_PALM_AT_POSITION, BandFit, BandPlacement, PlacedBand, check_scale, place_band,
+                                  prefill_scale)
 from easybite.holder.checks import warnings as band_warnings
 from easybite.holder.clip import Clip, load_clip
+from easybite.holder.contoured import build_contoured_band
+from easybite.holder.hand_mesh import CustomHand, load_hand
 from easybite.holder.replay import Replay
-from easybite.holder.settings import holder_settings
-from easybite.holder.solid import to_trimesh
+from easybite.holder.settings import HolderSettings, holder_settings
+from easybite.holder.solid import canonical, to_trimesh
 from easybite.model import SimModel
 from easybite.person import Person, body_dims
 from easybite.pose import POSE_FIELDS, Pose
@@ -72,7 +77,8 @@ from easybite.scene import SceneSetup, dish, validate_scene
 from easybite.search import search_settings
 from easybite.solver import idle_posture
 from easybite.utensil import KINDS, load_utensil
-from easybite.values import ConfigError, Sourced, config_folder, load_defaults, number, utensils_folder
+from easybite.values import (ConfigError, Sourced, config_folder, hands_folder, load_defaults, number,
+                             utensils_folder)
 
 SCOOP_STYLES = ("pitch", "roll")
 MAX_UPLOAD_BYTES = 20_000_000           # per uploaded file
@@ -121,7 +127,8 @@ class GuiState:
     seat_height_cm: float = 45.0; table_height_cm: float = 74.0; edge_distance_cm: float = 10.0
     scoop_pitch: bool = True; scoop_roll: bool = True
     pose: Pose = Pose(0, 15, 20, 20, 0, 0)
-    # The holder group: the clip ("example" or the path of an uploaded clip's STL), the scale factor (None: the
+    # The holder group: the hand (None: the model hand, or the path of an uploaded hand's STL), the clip ("example",
+    # "contoured": shaped to the uploaded hand, or the path of an uploaded clip's STL), the scale factor (None: the
     # prefilled one), the closed end's side, how far toward the fingers the band sits (mm; by default the
     # [holder] band_toward_fingers_mm setting), and the typed [holder] numbers (override key -> value). They are
     # never part of the run.
@@ -129,6 +136,7 @@ class GuiState:
     holder_toward_fingers_mm: float = field(default_factory=_band_position_default)
     holder_edits: dict[str, float] = field(default_factory=dict)
     holder_strap_openings: bool = True          # cut the hook-and-loop strap openings (a clip's own are kept)
+    holder_hand: str | None = None
 
 
 @dataclass(frozen=True)
@@ -357,12 +365,16 @@ def view_transform(arm: str, pos: np.ndarray, R: np.ndarray) -> tuple[list, list
 
 # --- the user's utensils --------------------------------------------------------------------------------
 
-def uploaded_utensils() -> list[Path]:
-    """The STL files in ``utensils_folder()`` that have a description beside them, by name."""
-    folder = utensils_folder()
+def _described(folder: Path) -> list[Path]:
+    """The STL files in ``folder`` that have a description beside them, by name."""
     if not folder.is_dir():
         return []
     return sorted(p for p in folder.glob("*.stl") if p.with_suffix(".toml").is_file())
+
+
+def uploaded_utensils() -> list[Path]:
+    """The STL files in ``utensils_folder()`` that have a description beside them, by name."""
+    return _described(utensils_folder())
 
 
 def _write_atomic(dest: Path, data: bytes) -> None:
@@ -429,10 +441,7 @@ def clips_folder() -> Path:
 
 def uploaded_clips() -> list[Path]:
     """The STL files in ``clips_folder()`` that have a description beside them, by name."""
-    folder = clips_folder()
-    if not folder.is_dir():
-        return []
-    return sorted(p for p in folder.glob("*.stl") if p.with_suffix(".toml").is_file())
+    return _described(clips_folder())
 
 
 def save_uploaded_clip(filename: str, stl: bytes, description: bytes, folder: Path) -> Path:
@@ -442,6 +451,31 @@ def save_uploaded_clip(filename: str, stl: bytes, description: bytes, folder: Pa
     ``load_clip``'s ``ConfigError`` for one it refuses; nothing is kept then.
     """
     return _save_upload(filename, stl, description, folder, load_clip, "clip", "clip")
+
+
+def uploaded_hands() -> list[Path]:
+    """The STL files in ``hands_folder()`` that have a description beside them, by name."""
+    return _described(hands_folder())
+
+
+def check_hand_size(mesh: trimesh.Trimesh) -> None:
+    """``ConfigError`` for a hand mesh whose STL would be over ``MAX_UPLOAD_BYTES`` (84 bytes, and 50 a triangle)."""
+    most = (MAX_UPLOAD_BYTES - 84) // 50
+    if len(mesh.faces) > most:
+        raise ConfigError(f"the hand mesh has {len(mesh.faces):,} triangles and at most {most:,} can be kept; "
+                          f"make it simpler first (decimate it)")
+
+
+def save_uploaded_hand(name: str, mesh: trimesh.Trimesh, toml_text: str, folder: Path) -> Path:
+    """Keep a hand mesh, in its file's own coordinates and unit, and the description that aligns it; return the STL's
+    path.
+
+    Named as ``save_uploaded_utensil`` names a file and written as a canonical STL, whatever format it was uploaded
+    in. The two are checked by ``load_hand`` in a temporary folder; its ``ConfigError`` is raised and nothing is kept.
+    """
+    check_hand_size(mesh)
+    stl = trimesh.exchange.stl.export_stl(canonical(mesh))
+    return _save_upload(name, stl, toml_text.encode("utf-8"), folder, load_hand, "hand", "hand")
 
 
 def _holder_field(message: str, state: GuiState) -> str:
@@ -457,18 +491,24 @@ def to_holder_request(state: GuiState) -> HolderRequest:
 
     Raises ``FieldError`` (a ``ConfigError``) with the library's message,
     ``field`` being ``"holder_scale"``, ``"holder_toward_fingers_mm"``,
-    ``"holder_closed_end"``, ``"holder_clip"``, or the key of the typed
-    holder number that is wrong.
+    ``"holder_closed_end"``, ``"holder_clip"``, ``"holder_hand"``, or the key
+    of the typed holder number that is wrong. A band shaped to the uploaded
+    hand takes no scale factor: what the hidden box holds is left out.
     """
     overrides = tuple(state.holder_edits.items())
     try:
         settings = holder_settings(load_defaults(), dict(overrides))
     except ConfigError as e:
         raise FieldError(str(e), _holder_field(str(e), state)) from None
-    if state.holder_clip != "example" and not Path(state.holder_clip).is_file():
+    if state.holder_hand is not None and not Path(state.holder_hand).is_file():
+        raise FieldError(f"hand file {state.holder_hand} not found; choose the model hand or an uploaded hand",
+                         "holder_hand")
+    contoured = state.holder_clip == CONTOURED_CLIP
+    if state.holder_clip != "example" and not contoured and not Path(state.holder_clip).is_file():
         raise FieldError(f"clip file {state.holder_clip} not found; choose the example band or an uploaded clip",
                          "holder_clip")
-    if state.holder_scale is not None:
+    scale = None if contoured else state.holder_scale
+    if scale is not None:
         _holder_checked(lambda: check_scale(state.holder_scale, settings), "holder_scale")
     if state.holder_closed_end not in _CLOSED_ENDS:
         raise FieldError(f"closed end: must be 'thumb' or 'little_finger', got {state.holder_closed_end!r}",
@@ -477,9 +517,11 @@ def to_holder_request(state: GuiState) -> HolderRequest:
     if isinstance(toward, bool) or not isinstance(toward, (int, float)) or not math.isfinite(toward):
         raise FieldError(f"band position toward the fingers: must be a finite number of millimetres, got {toward!r}",
                          "holder_toward_fingers_mm")
-    return HolderRequest(clip=state.holder_clip, scale=state.holder_scale, closed_end=state.holder_closed_end,
-                         toward_fingers_mm=float(toward), overrides=overrides,
-                         strap_openings=bool(state.holder_strap_openings))
+    request = HolderRequest(clip=state.holder_clip, scale=scale, closed_end=state.holder_closed_end,
+                            toward_fingers_mm=float(toward), overrides=overrides,
+                            strap_openings=bool(state.holder_strap_openings), hand=state.holder_hand)
+    _holder_checked(lambda: check_contoured(request), "holder_clip")
+    return request
 
 
 def _holder_checked(step, where: str):
@@ -506,6 +548,8 @@ def holder_values(state: GuiState) -> list[EditRow]:
         label = _words(stem if unit else name)
         if name == "density_g_cm3":
             label, unit = "density", "g/cm³"
+        elif name == "warn_thickness_scale":
+            unit = "share"                      # how far a hand's thickness may be stretched before a warning
         rows.append(_row(f"holder.{name}", label, entry, unit, "holder", state.holder_edits))
     return rows
 
@@ -515,25 +559,87 @@ def _cached_clip(name: str, stamp: tuple) -> Clip:
     return load_request_clip(HolderRequest(clip=name))
 
 
+def _stamp(name: str, what: str, where: str) -> tuple:
+    """When an uploaded STL and its description were last written; ``FieldError`` when one cannot be read."""
+    try:
+        path = Path(name)
+        return tuple(p.stat().st_mtime_ns for p in (path, path.with_suffix(".toml")))
+    except OSError as e:
+        raise FieldError(f"{what} file {name}: {e.strerror or e}", where) from None
+
+
 def _clip(name: str) -> Clip:
     """The clip ``name`` ("example" or an STL's path), loaded once for as long as its files stay as they are."""
-    stamp: tuple = ()
-    if name != "example":
-        try:
-            path = Path(name)
-            stamp = tuple(p.stat().st_mtime_ns for p in (path, path.with_suffix(".toml")))
-        except OSError as e:
-            raise FieldError(f"clip file {name}: {e.strerror or e}", "holder_clip") from None
+    stamp = () if name == "example" else _stamp(name, "clip", "holder_clip")
     return _holder_checked(lambda: _cached_clip(name, stamp), "holder_clip")
 
 
-def prefilled_scale(state: GuiState, sim: SimModel) -> float:
-    """The scale factor an empty box means for this clip and this person (rounded, not limited to the allowed range)."""
-    return prefill_scale(_clip(state.holder_clip), sim.dims.hand_length)
+# The [holder] numbers a loaded hand depends on: changing any other one does not load it again.
+_HAND_SETTINGS = ("band_toward_fingers_mm", "skin_clearance_mm", "band_hand_smooth_mm", "warn_thickness_scale")
+
+
+@functools.lru_cache(maxsize=2)
+def _cached_hand(name: str, stamp: tuple, used: tuple) -> tuple[CustomHand, trimesh.Trimesh]:
+    hand = load_hand(Path(name), settings=replace(holder_settings(load_defaults()), **dict(zip(_HAND_SETTINGS, used))))
+    return hand, _in_metres(hand.mesh_mm)
+
+
+def _in_metres(mesh_mm: trimesh.Trimesh) -> trimesh.Trimesh:
+    return trimesh.Trimesh(np.asarray(mesh_mm.vertices) * 0.001, mesh_mm.faces, process=False)
+
+
+def _hand(state: GuiState, settings: HolderSettings) -> tuple[CustomHand | None, trimesh.Trimesh | None]:
+    """The uploaded hand chosen and its mesh in metres, loaded once for as long as its files stay as they are; nothing
+    for the model hand. ``FieldError`` for a hand that cannot be loaded or is not the hand of the arm."""
+    if state.holder_hand is None:
+        return None, None
+    stamp = _stamp(state.holder_hand, "hand", "holder_hand")
+    used = tuple(getattr(settings, name) for name in _HAND_SETTINGS)
+    hand, mesh = _holder_checked(lambda: _cached_hand(state.holder_hand, stamp, used), "holder_hand")
+    _holder_checked(lambda: check_side(hand, state.arm), "holder_hand")
+    return hand, mesh
+
+
+def _prefill(clip: Clip, sim: SimModel, hand: CustomHand | None) -> float:
+    if hand is None:
+        return prefill_scale(clip, sim.dims.hand_length)
+    return prefill_scale(clip, sim.dims.hand_length, hand)
+
+
+def prefilled_scale(state: GuiState, sim: SimModel) -> float | None:
+    """The scale factor an empty box means for this clip and this person or uploaded hand (rounded, not limited to the
+    allowed range); ``None`` for a band shaped to the hand, which has none."""
+    if state.holder_clip == CONTOURED_CLIP:
+        return None
+    clip, hand = _clip(state.holder_clip), None
+    if state.holder_hand is not None:
+        hand, _ = _hand(state, holder_settings(load_defaults(), dict(state.holder_edits)))
+    return _prefill(clip, sim, hand)
+
+
+def _placed(state: GuiState, sim: SimModel, request: HolderRequest, settings: HolderSettings,
+            hand: CustomHand | None) -> PlacedBand:
+    position = NO_PALM_AT_POSITION.format(x=request.toward_fingers_mm)
+
+    def on_hand(place):
+        try:
+            return place()
+        except ConfigError as e:
+            raise FieldError(str(e), "holder_toward_fingers_mm" if str(e) == position or request.clip == CONTOURED_CLIP
+                             else "holder_clip") from None
+
+    if request.clip == CONTOURED_CLIP:
+        return on_hand(lambda: build_contoured_band(hand, request.closed_end, request.toward_fingers_mm, settings))
+    clip = _clip(request.clip)
+    scale = request.scale if request.scale is not None else _prefill(clip, sim, hand)
+    scale = _holder_checked(lambda: check_scale(scale, settings), "holder_scale")
+    placement = BandPlacement(scale, request.closed_end, request.toward_fingers_mm)
+    return on_hand(lambda: place_band(clip, placement, sim, settings, hand))
 
 
 def band_preview(state: GuiState, sim: SimModel) -> tuple[trimesh.Trimesh, BandFit, list[str]]:
-    """The band as the holder would place it on ``sim``'s hand: its mesh, its fit, and its own warnings.
+    """The band as the holder would place it on ``sim``'s hand, or on the uploaded hand chosen: its mesh, its fit, and
+    its own warnings, an uploaded hand's first.
 
     The mesh is in the palm frame in metres (right arm; the view mirrors it
     for a left arm). The warnings are the holder report's sentences for a thin
@@ -543,50 +649,55 @@ def band_preview(state: GuiState, sim: SimModel) -> tuple[trimesh.Trimesh, BandF
     """
     request = to_holder_request(state)
     settings = holder_settings(load_defaults(), dict(request.overrides))
-    clip = _clip(request.clip)
-    scale = request.scale if request.scale is not None else prefill_scale(clip, sim.dims.hand_length)
-    scale = _holder_checked(lambda: check_scale(scale, settings), "holder_scale")
-    placement = BandPlacement(scale, request.closed_end, request.toward_fingers_mm)
-    placed = _holder_checked(lambda: place_band(clip, placement, sim, settings), "holder_clip")
+    hand, _ = _hand(state, settings)
+    placed = _placed(state, sim, request, settings, hand)
     mesh = to_trimesh(placed.solid)
     mesh.vertices = mesh.vertices * 0.001
     notes = band_warnings(placed.fit, settings.wall_mm, settings.warn_overlap_mm, settings.warn_bridge_mm,
-                          None, (), None)
-    return mesh, placed.fit, list(notes)
+                          None, (), None, uploaded=hand is not None, contoured=request.clip == CONTOURED_CLIP)
+    return mesh, placed.fit, [*(() if hand is None else hand.warnings), *notes]
 
 
 def fit_words(fit: BandFit) -> str:
-    """The fit line: the band's gap and inner length against the model palm's thickness and breadth."""
+    """The fit line: the band's gap and inner length against the palm's thickness and breadth."""
     return (f"gap {fit.gap_mm:.1f} mm for a palm {fit.palm_thickness_mm:.1f} mm thick; "
             f"inner length {fit.inner_length_mm:.0f} mm for a palm {fit.palm_breadth_mm:.0f} mm broad")
 
 
 @dataclass(frozen=True)
 class BandView:
-    """What the page shows of the band: the prefilled scale factor, and either the band or why there is none."""
+    """What the page shows of the band: the prefilled scale factor, and either the band or why there is none.
+
+    ``hand_mesh`` is the uploaded hand it goes on, in the palm frame in metres, or ``None`` for the model hand.
+    """
 
     prefill: float | None
     mesh: trimesh.Trimesh | None = None
     fit: BandFit | None = None
     warnings: tuple[str, ...] = ()
     error: ConfigError | None = None
+    hand_mesh: trimesh.Trimesh | None = None
 
 
 def band_view(state: GuiState, sim: SimModel) -> BandView:
     """``band_preview`` and ``prefilled_scale`` together, a ``ConfigError`` kept in ``error`` rather than raised.
 
-    It touches nothing but ``state``'s holder fields and ``sim``'s hand and
-    dimensions, so it may run in a thread.
+    It touches nothing but ``state``'s holder fields and arm and ``sim``'s
+    hand and dimensions, so it may run in a thread. The uploaded hand is
+    shown even when no band can be put on it.
     """
+    hand_mesh = None
     try:
+        if state.holder_hand is not None:
+            hand_mesh = _hand(state, holder_settings(load_defaults(), dict(to_holder_request(state).overrides)))[1]
         prefill = prefilled_scale(state, sim)
     except ConfigError as e:
-        return BandView(None, error=e)
+        return BandView(None, error=e, hand_mesh=hand_mesh)
     try:
         mesh, fit, notes = band_preview(state, sim)
     except ConfigError as e:
-        return BandView(prefill, error=e)
-    return BandView(prefill, mesh, fit, tuple(notes))
+        return BandView(prefill, error=e, hand_mesh=hand_mesh)
+    return BandView(prefill, mesh, fit, tuple(notes), hand_mesh=hand_mesh)
 
 
 # --- runs and results -----------------------------------------------------------------------------------

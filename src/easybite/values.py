@@ -178,6 +178,11 @@ def utensils_folder() -> Path:
     return config_folder() / "utensils"
 
 
+def hands_folder() -> Path:
+    """Where uploaded hands are kept, on this computer only: ``hands`` in ``config_folder()``."""
+    return config_folder() / "hands"
+
+
 def deg2rad(x):
     return x * (math.pi / 180.0)
 

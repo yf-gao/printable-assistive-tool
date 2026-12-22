@@ -12,14 +12,16 @@ from easybite.evaluate import RunConfig, run_settings
 from conftest import build, example_clip_files
 from easybite.gui.state import (MAX_UPLOAD_BYTES, FieldError, GuiState, band_preview, band_view, clamp_dish,
                                 clips_folder, condition_to_save, editable_values, fit_words, holder_values,
-                                prefilled_scale, save_uploaded_clip, save_uploaded_utensil, to_config,
-                                to_holder_request, uploaded_clips, view_transform)
+                                prefilled_scale, save_uploaded_clip, save_uploaded_hand, save_uploaded_utensil,
+                                to_config, to_holder_request, uploaded_clips, uploaded_hands, view_transform)
 from easybite.holder.assemble import HolderRequest
 from easybite.holder.band import BandFit
 from easybite.holder.clip import load_clip
+from easybite.holder.hand_mesh import load_hand
 from easybite.scene import SceneSetup, validate_scene
 from easybite.utensil import load_utensil
-from easybite.values import ConfigError, load_defaults
+from easybite.values import ConfigError, hands_folder, load_defaults
+from hand_fixtures import HandFile, refined, right_hand
 
 D = load_defaults()
 
@@ -375,3 +377,127 @@ def test_the_clips_folder_lists_only_clips_with_a_description(tmp_path, monkeypa
     kept = save_uploaded_clip("mine.stl", stl, toml, clips_folder())
     (clips_folder() / "loose.stl").write_bytes(stl)
     assert uploaded_clips() == [kept]
+
+
+# --- an uploaded hand -----------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def hand_file():
+    return HandFile(refined(right_hand(), 6.0))
+
+
+@pytest.fixture
+def kept_hand(hand_file, tmp_path, monkeypatch):
+    """The synthetic hand in the user's hands folder."""
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
+    return save_uploaded_hand("my hand", hand_file.file_mesh, hand_file.description(), hands_folder())
+
+
+def _on(hand, **more) -> GuiState:
+    return GuiState(holder_hand=str(hand), holder_clip="contoured", **more)
+
+
+def test_the_hands_folder_lists_only_hands_with_a_description(kept_hand, tmp_path):
+    assert hands_folder() == tmp_path / "hands"
+    (hands_folder() / "loose.stl").write_bytes(kept_hand.read_bytes())
+    assert uploaded_hands() == [kept_hand] and kept_hand == hands_folder() / "my_hand.stl"
+
+
+def test_no_hands_folder_is_no_hands(tmp_path, monkeypatch):
+    monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "none"))
+    assert uploaded_hands() == [] and not hands_folder().exists()
+
+
+def test_a_kept_hand_loads_and_is_the_same_file_each_time(kept_hand, hand_file, tmp_path):
+    hand = load_hand(kept_hand)
+    assert hand.hand == "right" and hand.palm_breadth_mm == pytest.approx(82.0, abs=0.5)
+    again = save_uploaded_hand("again", hand_file.file_mesh, hand_file.description(), tmp_path / "other")
+    assert again.read_bytes() == kept_hand.read_bytes()
+    assert not list(tmp_path.rglob("*.tmp"))
+
+
+@pytest.mark.parametrize("change, words", [
+    (dict(hand="up"), "hand"), (dict(palm_breadth_mm=300.0), "palm"), (dict(out_of_palm=[0.0, 0.0, 0.0]), "out_of_palm")])
+def test_a_hand_that_cannot_be_used_is_not_kept(hand_file, tmp_path, change, words):
+    with pytest.raises(ConfigError, match=words):
+        save_uploaded_hand("bad", hand_file.file_mesh, hand_file.description(**change), tmp_path / "hands")
+    assert not (tmp_path / "hands").exists()
+
+
+def test_a_mesh_with_too_many_triangles_is_not_kept(hand_file, tmp_path, monkeypatch):
+    monkeypatch.setattr("easybite.gui.state.MAX_UPLOAD_BYTES", 84 + 50 * 100)
+    with pytest.raises(ConfigError, match="triangles.* at most 100"):
+        save_uploaded_hand("big", hand_file.file_mesh, hand_file.description(), tmp_path / "hands")
+    assert not (tmp_path / "hands").exists()
+
+
+def test_the_holder_request_has_the_hand_and_no_scale_for_a_contoured_band(kept_hand):
+    r = to_holder_request(_on(kept_hand, holder_scale=7.0))              # a number left in the hidden box is not used
+    assert (r.hand, r.clip, r.scale) == (str(kept_hand), "contoured", None)
+    r = to_holder_request(GuiState(holder_hand=str(kept_hand), holder_scale=1.1))
+    assert (r.hand, r.clip, r.scale) == (str(kept_hand), "example", 1.1)
+    with pytest.raises(FieldError) as e:
+        to_holder_request(GuiState(holder_hand=str(kept_hand), holder_scale=7.0))
+    assert e.value.field == "holder_scale"
+
+
+@pytest.mark.parametrize("state, field", [(GuiState(holder_hand="/no/such/hand.stl"), "holder_hand"),
+                                          (GuiState(holder_clip="contoured"), "holder_clip")])
+def test_a_missing_hand_is_a_field_error(state, field):
+    with pytest.raises(FieldError) as e:
+        to_holder_request(state)
+    assert e.value.field == field
+
+
+def test_band_view_shapes_the_band_to_the_uploaded_hand(kept_hand, sim):
+    view = band_view(_on(kept_hand), sim)
+    assert view.error is None and view.prefill is None
+    assert view.fit.palm_breadth_mm == pytest.approx(82.0, abs=0.5) and view.fit.overlap_mm == 0.0
+    assert 0.02 < view.mesh.extents[0] < 0.03                             # the band's width, metres
+    np.testing.assert_allclose(view.hand_mesh.bounds, load_hand(kept_hand).mesh_mm.bounds * 0.001)
+    assert view.warnings == ()
+    assert band_view(_on(kept_hand, holder_closed_end="little_finger"), sim).hand_mesh is view.hand_mesh   # loaded once
+
+
+def test_band_view_puts_a_clip_on_the_uploaded_hand(kept_hand, sim):
+    view = band_view(GuiState(holder_hand=str(kept_hand), holder_scale=0.8), sim)
+    assert view.error is None and view.prefill == prefilled_scale(GuiState(holder_hand=str(kept_hand)), sim)
+    assert view.fit.palm_breadth_mm == pytest.approx(82.0, abs=0.5) and view.hand_mesh is not None
+    assert any("overlaps the uploaded hand" in w for w in view.warnings)
+
+
+def test_band_view_without_an_uploaded_hand_has_no_hand(sim):
+    assert band_view(GuiState(), sim).hand_mesh is None
+
+
+def test_a_band_that_does_not_fit_still_shows_the_hand(kept_hand, sim):
+    view = band_view(_on(kept_hand, holder_toward_fingers_mm=110.0), sim)
+    assert view.mesh is None and view.hand_mesh is not None
+    assert view.error.field == "holder_toward_fingers_mm" and "No continuous palm" in str(view.error)
+
+
+def test_the_uploaded_hands_own_warnings_come_first(hand_file, sim, tmp_path):
+    path = save_uploaded_hand("flat", hand_file.file_mesh, hand_file.description(palm_thickness_mm=18.0), tmp_path)
+    view = band_view(_on(path), sim)
+    assert view.error is None and "calibration compressed" in view.warnings[0]
+
+
+def test_a_hand_of_the_other_side_is_a_message_about_the_hand(kept_hand, sim):
+    view = band_view(_on(kept_hand, arm="left"), sim)
+    assert view.error.field == "holder_hand" and "is a right hand, but the run is for the left arm" in str(view.error)
+    assert view.hand_mesh is None and view.mesh is None
+
+
+def test_a_hand_changed_on_disk_is_loaded_again(kept_hand, hand_file, sim):
+    before = band_view(_on(kept_hand), sim)
+    save_uploaded_hand("my hand", hand_file.file_mesh, hand_file.description(palm_breadth_mm=70.0), hands_folder())
+    after = band_view(_on(kept_hand), sim)
+    assert before.fit.palm_breadth_mm > 80.0 and after.fit.palm_breadth_mm == pytest.approx(70.0, abs=0.5)
+    kept_hand.with_suffix(".toml").unlink()
+    assert band_view(_on(kept_hand), sim).error.field == "holder_hand"
+
+
+def test_the_contoured_bands_settings_are_listed_in_words():
+    rows = {r.key: r for r in holder_values(GuiState())}
+    assert (rows["holder.band_width_mm"].label, rows["holder.band_width_mm"].unit) == ("band width", "mm")
+    assert (rows["holder.warn_thickness_scale"].value, rows["holder.warn_thickness_scale"].unit) == (0.25, "share")

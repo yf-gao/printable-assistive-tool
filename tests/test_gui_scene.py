@@ -13,6 +13,7 @@ from importlib import resources
 
 import numpy as np
 import pytest
+import trimesh
 from nicegui import ui
 from nicegui.elements.upload_files import SmallFileUpload
 
@@ -498,6 +499,46 @@ async def test_the_scoop_marker_is_mirrored_for_a_left_arm(user):
         view.rebuild(sim, "right")                     # the same marker, drawn for a right arm again
     (marker,) = _named(user, scene3d.MARKER_NAME)
     assert (marker.x, marker.y, marker.z) == pytest.approx((0.4, -0.1, 0.8))
+
+
+# --- an uploaded hand in place of the model's -----------------------------------------------------------
+
+async def test_an_uploaded_hand_takes_the_model_hands_place_and_survives_a_rebuild(user):
+    parts = await _parts_page(user, "/custom-hand")
+    view, sim, other = parts["view"], _setup_model(no_dish=True), _setup_model()
+    mesh = trimesh.creation.box((0.18, 0.03, 0.08))
+    with user:
+        view.rebuild(sim, "right")
+        view.show(sim.frame(sim.neutral_q()))
+    capsules = lambda: [o for o in _scene(user).objects.values() if (o.name or "").startswith("hand/")]
+    rest = lambda: [o for o in _scene(user).objects.values() if (o.name or "").startswith(("forearm/", "utensil/"))]
+    assert capsules() and all(o.visible_ for o in capsules())
+    with user:
+        view.set_custom_hand_shape(mesh)
+    (drawn,), (axes,) = _named(user, scene3d.CUSTOM_HAND_NAME), _named(user, "palm_axes")
+    assert (drawn.x, drawn.y, drawn.z) == pytest.approx((axes.x, axes.y, axes.z)) and drawn.R == axes.R
+    assert not any(o.visible_ for o in capsules()) and rest() and all(o.visible_ for o in rest())
+    with user:
+        view.rebuild(other, "right")                                        # the scene is made again
+        view.show(other.frame(other.neutral_q()))
+    assert len(_named(user, scene3d.CUSTOM_HAND_NAME)) == 1 and not any(o.visible_ for o in capsules())
+    with user:
+        view.set_custom_hand_shape(None)
+    assert _named(user, scene3d.CUSTOM_HAND_NAME) == [] and capsules() and all(o.visible_ for o in capsules())
+
+
+async def test_an_uploaded_hand_is_mirrored_for_a_left_arm(user):
+    parts = await _parts_page(user, "/custom-hand-left")
+    view, sim, mesh = parts["view"], _setup_model(no_dish=True), trimesh.creation.box((0.18, 0.03, 0.08))
+    places = {}
+    for arm in ("right", "left"):
+        with user:
+            view.rebuild(sim, arm)
+            view.set_custom_hand_shape(mesh)
+            view.show(sim.frame(sim.neutral_q()))
+        (drawn,) = _named(user, scene3d.CUSTOM_HAND_NAME)
+        places[arm] = (drawn.x, drawn.y, drawn.z)
+    assert places["left"] == pytest.approx((places["right"][0], -places["right"][1], places["right"][2]))
 
 
 def _dots(user) -> list:

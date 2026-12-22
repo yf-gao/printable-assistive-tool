@@ -28,6 +28,10 @@ The holder's band is drawn too (``set_holder_shape``): one STL object in the
 palm frame, in metres, placed at ``SimModel.palm_pose`` in every frame shown
 and kept across rebuilds, so it follows the hand through a bite.
 
+An uploaded hand is drawn in the same way (``set_custom_hand_shape``), and the
+model hand's own shapes are hidden while it is; the rest of the body, the
+forearm included, and the ghost stay the model's.
+
 A model whose setup has no dish (a movement taken from a clip) is drawn
 with its table and no dish. The scoop point of such a movement is drawn as
 one small sphere (``show_marker``), kept across rebuilds as the holder is.
@@ -72,6 +76,8 @@ PALM_AXES = (("toward fingers", 0, "#c62828"), ("out of palm", 1, "#2e7d32"), ("
 PALM_AXES_BOX = "palm axes"
 HOLDER_NAME = "holder"
 HOLDER_COLOUR, HOLDER_OPACITY = "#ef6c00", 0.85
+CUSTOM_HAND_NAME = "custom_hand"
+CUSTOM_HAND_COLOUR = "#e0b898"
 MARKER_RADIUS_M = 0.008
 MARKER_COLOUR = "#1565c0"
 MARKER_NAME = "scoop point"
@@ -142,6 +148,8 @@ class SceneView:
         self._camera_arm: str | None = None
         self._holder_mesh: trimesh.Trimesh | None = None      # the band, palm frame, metres
         self._holder = None                                   # its scene object
+        self._hand_mesh: trimesh.Trimesh | None = None        # an uploaded hand, palm frame, metres
+        self._hand = None                                     # its scene object
         self._palm: tuple | None = None                       # the palm frame as last shown: (position, rotation)
         self._marker_position: np.ndarray | None = None       # the scoop point, world frame of the right-arm model
         self._marker = None                                   # its scene object
@@ -170,7 +178,7 @@ class SceneView:
         self._signature = signature
         self.scene.delete_objects()
         self._objects, self._ghosts, self._dishes, self._dots = {}, {}, {}, []
-        self._holder = self._marker = None        # deleted with the rest
+        self._holder = self._hand = self._marker = None        # deleted with the rest
         self._kinds = {g.name: g for g in geoms}
         with self.scene:
             for g in geoms:
@@ -179,6 +187,7 @@ class SceneView:
                     self._ghosts[g.name] = self._create(g, urls.get(g.name), ghost=True).visible(False)
             self._axes = self._palm_arrows(mirrored) if "hand/palm" in self._kinds else []
             self._draw_holder()
+            self._draw_custom_hand()
             self._draw_marker()
             for kind, parts in dishes.items():
                 with self.scene.group() as group:
@@ -242,10 +251,39 @@ class SceneView:
         self._place_holder()
 
     def _place_holder(self) -> None:
-        if self._holder is not None and self._palm is not None:
+        self._at_palm(self._holder)
+
+    def _at_palm(self, obj) -> None:
+        """Put a scene object made in the palm frame at the palm in the frame shown last."""
+        if obj is not None and self._palm is not None:
             p, rot = view_transform(self._arm, *self._palm)
-            self._holder.move(*p)
-            self._holder.rotate_R(rot)
+            obj.move(*p)
+            obj.rotate_R(rot)
+
+    def set_custom_hand_shape(self, mesh: trimesh.Trimesh | None) -> None:
+        """Draw ``mesh`` (an uploaded hand: palm frame, metres) in place of the model hand; ``None`` draws that again.
+
+        Placed, mirrored and kept across rebuilds as the holder's shape is.
+        """
+        if mesh is self._hand_mesh:
+            return
+        self._hand_mesh = mesh
+        if self._hand is not None:
+            self._hand.delete()
+            self._hand = None
+        if self._sim is not None:
+            with self.scene:
+                self._draw_custom_hand()
+
+    def _draw_custom_hand(self) -> None:
+        for name, obj in self._objects.items():
+            if _group(name) == "hand":
+                obj.visible(self._hand_mesh is None)
+        if self._hand_mesh is None or self._hand is not None:
+            return
+        url = mesh_url(self._hand_mesh, self._arm == "left")
+        self._hand = self.scene.stl(url).with_name(CUSTOM_HAND_NAME).material(CUSTOM_HAND_COLOUR)
+        self._at_palm(self._hand)
 
     def show_marker(self, position_m: Sequence[float] | None) -> None:
         """Draw the scoop point as a small sphere at ``position_m`` (world frame, metres), replacing the one drawn.
@@ -319,6 +357,7 @@ class SceneView:
         if self._sim is not None and "hand/palm" in frame:
             self._palm = self._sim.palm_pose(frame)
             self._place_holder()
+            self._at_palm(self._hand)
             if self._axes:
                 p, rot = view_transform(self._arm, *self._palm)
                 self._axes[0].move(*p)
