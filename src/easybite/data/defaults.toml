@@ -333,6 +333,12 @@ wrist_twist_end_deg   = { value = 45, source = "estimate" }
 # opening is strap_opening_length_mm across the band and strap_opening_width_mm
 # along it, centred strap_opening_inset_mm from the free end of the plate and
 # of the arm; strap_room_mm each side of that part is kept clear for the strap.
+# A band shaped to an uploaded hand is band_width_mm wide (toward the fingers)
+# and band_thickness_mm thick, band_clearance_mm off the skin, with its two
+# rims rounded by band_edge_round_mm. The hand mesh is smoothed over
+# band_hand_smooth_mm first, so scan bumps are not printed. Stretching the
+# hand to a measured palm thickness by more than the share
+# warn_thickness_scale is reported with a warning.
 [holder]
 clearance_mm           = { value = 0.3, source = "estimate" }
 wall_mm                = { value = 2.4, source = "estimate" }
@@ -357,6 +363,12 @@ strap_opening_length_mm = { value = 18, source = "estimate" }
 strap_opening_width_mm  = { value = 3, source = "estimate" }
 strap_opening_inset_mm  = { value = 10.5, source = "estimate" }
 strap_room_mm           = { value = 4, source = "estimate" }
+band_width_mm           = { value = 25.0, source = "estimate" }
+band_thickness_mm       = { value = 3.5, source = "estimate" }
+band_clearance_mm       = { value = 0.5, source = "estimate" }
+band_hand_smooth_mm     = { value = 1.0, source = "estimate" }
+band_edge_round_mm      = { value = 1.0, source = "estimate" }
+warn_thickness_scale    = { value = 0.25, source = "estimate" }
 
 # Video-tracked motion (src/easybite/video). A clip is tracked at sample_fps
 # frames per second and its joint angles are put on an even grid at

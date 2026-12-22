@@ -10,7 +10,7 @@ from easybite.values import ConfigError, number, with_overrides
 
 @dataclass(frozen=True)
 class HolderSettings:
-    """Every ``[holder]`` number. Lengths are in millimetres, the density in g/cm³."""
+    """Every ``[holder]`` number. Lengths are in millimetres, the density in g/cm³, ``warn_thickness_scale`` a share."""
 
     clearance_mm: float
     wall_mm: float
@@ -35,6 +35,17 @@ class HolderSettings:
     strap_opening_width_mm: float
     strap_opening_inset_mm: float
     strap_room_mm: float
+    band_width_mm: float
+    band_thickness_mm: float
+    band_clearance_mm: float
+    band_hand_smooth_mm: float
+    band_edge_round_mm: float
+    warn_thickness_scale: float
+
+
+# The settings that only a holder on an uploaded hand uses: reports of the model hand leave them out.
+CUSTOM_HAND_SETTINGS = ("band_width_mm", "band_thickness_mm", "band_clearance_mm", "band_hand_smooth_mm",
+                        "band_edge_round_mm", "warn_thickness_scale")
 
 
 def holder_settings(defaults: dict, overrides: Mapping[str, float] = {}) -> HolderSettings:

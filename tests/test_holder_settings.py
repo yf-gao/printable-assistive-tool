@@ -25,3 +25,9 @@ def test_overrides_only_holder_keys():
 def test_lengths_must_be_positive():
     with pytest.raises(ConfigError, match="holder.wall_mm must be greater than 0"):
         holder_settings(load_defaults(), {"holder.wall_mm": 0})
+
+
+def test_the_contoured_band_settings_read():
+    s = holder_settings(load_defaults())
+    assert (s.band_width_mm, s.band_thickness_mm, s.band_clearance_mm) == (25.0, 3.5, 0.5)
+    assert (s.band_hand_smooth_mm, s.band_edge_round_mm, s.warn_thickness_scale) == (1.0, 1.0, 0.25)

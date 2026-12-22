@@ -89,6 +89,13 @@ def keep_out(sim: SimModel, grown_mm: float) -> m3.Manifold:
     for c in hand.capsules:
         pieces.append(_capsule(np.asarray(c.p0) * 1000.0, np.asarray(c.p1) * 1000.0, mm(c.radius) + grown_mm))
 
+    pieces += forearm_capsules(sim, grown_mm)
+    return m3.Manifold.batch_boolean(pieces, m3.OpType.Add)
+
+
+def forearm_capsules(sim: SimModel, grown_mm: float) -> list[m3.Manifold]:
+    """The model's forearm at the neutral posture, every radius increased by ``grown_mm``, a solid for each part."""
+    pieces = []
     frame = sim.frame(sim.neutral_q())
     origin, axes = sim.palm_pose(frame)
     for geom in sim.visual_geoms():
@@ -101,7 +108,7 @@ def keep_out(sim: SimModel, grown_mm: float) -> m3.Manifold:
         axis = np.asarray(rot)[:, 2] * half
         ends = [axes.T @ (np.asarray(pos) + s * axis - origin) * 1000.0 for s in (-1.0, 1.0)]
         pieces.append(_capsule(ends[0], ends[1], mm(radius) + grown_mm))
-    return m3.Manifold.batch_boolean(pieces, m3.OpType.Add)
+    return pieces
 
 
 def _first_hit(solid: m3.Manifold, start: np.ndarray, direction: np.ndarray, reach: float = 1000.0) -> np.ndarray | None:

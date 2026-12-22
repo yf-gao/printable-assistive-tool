@@ -512,6 +512,12 @@ Palm-clip holder generator (`[holder]`).
 | `holder.strap_opening_width_mm` | 3 | estimate | Not checked. The owner's choice, 2026-12-19, for a 16 mm strap; the toast clip's own openings are about 20.4 × 3 mm. | estimate |
 | `holder.strap_opening_inset_mm` | 10.5 | estimate | Not checked. Where the owner's toast clip has the opening in its plate (centred about 10.5 mm from the plate's free end, measured 2026-12-19). On the plain clip, whose free ends are rounded, it leaves 3.0 mm of band each side of an 18 mm opening; 6 mm left 0.6 mm. | estimate |
 | `holder.strap_room_mm` | 4 | estimate | Not checked. | estimate |
+| `holder.band_width_mm` | 25 | estimate | Not checked. The example band's width: an 18 mm strap opening leaves 3.5 mm of band each side. | estimate |
+| `holder.band_thickness_mm` | 3.5 | estimate | Not checked. The example band's plate thickness. | estimate |
+| `holder.band_clearance_mm` | 0.5 | estimate | Not checked: no print has been tried on a hand yet. | estimate |
+| `holder.band_hand_smooth_mm` | 1 | estimate | Not checked. About the size of the bumps in a phone scan. | estimate |
+| `holder.band_edge_round_mm` | 1 | estimate | Not checked. | estimate |
+| `holder.warn_thickness_scale` | 0.25 | estimate | Not checked. | estimate |
 
 ### rula
 

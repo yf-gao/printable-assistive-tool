@@ -30,7 +30,7 @@ from easybite.holder.assemble import Holder
 from easybite.holder.pocket import build_pocket
 from easybite.holder.replay import Replay, movements_from_file
 from easybite.holder.screw import pocket_test_piece, screw_parts
-from easybite.holder.settings import HolderSettings, holder_settings
+from easybite.holder.settings import CUSTOM_HAND_SETTINGS, HolderSettings, holder_settings
 from easybite.holder.solid import canonical, closed_solid, part_contacts, reads_back_closed, to_trimesh
 from easybite.holder.strap import STRAP_PLAY_MM
 from easybite.pose import POSE_FIELDS, Pose
@@ -110,7 +110,7 @@ def holder_report(holder: Holder, replay: Replay | None, video: Mapping | None =
     overridden = dict(holder.request.overrides)
     settings = {f.name: {"value": getattr(holder.settings, f.name),
                          "source": "user" if f"holder.{f.name}" in overridden else defaults["holder"][f.name].source}
-                for f in fields(HolderSettings)}
+                for f in fields(HolderSettings) if f.name not in CUSTOM_HAND_SETTINGS}
     notices = [NOTICE, STRENGTH, HELPER] + ([FOOD_SAFE] if holder.cfg.utensil in KINDS else [])
     placement = holder.band.placement if holder.band is not None else None
     mass_note = (None if holder.mass_g is None or video is not None

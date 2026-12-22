@@ -17,6 +17,7 @@ from easybite.holder.assemble import HolderRequest, generate_holder
 from easybite.holder.output import (DEPTH_NOTE, HOLDER_FILE, HOLDER_ZIP, README_FILE, REPORT_FILE, TABLE_ESTIMATED,
                                     _readme, holder_report, holder_zip, pose_from_result_file, write_holder)
 from easybite.holder.replay import Hit, Replay
+from easybite.holder.settings import CUSTOM_HAND_SETTINGS
 from easybite.person import Person
 from easybite.report import write_result_json
 from easybite.scene import SceneSetup
@@ -346,3 +347,9 @@ def test_a_level_1_holders_zip_is_unchanged(built, tmp_path):
         paths = write_holder(tmp_path / str(replay is None), built, replay)
         assert _entries(archive) == {p.name: p.read_bytes() for p in paths}
         assert "video" not in json.loads(_entries(archive)[REPORT_FILE])
+
+
+def test_a_holder_on_the_model_hand_does_not_list_the_uploaded_hands_settings(built):
+    report = holder_report(built, None)
+    assert not [name for name in report["settings"] if name in CUSTOM_HAND_SETTINGS]
+    assert "band_width_mm" not in _readme(report)
