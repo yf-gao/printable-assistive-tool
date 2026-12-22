@@ -60,6 +60,7 @@ from easybite.model import SimModel, VisualGeom
 from easybite.scene import dish_origin
 
 MESH_URL = "/easybite-meshes"
+VIEW = "page-view"                      # marker, for tests
 # Geom groups that never move during a bite: they get no ghost copy.
 _STILL = ("chair", "table", "rim", "dish_floor")
 _DISH_GROUPS = ("rim", "dish_floor")
@@ -125,6 +126,21 @@ def _turn_y_to(d: np.ndarray) -> list[list[float]]:
     return np.column_stack([side, d, np.cross(side, d)]).tolist()
 
 
+def palm_arrow(scene: ui.scene, label: str, d: np.ndarray, colour: str, size: float = 1.0) -> list:
+    """An arrow from the origin of the group being built along the unit vector ``d``: its shaft, head and label."""
+    turn = _turn_y_to(d)
+    length, head_length = _ARROW_LENGTH_M * size, _HEAD_LENGTH_M * size
+    shaft = scene.cylinder(_ARROW_RADIUS_M * size, _ARROW_RADIUS_M * size, length, 8)
+    head = scene.cone(_HEAD_RADIUS_M * size, head_length, 12)
+    text = scene.text(label, f"color: {colour}; font-size: 11px; font-weight: 600")
+    shaft.with_name(f"palm_axes/{label}/shaft").material(colour).move(*(d * length / 2))
+    head.with_name(f"palm_axes/{label}/head").material(colour).move(*(d * (length + head_length / 2)))
+    text.with_name(f"palm_axes/{label}/label").move(*(d * (length + 2.5 * head_length)))
+    shaft.rotate_R(turn)
+    head.rotate_R(turn)
+    return [shaft, head, text]
+
+
 class SceneView:
     """The 3D view of one page."""
 
@@ -133,7 +149,7 @@ class SceneView:
         self._on_dish_moved = on_dish_moved
         self._on_point_clicked = on_point_clicked
         self.scene = ui.scene(width=900, height=560, grid=(4, 40), background_color="#f5f5f5",
-                              on_drag_end=self._dropped, on_click=self._clicked).classes("w-full")
+                              on_drag_end=self._dropped, on_click=self._clicked).classes("w-full").mark(VIEW)
         self.axes_box = ui.checkbox(PALM_AXES_BOX, value=True, on_change=lambda e: self._show_axes()) \
             .props("dense").classes("px-2")
         self._axes: list = []                        # the palm arrows' group, then each of its parts
@@ -214,17 +230,7 @@ class SceneView:
         with self.scene.group().with_name("palm_axes") as group:
             for label, axis, colour in PALM_AXES:
                 d = np.eye(3)[axis] * (-1.0 if mirrored and axis == 1 else 1.0)
-                turn = _turn_y_to(d)
-                shaft = self.scene.cylinder(_ARROW_RADIUS_M, _ARROW_RADIUS_M, _ARROW_LENGTH_M, 8)
-                head = self.scene.cone(_HEAD_RADIUS_M, _HEAD_LENGTH_M, 12)
-                text = self.scene.text(label, f"color: {colour}; font-size: 11px; font-weight: 600")
-                shaft.with_name(f"palm_axes/{label}/shaft").material(colour).move(*(d * _ARROW_LENGTH_M / 2))
-                head.with_name(f"palm_axes/{label}/head").material(colour) \
-                    .move(*(d * (_ARROW_LENGTH_M + _HEAD_LENGTH_M / 2)))
-                text.with_name(f"palm_axes/{label}/label").move(*(d * (_ARROW_LENGTH_M + 2.5 * _HEAD_LENGTH_M)))
-                shaft.rotate_R(turn)
-                head.rotate_R(turn)
-                parts += [shaft, head, text]
+                parts += palm_arrow(self.scene, label, d, colour)
         return [group, *parts]
 
     def set_holder_shape(self, mesh: trimesh.Trimesh | None) -> None:

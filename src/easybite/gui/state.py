@@ -388,13 +388,17 @@ def _write_atomic(dest: Path, data: bytes) -> None:
         raise
 
 
+def _kept_name(filename: str, default_name: str) -> str:
+    stem = filename[:-4] if filename.lower().endswith(".stl") else filename
+    return _UNSAFE.sub("_", stem)[:MAX_NAME_CHARS] or default_name
+
+
 def _save_upload(filename: str, stl: bytes, description: bytes, folder: Path, check, default_name: str,
                  what: str) -> Path:
     for part, data in (("STL", stl), ("description", description)):
         if len(data) > MAX_UPLOAD_BYTES:
             raise ConfigError(f"the {part} file is larger than {MAX_UPLOAD_BYTES // 1_000_000} MB")
-    stem = filename[:-4] if filename.lower().endswith(".stl") else filename
-    name = _UNSAFE.sub("_", stem)[:MAX_NAME_CHARS] or default_name
+    name = _kept_name(filename, default_name)
     with tempfile.TemporaryDirectory() as tmp:
         checked = Path(tmp) / f"{name}.stl"
         try:
@@ -456,6 +460,12 @@ def save_uploaded_clip(filename: str, stl: bytes, description: bytes, folder: Pa
 def uploaded_hands() -> list[Path]:
     """The STL files in ``hands_folder()`` that have a description beside them, by name."""
     return _described(hands_folder())
+
+
+def kept_hand(name: str) -> Path | None:
+    """The hand already kept under ``name``, which ``save_uploaded_hand`` would replace, or ``None``."""
+    path = hands_folder() / f"{_kept_name(name, 'hand')}.stl"
+    return path if path.is_file() or path.with_suffix(".toml").is_file() else None
 
 
 def check_hand_size(mesh: trimesh.Trimesh) -> None:
@@ -600,6 +610,11 @@ def _hand(state: GuiState, settings: HolderSettings) -> tuple[CustomHand | None,
     return hand, mesh
 
 
+def hand_shape(state: GuiState) -> trimesh.Trimesh | None:
+    """The uploaded hand chosen as the view draws it (palm frame, metres), or ``None`` for the model hand."""
+    return _hand(state, holder_settings(load_defaults(), dict(state.holder_edits)))[1]
+
+
 def _prefill(clip: Clip, sim: SimModel, hand: CustomHand | None) -> float:
     if hand is None:
         return prefill_scale(clip, sim.dims.hand_length)
@@ -689,7 +704,8 @@ def band_view(state: GuiState, sim: SimModel) -> BandView:
     hand_mesh = None
     try:
         if state.holder_hand is not None:
-            hand_mesh = _hand(state, holder_settings(load_defaults(), dict(to_holder_request(state).overrides)))[1]
+            to_holder_request(state)
+            hand_mesh = hand_shape(state)
         prefill = prefilled_scale(state, sim)
     except ConfigError as e:
         return BandView(None, error=e, hand_mesh=hand_mesh)

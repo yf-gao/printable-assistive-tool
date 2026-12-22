@@ -40,7 +40,9 @@ drawn: a change that arrives while one is placing is worked after it, and the
 older answer is dropped. A change to a holder field draws the band and nothing
 else (the model, the dishes and the playing bite are left alone). A change to the
 person or conditions places it again (the hand it sits on may differ) unless the
-band's key, which holds them, is unchanged.
+band's key, which holds them, is unchanged. With an uploaded hand chosen (the
+Hand selector; ``gui.hand_dialog`` adds one) the band is placed on that hand,
+and the hand is drawn in place of the model's, in the idle view and in a run's.
 
 **The holder.** "Generate holder" (beside "Export reference file") builds the
 holder for the watched pose: ``generate_holder`` with the setup the run was
@@ -51,10 +53,10 @@ in a thread (``run.io_bound``); the replay reads the pose's movements as
 the same files. The outcome lines (``holder_words``) appear
 under the buttons. A built holder is drawn on the hand in place of the band
 while a run is played (not on the idle view of the setup, whose hand may
-differ), and "Download holder files" gives its zip (only while that pose is
-still the one watched). Watching another pose, or
-starting a run, clears it and the band is drawn again. What a page holds of it
-is its ``HolderState``.
+differ), with the uploaded hand it was built on if there was one, and
+"Download holder files" gives its zip (only while that pose is still the one
+watched). Watching another pose, or starting a run, clears it and the band is
+drawn again. What a page holds of it is its ``HolderState``.
 
 **Video mode.** "Open a track file" in the VIDEO group (under CONDITIONS)
 puts the page in video mode until "Clear video": ``refresh`` then hands over
@@ -105,13 +107,13 @@ from easybite.gui.results import ResultsPanel
 from easybite.gui.scene3d import MESH_URL, Playback, SceneView, mesh_folder
 from easybite.gui.state import (REFERENCE_ZIP, STOP_WAIT_S, BandView, FieldError, GuiState, HolderState, RunState,
                                 band_view, can_generate, can_play, can_start, clamp_dish, first_to_watch, frames_for,
-                                holder_shape, idle_posture, is_playable, playback_times, point_label, reference_zip,
-                                report_files, run_pose, to_config, to_holder_request)
+                                hand_shape, holder_shape, idle_posture, is_playable, playback_times, point_label,
+                                reference_zip, report_files, run_pose, to_config, to_holder_request)
 from easybite.gui.tracking import Tracking
 from easybite.gui.video import (CANCELLED, MAX_CLIP_BYTES, VideoProgress, VideoRun, video_first_to_watch, video_generate,
                                 video_notes, video_playable, video_report_files)
 from easybite.gui.videopage import SEARCH_HINT_VIDEO, VideoPage
-from easybite.holder.assemble import Holder, generate_holder
+from easybite.holder.assemble import CONTOURED_CLIP, Holder, generate_holder
 from easybite.holder.output import HOLDER_ZIP, holder_zip
 from easybite.holder.replay import Replay, movements_from_file, replay
 from easybite.model import SimModel
@@ -531,6 +533,7 @@ class _Page:
         self._band_dirty = False                # the setup changed since the band being placed was asked for
         self.hs = HolderState()                 # the holder generated for the watched pose (or being generated)
         self._generated = None                  # its mesh to draw (palm frame, metres), if built
+        self._generated_hand = None             # the uploaded hand it was built on, drawn with it
         self._in_run_view = False               # the view shows a run's model (not the setup's idle one)
         self.video = VideoPage(self)            # video mode: built first, its group is built inside the setup column
         ui.context.client.on_delete(self._on_delete)
@@ -618,11 +621,15 @@ class _Page:
     def _band_key_of(self) -> tuple:
         """Everything the band depends on: the holder fields, the clip's files, and the hand it sits on."""
         s, cfg = self.state, self.cfg
-        stamp: tuple = ()
-        if s.holder_clip != "example":
-            path = Path(s.holder_clip)
-            stamp = tuple(p.stat().st_mtime_ns if p.exists() else None for p in (path, path.with_suffix(".toml")))
-        return (s.holder_clip, stamp, s.holder_scale, s.holder_closed_end, s.holder_toward_fingers_mm,
+
+        def stamp(name: str) -> tuple:
+            path = Path(name)
+            return tuple(p.stat().st_mtime_ns if p.exists() else None for p in (path, path.with_suffix(".toml")))
+
+        clip = () if s.holder_clip in ("example", CONTOURED_CLIP) else stamp(s.holder_clip)
+        # an uploaded hand is of one side: the arm matters to it, and not to the model hand
+        hand = () if s.holder_hand is None else (s.holder_hand, stamp(s.holder_hand), cfg.person.arm)
+        return (hand, s.holder_clip, clip, s.holder_scale, s.holder_closed_end, s.holder_toward_fingers_mm,
                 tuple(s.holder_edits.items()), cfg.person.height_cm, cfg.person.weight_kg, cfg.conditions,
                 cfg.overrides)
 
@@ -636,6 +643,8 @@ class _Page:
         if self._band_result is not None and self._band_key == self._band_key_of():
             self._show_band(self._band_result)          # the same band: only the message may have been cleared
             return
+        if self.state.holder_hand is not None:
+            self.panel.band_pending()
         self._band_busy = True                          # now, not when the task first runs: no second loop may start
         self._band_dirty = True
         self._band_task = background_tasks.create(self._place_band(), name="easybite band", context=ui.context.client)
@@ -648,7 +657,7 @@ class _Page:
                 if self._band_result is not None and key == self._band_key:
                     self._show_band(self._band_result)  # typed back to what is shown: nothing to place
                     continue
-                snapshot = replace(self.state, holder_edits=dict(self.state.holder_edits))
+                snapshot = self._holder_state(self.cfg)
                 try:
                     result = await threads.io_bound(band_view, snapshot, sim)
                 except Exception as e:  # noqa: BLE001 - shown beside the clip rather than lost in a background task
@@ -663,6 +672,10 @@ class _Page:
         finally:
             self._band_busy = False
 
+    def _holder_state(self, cfg: RunConfig) -> GuiState:
+        """The HOLDER fields as they are now, for a thread, with the arm of ``cfg`` (a track's, or a run's)."""
+        return replace(self.state, arm=cfg.person.arm, holder_edits=dict(self.state.holder_edits))
+
     def _show_band(self, result: BandView) -> None:
         self.panel.clear_holder_errors()
         self.panel.show_band(result.fit, result.warnings, result.prefill)
@@ -674,8 +687,14 @@ class _Page:
         return self._band_result.mesh if self._band_result is not None else None
 
     def _set_shape(self, band_mesh) -> None:
-        """Draw the generated holder while a run is shown and there is one, else the band."""
-        self.view.set_holder_shape(self._generated if self._in_run_view and self._generated is not None else band_mesh)
+        """Draw the generated holder while a run is shown and there is one, else the band, on the hand it is made for:
+        the uploaded one, or the model's."""
+        if self._in_run_view and self._generated is not None:
+            hand, shape = self._generated_hand, self._generated
+        else:
+            hand, shape = self._band_result.hand_mesh if self._band_result is not None else None, band_mesh
+        self.view.set_custom_hand_shape(hand)
+        self.view.set_holder_shape(shape)
 
     def dish_moved(self, from_edge_m: float, sideways_m: float) -> None:
         """A dish was dropped at ``(from_edge_m, sideways_m)``: keep it on the table, show the numbers, redraw."""
@@ -763,7 +782,7 @@ class _Page:
         hs = self.hs
         r = dict(run_state.rows).get(self.watching)
         if not hs.running and hs.label is not None and (run_state.running or r is not hs.result):
-            self.hs, self._generated = HolderState(), None
+            self.hs, self._generated, self._generated_hand = HolderState(), None, None
             self._set_shape(self._band_mesh())
         self.results.render(run_state, self._notes(run_state), self.hs,
                             watching=self.watching, ghost=self.ghost, _use_page_view=True)
@@ -799,16 +818,20 @@ class _Page:
             self.panel.show_error(e)
             ui.notify(f"Fix the holder settings first: {e}", type="warning")
             return
-        self.hs, self._generated = HolderState(label=label, result=r, running=True), None
+        self.hs = HolderState(label=label, result=r, running=True)
+        self._generated = self._generated_hand = None
+        setup = self._holder_state(run_state.cfg)
         self._set_shape(self._band_mesh())
         self.results.show_holder(self.hs)
-        holder = rep = shape = notes = None
+        holder = rep = shape = notes = hand = None
         error = ""
         try:
             if run_state.video is not None:
                 holder, rep, shape, notes = await self._holders.run(_video_generate, run_state.video, r.pose, request)
             else:
                 holder, rep, shape = await self._holders.run(_generate, run_state.cfg, label, r, request)
+            if request.hand is not None:
+                hand = await threads.io_bound(hand_shape, setup)
         except asyncio.CancelledError:
             return
         except ConfigError as e:
@@ -822,7 +845,7 @@ class _Page:
             self.hs = HolderState()             # another pose is watched, or a run started, meanwhile
         else:
             self.hs = HolderState(label, holder, rep, False, r, error, notes)
-            self._generated = shape
+            self._generated, self._generated_hand = shape, hand
         self._set_shape(self._band_mesh())
         self.results.show_holder(self.hs)
 

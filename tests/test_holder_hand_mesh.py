@@ -9,8 +9,9 @@ import pytest
 import trimesh
 
 from easybite.evaluate import RunConfig, build
-from easybite.holder.hand_mesh import (HandFrame, align_from_two_points, auto_align_hand, flip_palm, format_hand_toml,
-                                       load_hand, load_raw_hand, measure_palm_at_band, reverse_fingers)
+from easybite.holder.hand_mesh import (AlignedPalm, HandFrame, align_from_two_points, auto_align_hand, flip_palm,
+                                       format_hand_toml, load_hand, load_raw_hand, measure_palm_at_band, palm_axes,
+                                       reverse_fingers)
 from easybite.holder.settings import holder_settings
 from easybite.holder.solid import to_trimesh
 from easybite.values import ConfigError, load_defaults
@@ -279,6 +280,28 @@ def _assert_aligned(frame, file, *, point_mm=14.0, normal_deg=15.0, toward_deg=1
     assert np.linalg.norm(frame.palm_point - file.palm_point) * file.mm_per_unit < point_mm
 
 
+@pytest.mark.parametrize("hand", ["right", "left"])
+def test_an_aligned_palm_is_measured_and_ringed_without_closing_it_again(scan, hand):
+    file = HandFile(scan, hand=hand, units="cm", mm_per_unit=10.0)
+    frame = HandFrame(hand, file.palm_point, file.out_of_palm, file.toward_fingers)
+    palm = AlignedPalm(file.file_mesh, frame)
+    for sizes in (("cm", None, None), ("unknown", 90.0, 30.0)):
+        assert palm.measure(*sizes, S) == measure_palm_at_band(file.file_mesh, frame, *sizes, S)
+    ring = palm.ring("cm", None, S)                     # in the file's coordinates, round the palm where the band sits
+    assert ring.is_watertight and ring.volume > 0 and ring.euler_number == 0
+    at = (ring.vertices - frame.palm_point) @ palm_axes(frame).T * 10.0
+    assert at[:, 0].mean() == pytest.approx(S.band_toward_fingers_mm, abs=0.2) and np.ptp(at[:, 0]) < 6
+    assert BREADTH < np.ptp(at[:, 2]) < BREADTH + 12 and THICKNESS < np.ptp(at[:, 1]) < THICKNESS + 12
+
+
+def test_the_ring_is_shown_before_the_size_is_known(scan):
+    file = HandFile(scan, units="unknown", mm_per_unit=105.0)
+    frame = HandFrame("right", file.palm_point, file.out_of_palm, file.toward_fingers)
+    ring = AlignedPalm(file.file_mesh, frame).ring("unknown", None, S)
+    at = (ring.vertices - frame.palm_point) @ palm_axes(frame).T * 105.0
+    assert at[:, 0].mean() == pytest.approx(S.band_toward_fingers_mm, abs=3.0)
+
+
 ALIGNS = {
     "scan": (lambda: open_wrist(bumpy(refined(right_hand(), 3.0)), -55.0), "right"),
     "left": (lambda: refined(right_hand()), "left"),
@@ -340,6 +363,16 @@ def test_two_points_set_the_palm_frame(hand):
     # clicked a little above the skin, and toward a curled fingertip well off the palm's plane
     frame = align_from_two_points(file.file_mesh, file._to_file([2.0, 0.6, 1.0]), file._to_file([120.0, 25.0, 3.0]), hand)
     _assert_aligned(frame, file, point_mm=3.0, normal_deg=3.0, toward_deg=3.0)
+
+
+@pytest.mark.parametrize("forearm", [False, True])
+@pytest.mark.parametrize("aside", [15.0, -15.0, 20.0])
+def test_a_click_beside_the_hollows_middle_hardly_tilts_the_palm(aside, forearm):
+    # the skin slopes there, and a palm frame tilted 10 degrees reads a 28 mm thick palm as 40
+    file = HandFile(refined(right_hand(forearm=forearm), 3.0))
+    frame = align_from_two_points(file.file_mesh, file._to_file([0.0, 0.0, aside]), file._to_file([60.0, -5.0, aside]),
+                                  "right")
+    assert _angle(frame.out_of_palm, file.out_of_palm) < 8.0
 
 
 def test_two_points_that_give_no_direction_are_refused():

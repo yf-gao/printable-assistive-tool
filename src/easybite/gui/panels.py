@@ -25,10 +25,12 @@ from dataclasses import replace
 from nicegui import events, run as nicegui_run, ui
 
 from easybite.condition import list_presets, load_condition, save_user_condition
+from easybite.gui.hand_dialog import HandDialog
 from easybite.gui.state import (MAX_UPLOAD_BYTES, GuiState, clips_folder, condition_to_save, editable_values,
                                 edits_still_listed, fit_words, holder_values, pose_label, save_uploaded_clip,
-                                save_uploaded_utensil, uploaded_clips, uploaded_utensils, utensil_kind,
+                                save_uploaded_utensil, uploaded_clips, uploaded_hands, uploaded_utensils, utensil_kind,
                                 utensils_folder)
+from easybite.holder.assemble import CONTOURED_CLIP
 from easybite.pose import POSE_FIELDS
 from easybite.scene import DISHES
 from easybite.utensil import KINDS
@@ -50,11 +52,14 @@ _VALUE_GROUPS = (("condition", "Condition values"), ("movement", "Movement prefe
                  ("phases", "Phase durations"), ("cost", "Cost balance"), ("search", "Search"))
 # Messages shown under a group of controls rather than on one number field.
 _MESSAGE_PLACES = ("conditions", "utensil", "scoop", "upload", "dishes", "dish_position", "save",
-                   "holder_clip", "holder_closed_end", "holder_edits", "holder_upload")
+                   "holder_hand", "holder_clip", "holder_closed_end", "holder_edits", "holder_upload")
 _KEPT_MESSAGES = ("upload", "save", "holder_upload")      # not those of the last mistake in the setup
 EXAMPLE_BAND = "example band"
+MODEL_HAND = "model hand (default)"
+CONTOURED_BAND = "contoured to hand"
+PLACING = "Placing the band on the uploaded hand…"
 CLOSED_ENDS = {"thumb": "thumb side", "little_finger": "little-finger side"}
-CLIP_UPLOAD, UTENSIL_UPLOAD = "clip-upload", "utensil-upload"      # markers, for tests
+CLIP_UPLOAD, UTENSIL_UPLOAD, ADD_HAND = "clip-upload", "utensil-upload", "add-hand"      # markers, for tests
 
 
 def heading(text: str) -> None:
@@ -175,9 +180,15 @@ class SetupPanel:
 
     def _build_holder(self) -> None:
         heading("HOLDER")
+        self.hand_dialog = HandDialog(self._hand_saved, arm=lambda: self._arm.value)
+        with ui.row().classes("w-full items-center no-wrap gap-2"):
+            self._hands = ui.select(self._hand_options(), value=self.state.holder_hand or "", label="Hand",
+                                    on_change=lambda e: self._hand_chosen(e.value)).props("dense").classes("grow")
+            ui.button("+ add", on_click=lambda: self.hand_dialog.open()).props("flat dense no-caps").mark(ADD_HAND)
+        self._message("holder_hand")
         with ui.row().classes("w-full items-center no-wrap gap-2"):
             self._clips = ui.select(self._clip_options(), value=self.state.holder_clip, label="Clip",
-                                    on_change=lambda e: self._set("holder_clip", e.value)) \
+                                    on_change=lambda e: self._clip_chosen(e.value)) \
                 .props("dense").classes("grow")
             ui.button("+ add", on_click=lambda: self._clip_dialog.open()).props("flat dense no-caps")
         self._message("holder_clip")
@@ -194,6 +205,7 @@ class SetupPanel:
             ui.button("Close", on_click=self._clip_dialog.close).props("flat")
         self._number("holder_scale", "Scale factor", "")
         self._numbers["holder_scale"].props("stack-label")
+        self._show_scale()
         ui.label("closed end").classes("text-xs text-grey-7")
         ui.radio(CLOSED_ENDS, value=self.state.holder_closed_end,
                  on_change=lambda e: self._set("holder_closed_end", e.value)).props("inline dense")
@@ -208,7 +220,51 @@ class SetupPanel:
         self._message("holder_edits")
 
     def _clip_options(self) -> dict[str, str]:
-        return {"example": EXAMPLE_BAND, **{str(p): p.stem for p in uploaded_clips()}}
+        contoured = {} if self.state.holder_hand is None else {CONTOURED_CLIP: CONTOURED_BAND}
+        return {**contoured, "example": EXAMPLE_BAND, **{str(p): p.stem for p in uploaded_clips()}}
+
+    def _hand_options(self) -> dict[str, str]:
+        return {"": MODEL_HAND, **{str(p): p.stem for p in uploaded_hands()}}
+
+    def _clip_chosen(self, clip: str) -> None:
+        self._set("holder_clip", clip)
+        self._show_scale()
+
+    def _show_scale(self) -> None:
+        """The scale factor, but not for a band shaped to the hand, which is built to its size."""
+        self._numbers["holder_scale"].set_visibility(self.state.holder_clip != CONTOURED_CLIP)
+
+    def _hand_chosen(self, hand: str) -> None:
+        if not self._showing:
+            self._use_hand(hand or None, contoured=self.state.holder_hand is None)
+
+    def _hand_saved(self, path) -> None:
+        self._showing = True
+        try:
+            self._hands.set_options(self._hand_options(), value=str(path))
+        finally:
+            self._showing = False
+        self._use_hand(str(path), contoured=True)
+
+    def _use_hand(self, hand: str | None, contoured: bool) -> None:
+        """Use an uploaded hand, or the model hand for ``None``, as one change with the clip that goes with it:
+        ``contoured`` chooses the band shaped to the hand, which the model hand never has."""
+        self.state.holder_hand = hand
+        if hand is not None and contoured:
+            self.state.holder_clip = CONTOURED_CLIP
+        elif hand is None and self.state.holder_clip == CONTOURED_CLIP:
+            self.state.holder_clip = "example"
+        self._showing = True
+        try:
+            self._clips.set_options(self._clip_options(), value=self.state.holder_clip)
+        finally:
+            self._showing = False
+        self._show_scale()
+        self._holder_changed()
+
+    def band_pending(self) -> None:
+        """Say that a band is being placed on an uploaded hand: a large scan takes seconds the first time."""
+        self._holder_fit.set_text(PLACING)
 
     def _render_holder_values(self) -> None:
         self._holder_numbers, self._holder_sources = {}, {}
@@ -491,7 +547,7 @@ class SetupPanel:
         for field in (*self._holder_numbers.values(), self._numbers["holder_scale"],
                       self._numbers["holder_toward_fingers_mm"]):
             field.error = None
-        for place in ("holder_clip", "holder_closed_end", "holder_edits"):
+        for place in ("holder_hand", "holder_clip", "holder_closed_end", "holder_edits"):
             self._hide_message(place)
 
     def show_error(self, error: ConfigError) -> None:

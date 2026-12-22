@@ -60,6 +60,8 @@ BAD_NORMAL = ("out_of_palm does not point out of the hand surface at palm_point 
 BREADTH_RANGE_MM = (40.0, 140.0)
 THICKNESS_RANGE_MM = (10.0, 60.0)
 THICKNESS_RATIO_RANGE = (0.5, 2.0)
+_ORDINARY_BREADTH_MM = 80.0      # where the band's ring is drawn before the hand's size is known
+_RING = 0.012                    # the drawn ring's wall, as a share of the hand's longest side
 
 # Shares of the mesh's longest side.
 _WELD = 1e-5                     # vertices this close are one vertex
@@ -73,6 +75,7 @@ _DEBRIS_WARN = 0.05              # a warning when the pieces dropped are more th
 _INTO_PALM_MM = -20.0            # a wrist cut nearer the palm's centre than this is warned about
 _NORMAL_AGREES = 0.3             # least cosine between out_of_palm and the skin's normal at palm_point
 _TOWARD_LEAST_DEG = 45.0         # toward_fingers must be at least this far from out_of_palm's line
+_PATCH = 0.2                     # the skin a clicked point's normal is taken from reaches at most this far
 _PATCH_DEG = 60.0                # skin counted for a clicked point's normal faces within this of the clicked face
 _PALM_SHARE = 0.5                # a cross-section piece smaller than this share of the palm's own is not the palm
 
@@ -257,7 +260,7 @@ def _sizes(units: object, breadth: object, thickness: object) -> tuple[float | N
     return breadth, _measure("palm_thickness_mm", thickness, THICKNESS_RANGE_MM)
 
 
-def _axes(frame: HandFrame) -> np.ndarray:
+def palm_axes(frame: HandFrame) -> np.ndarray:
     """The palm frame's x, y and z axes in the file's coordinates, as rows. A left hand's mirror them (det -1)."""
     if frame.hand not in HANDS:
         raise ConfigError(f"hand: must be 'right' or 'left', got {frame.hand!r}")
@@ -323,14 +326,14 @@ def _crossings(mesh: trimesh.Trimesh, start: np.ndarray, direction: np.ndarray) 
         q = np.cross(s, e1)
         v = (q @ direction) / det
         t = np.einsum("ij,ij->i", e2, q) / det
-    hit = (det != 0) & (u >= 0) & (v >= 0) & (u + v <= 1)
+        hit = (det != 0) & (u >= 0) & (v >= 0) & (u + v <= 1)     # a triangle along the line (det 0) never counts
     order = np.argsort(t[hit], kind="stable")
     return t[hit][order], (det[hit] < 0)[order]                  # det < 0: the face's normal runs along the line
 
 
 def _check_frame(mesh: trimesh.Trimesh, frame: HandFrame) -> np.ndarray:
     """The frame's axes, once its palm point is found on the skin and its normal pointing out of it."""
-    axes = _axes(frame)
+    axes = palm_axes(frame)
     near = _NEAR_POINT * _longest(mesh)
     away = _distances(mesh, np.asarray(frame.palm_point, dtype=float))[1]
     if away.min() > near:
@@ -585,14 +588,47 @@ def _sized(closed: _Closed, units: str, breadth_mm: float | None, thickness_mm: 
     return _Size(scale, ratio, breadth, thickness, tuple(warnings))
 
 
+class AlignedPalm:
+    """A hand closed in its palm frame, to be measured and drawn over and over while its size is being typed."""
+
+    def __init__(self, mesh: trimesh.Trimesh, frame: HandFrame) -> None:
+        self._frame, self._closed = frame, _closed(mesh, frame)
+
+    def measure(self, units: str, palm_breadth_mm: float | None, palm_thickness_mm: float | None,
+                settings: HolderSettings) -> tuple[float, float, float, tuple[str, ...]]:
+        """``measure_palm_at_band`` for this hand."""
+        breadth, thickness = _sizes(units, palm_breadth_mm, palm_thickness_mm)
+        size = _sized(self._closed, units, breadth, thickness, settings)
+        return size.breadth_mm, size.thickness_mm, size.ratio, size.warnings
+
+    def ring(self, units: str, palm_breadth_mm: float | None, settings: HolderSettings) -> trimesh.Trimesh:
+        """A thin ring round the palm where the band sits, in the file's coordinates. While the hand's size is not
+        known (or not a hand's), it is where the band would sit on a palm of ordinary breadth."""
+        sections, band_x = PalmSections(self._closed.solid), settings.band_toward_fingers_mm
+        try:
+            breadth = _sizes(units, palm_breadth_mm, None)[0]
+        except ConfigError:
+            units, breadth = "unknown", _ORDINARY_BREADTH_MM
+        scale = _scale_to(sections, breadth, band_x) if breadth is not None else UNITS_TO_M[units] * 1000.0
+        x, palm = sections.toward(band_x / scale)
+        wall = _RING * self._closed.longest
+        # the outline alone: growing a bumpy one leaves specks of holes beside it
+        outer, inner = (max((m3.CrossSection([line]) for line in palm.offset(by, m3.JoinType.Round).to_polygons()),
+                            key=lambda c: c.area()) for by in (wall, wall / 4))
+        ring = (outer - inner).extrude(1.5 * wall)
+        mesh = to_trimesh(ring)
+        points = np.roll(np.asarray(mesh.vertices), 1, axis=1)                        # (y, z, x) -> (x, y, z)
+        points = points + [x - 0.75 * wall, 0.0, 0.0]
+        faces = mesh.faces[:, ::-1] if self._frame.hand == "left" else mesh.faces
+        return trimesh.Trimesh(points @ palm_axes(self._frame) + self._frame.palm_point, faces, process=False)
+
+
 def measure_palm_at_band(mesh: trimesh.Trimesh, frame: HandFrame, units: str, palm_breadth_mm: float | None,
                          palm_thickness_mm: float | None,
                          settings: HolderSettings) -> tuple[float, float, float, tuple[str, ...]]:
     """The palm's breadth and thickness (mm) where the band sits, what its thickness was stretched by, and warnings:
     what ``load_hand`` would find for a hand saved with these values, without its smoothing."""
-    breadth, thickness = _sizes(units, palm_breadth_mm, palm_thickness_mm)
-    size = _sized(_closed(mesh, frame), units, breadth, thickness, settings)
-    return size.breadth_mm, size.thickness_mm, size.ratio, size.warnings
+    return AlignedPalm(mesh, frame).measure(units, palm_breadth_mm, palm_thickness_mm, settings)
 
 
 # --- the smoothed distance field ---------------------------------------------------------------------
@@ -709,7 +745,7 @@ def load_hand(mesh_path: Path, description_path: Path | None = None,
     desc = _description(mesh_path.with_suffix(".toml") if description_path is None else Path(description_path))
     frame = HandFrame(desc.get("hand"), _triple(desc, "palm_point"), _triple(desc, "out_of_palm"),
                       _triple(desc, "toward_fingers"))
-    _axes(frame)
+    palm_axes(frame)
     units = desc.get("units")
     breadth, thickness = _sizes(units, desc.get("palm_breadth_mm"), desc.get("palm_thickness_mm"))
     mesh, warnings = load_raw_hand(mesh_path)
@@ -922,7 +958,8 @@ def align_from_two_points(mesh: trimesh.Trimesh, palm_point: Sequence[float], to
     """The palm frame from two clicks: the palm's centre and any point toward the middle finger.
 
     ``out_of_palm`` is the mean normal of the skin around the first point (faces within 60° of the clicked one), so
-    a second point off the palm's plane, such as a curled fingertip, does not tilt it.
+    a second point off the palm's plane, such as a curled fingertip, does not tilt it. The skin counted reaches as far
+    as the hand is thick there: a smaller patch would follow the slope of the palm's hollow, or of a wrinkle.
     """
     if hand not in HANDS:
         raise ConfigError(f"hand: must be 'right' or 'left', got {hand!r}")
@@ -930,11 +967,16 @@ def align_from_two_points(mesh: trimesh.Trimesh, palm_point: Sequence[float], to
     face = int(np.argmin(away)) if clicked_face is None else int(clicked_face)
     point, normals = nearest[face], _area_normals(mesh)
     clicked = _unit(normals[face])
-    near = _distances(mesh, point)[1] <= _NEAR_POINT * _longest(mesh)
+    away = _distances(mesh, point)[1]
     alike = normals @ clicked >= math.cos(math.radians(_PATCH_DEG)) * np.linalg.norm(normals, axis=1)
-    out = _unit(normals[near & alike].sum(axis=0))
+    least = _NEAR_POINT * _longest(mesh)
+    out = _unit(normals[(away <= least) & alike].sum(axis=0))
+    t, leaves = _crossings(mesh, point, -out)
+    through = t[leaves & (t > least)]
+    if len(through):
+        out = _unit(normals[(away <= min(through[0], _PATCH * _longest(mesh))) & alike].sum(axis=0))
     toward = np.asarray(toward_point, dtype=float) - point
     toward = toward - (toward @ out) * out
-    if np.linalg.norm(toward) < _NEAR_POINT * _longest(mesh):
+    if np.linalg.norm(toward) < least:
         raise ConfigError("The second point is at the palm's centre; pick one toward the middle finger.")
     return HandFrame(hand, point, out, _unit(toward))
