@@ -22,10 +22,6 @@ searching and building a holder. What cannot (`easybite track-setup`, the
 video settings, the frame rate, a typed camera pitch, among others) is listed
 under "What the interface does not offer", near the end of this page.
 
-> These results come from a model that uses typical condition values which
-> have not been validated on people with these conditions. This is not a
-> medical device and does not replace an occupational therapist.
-
 **What has been tried so far.** One clip: a seated child, 115 cm tall,
 eating one bite with a spoon in the right hand, filmed on a phone and tracked
 on one computer. On that clip the search finds poses that fit the movement,
@@ -438,7 +434,6 @@ About the tracking:
 - The clip's first 0.13 s and last 0.00 s could not be used.
 - 4 frames were left out because the hand jumped between them (a tracking fault).
 
-These results come from a model that uses typical condition values which have not been validated on people with these conditions. This is not a medical device and does not replace an occupational therapist.
 The numbers say how well the pose fits the tracked movement, not the person: a phone tracker places the hand to within centimetres.
 The table's height is estimated from the clip and is on the cautious side.
 Up is estimated; a constant stoop toward the camera is partly straightened.
@@ -604,7 +599,7 @@ or for a typed pose on a track:
 uv run easybite holder --track my-track.json --pose=-27.00090504544183,18.72258090931192,50.915769455024275,0.0,-18.896669694469228,25.951584086474124 --out my-holder
 ```
 
-The holder is built as in the README's "Make a holder", with the same band
+The holder is built as in [holder.md](holder.md), with the same band
 options (`--clip`, `--scale`, `--closed-end`, `--band-position`,
 `--no-strap-openings`, `--set holder.KEY=VALUE`), on a hand of the person's
 size and the posture chosen, and is then replayed on the bite adjusted to
@@ -680,7 +675,7 @@ been tried on anyone.
 
 ## In the interface
 
-`uv run easybite gui` (see the README's "First run: the interface") has a
+`uv run easybite gui` (see [usage.md](usage.md), "The interface") has a
 **VIDEO** group in the setup column, under CONDITIONS. It does what the
 commands above do, with their sentences and their numbers: the table's cells
 come from the same code as the terminal's table, and the files it saves are

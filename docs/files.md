@@ -189,8 +189,8 @@ several, around the holder, in the STL's own coordinates. For example,
 the STL inside that box (the box is not placed relative to `palm_point`).
 The cut is made before the band is moved into the clip frame, and the
 `[parts]` boxes are then applied to what is left. The maintainer's own clips,
-which have a holder of this kind, are not shipped with easybite (see the
-README).
+which have a holder of this kind, are not shipped with easybite (see
+[holder.md](holder.md), "The clip").
 
 To use a clip of your own:
 
@@ -206,7 +206,7 @@ To use a clip of your own:
 
 To build a holder on the person's own hand, easybite needs a mesh of that
 hand and a description beside it, with the same name and the extension
-`.toml`. The interface's "Add a hand" writes both (README, "Your own hand");
+`.toml`. The interface's "Add a hand" writes both ([holder.md](holder.md), "Your own hand");
 this section is for writing or checking the description by hand.
 
 ```
@@ -412,7 +412,7 @@ Top level:
 | key | what it holds |
 |---|---|
 | `schema_version` | `1` |
-| `notices` | the notice, and the note about the table, when it applies (see the README) |
+| `notices` | the notice, and the note about the table, when it applies (see [usage.md](usage.md), "What the measures mean") |
 | `config` | the whole setup: person, conditions, overrides, utensil, scene, scoop styles |
 | `sources` | where every number of the run came from, by the same keys as in `defaults.toml` |
 | `poses` | one entry per pose, in the order of the table |
@@ -484,7 +484,6 @@ of the eleven joints, and `sources` keeps a few of its entries.
     "scoop_styles": ["pitch", "roll"],
     "utensil": "fork"
   },
-  "notices": ["These results come from a model that uses typical condition values which have not been validated on people with these conditions. This is not a medical device and does not replace an occupational therapist."],
   "poses": [
     {
       "cells": {
@@ -625,7 +624,7 @@ of the eleven joints, and `sources` keeps a few of its entries.
 ```
 
 A search's result file also has `extra`. The complete `extra` of the
-small search in the README, run with `--out` added
+small search in the README and [usage.md](usage.md), run with `--out` added
 (`uv run easybite search --utensil fork --radius 0 --poses 24,12 --out my-first-search`),
 shown inside an object of its own:
 
@@ -782,7 +781,7 @@ All meshes are in millimetres, in the palm frame: the origin is the centre of th
 The handle seat (where a holder grips the utensil) is at x = 0, y = 15, z = 20 mm.
 Pose: toward fingers 0 mm, out of palm 15 mm, toward thumb 20 mm, swing toward fingers 20 deg, tilt up 0 deg, roll 0 deg.
 
-These results come from a model that uses typical condition values which have not been validated on people with these conditions. This is not a medical device and does not replace an occupational therapist.
+(the notice: see limits.md)
 ```
 
 ```json
@@ -809,7 +808,6 @@ These results come from a model that uses typical condition values which have no
  "label": "your pose",
  "mirrored": false,
  "notes": [],
- "notice": "These results come from a model that uses typical condition values which have not been validated on people with these conditions. This is not a medical device and does not replace an occupational therapist.",
  "person": {
   "arm": "right",
   "height_cm": 170.0,
@@ -888,7 +886,7 @@ Keys are sorted; numbers are rounded to six decimals.
 |---|---|
 | `outcome` | `"built"` for any file that exists (a refused or failed holder writes none) |
 | `reason` | one sentence: `"The holder was built."` |
-| `warnings` | a list of sentences, empty when there are none. They are the ones in the README's "Make a holder" section. |
+| `warnings` | a list of sentences, empty when there are none. They are listed in [holder.md](holder.md) ("Warnings"). |
 | `pose` | the six pose numbers (`toward_fingers_mm`, `out_of_palm_mm`, `toward_thumb_mm`, `swing_toward_fingers_deg`, `tilt_up_deg`, `roll_deg`), as in `result.json` |
 | `config` | the run the pose was scored with (person, conditions, utensil, scene, scoop styles), as in `result.json`'s `config`; a utensil of your own is named by its file name only |
 | `request` | what the holder was built from besides the run: `clip` (`"example"`, `"contoured"`, or the clip's STL file name), `scale` (the scale factor used; `null` for a contoured band), `hand` (only for a holder on an uploaded hand: the mesh's file name), `closed_end` (`"thumb"` or `"little_finger"`), `toward_fingers_mm` (the band's position along the palm, as it was placed), `strap_openings` (`true` or `false`: whether the request asked for strap openings) and `overrides` (the holder settings you changed, `{}` if none) |

@@ -563,7 +563,7 @@ says otherwise.
   since changes nothing (tested by editing it to a gripping hand, which level 1
   would reject at the pose: the holder's files are unchanged).
 - **The bridge in the hand is checked.** Within the footprint the bridge is not
-  kept off the hand; the README promised it would lie inside the model hand by
+  kept off the hand; the documentation promised it would lie inside the model hand by
   no more than the band's own overlap, but nothing enforced it. Now the holder
   less the band is measured into the model hand, and a holder deeper than the
   band's overlap (with 0.05 mm for the facets) is refused with "The bridge goes
