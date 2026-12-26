@@ -61,7 +61,7 @@ def test_frame_has_every_visual_geom():
     assert set(sim.frame(sim.neutral_q())) == {g.name for g in sim.visual_geoms()}
 
 
-# --- checks added in review: each pins a number the brief's tests above leave open ----------
+# --- further checks: each pins a number the tests above leave open --------------------------
 
 from easybite.model import DISTMAX_M  # noqa: E402
 from easybite.pose import pose_matrix  # noqa: E402
@@ -163,7 +163,7 @@ def test_parked_dish_is_not_drawn():
     assert set(frame) == names and min(p[2] for p, _ in frame.values()) > -1.0
 
 
-# --- Task 11a: the working end's axes and the solid table ---------------------------------------
+# --- the working end's axes and the solid table -------------------------------------------------
 
 from easybite.symbolic import params_of, sym_of  # noqa: E402
 
@@ -190,7 +190,7 @@ def test_the_drawn_table_is_still_a_thin_top():
 
 
 def test_the_palm_pose_of_a_drawing_frame_is_the_palm_site():
-    # The page draws the palm axes from a drawing frame (final review I3); they must be the model's palm frame.
+    # The page draws the palm axes from a drawing frame; they must be the model's palm frame.
     rng = np.random.default_rng(3)
     for _ in range(5):
         q = sim.lo + rng.random(len(sim.lo)) * (sim.hi - sim.lo)

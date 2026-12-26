@@ -47,7 +47,7 @@ def _number(user, label: str) -> ui.number:
     return _element(user, "number", label)
 
 
-# --- the brief's cases ----------------------------------------------------------------------------------
+# --- the basic cases ------------------------------------------------------------------------------------
 
 async def test_page_loads_with_setup_and_notice(user):
     await user.open("/"); await user.should_see("PERSON"); await user.should_see("CONDITIONS")

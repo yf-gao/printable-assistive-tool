@@ -2,7 +2,8 @@
 
 ``easybite track-setup`` is what a user runs: it shows the licences, asks to
 accept them and downloads the tracker's files. This script is for a
-developer who already has those files from the motion spike, under licences
+developer who already has those files from the motion spike (the exploratory
+code that preceded the video feature; not in the repository), under licences
 they accepted then: it lays them out as ``track-setup`` would
 (``easybite.video.setup``) without downloading anything, so that
 
@@ -99,7 +100,7 @@ def _sha256(path: Path) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("spike", type=Path, help="the motion spike's folder (external/motion-spike)")
+    parser.add_argument("spike", type=Path, help="the motion spike's folder")
     parser.add_argument("out", type=Path, help="the models folder to make")
     parser.add_argument("--dinov3", type=Path, default=_torch_hub_dinov3(), help="the DINOv3 source folder")
     args = parser.parse_args()

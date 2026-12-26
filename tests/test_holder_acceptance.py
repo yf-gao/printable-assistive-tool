@@ -1,4 +1,4 @@
-"""The holder generator's acceptance checks 1 to 8, run for real (design section 9; Task 13).
+"""The holder generator's acceptance checks 1 to 8, run for real.
 
 Checks 9 (the whole flow by hand), 10 (the print test) and 11 (the worn test) need a person and are not here;
 ``docs/holder-validation.md`` records them. These tests solve one real bite at the checkpoint's pose A (about a
@@ -59,7 +59,7 @@ pytestmark = pytest.mark.validation
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results" / "holder-validation"
 MODELS = ROOT / "models"
-OWNER_CLIPS = [MODELS / "hand-support-for-fork-and-spoon.stl", MODELS / "hand-support-for-fork-and-spoon-toast.stl"]
+MAINTAINER_CLIPS = [MODELS / "hand-support-for-fork-and-spoon.stl", MODELS / "hand-support-for-fork-and-spoon-toast.stl"]
 SETTINGS = holder_settings(load_defaults())
 UTENSILS = ("spoon", "fork")
 ONE_FOOD_POSITION = SceneSetup(radius_cm=0)
@@ -94,17 +94,17 @@ def slicer_ready(mesh: trimesh.Trimesh) -> dict:
     return found
 
 
-# --- check 1: the owner's clips ---------------------------------------------------------------------------
+# --- check 1: the maintainer's clips ---------------------------------------------------------------------------
 
-def _owner_clip(stl_path: Path) -> Path:
+def _maintainer_clip(stl_path: Path) -> Path:
     if not stl_path.is_file() or not stl_path.with_suffix(".toml").is_file():
-        pytest.skip(f"{stl_path.name}: the owner's clip files are not in models/")
+        pytest.skip(f"{stl_path.name}: the maintainer's clip files are not in models/")
     return stl_path
 
 
-@pytest.mark.parametrize("stl_path", OWNER_CLIPS, ids=lambda p: p.stem)
-def test_check_1_the_owners_clips_load_lose_their_holder_and_scale(stl_path):
-    _owner_clip(stl_path)
+@pytest.mark.parametrize("stl_path", MAINTAINER_CLIPS, ids=lambda p: p.stem)
+def test_check_1_the_maintainers_clips_load_lose_their_holder_and_scale(stl_path):
+    _maintainer_clip(stl_path)
     description = tomllib.loads(stl_path.with_suffix(".toml").read_text(encoding="utf-8"))
     to_mm = UNITS_TO_M[description["units"]] * 1000.0
     raw = trimesh.load_mesh(stl_path, file_type="stl")
@@ -140,7 +140,7 @@ def test_check_1_the_owners_clips_load_lose_their_holder_and_scale(stl_path):
         assert placed.solid.status() == m3.Error.NoError and len(placed.solid.decompose()) == 1
     prefill = prefill_scale(clip, body_dims(cfg.person, run_defaults(cfg)).hand_length)
 
-    # a holder with this clip at pose A: recorded, and pinned not to end in an error (it did before Task 13b)
+    # a holder with this clip at pose A: recorded, and pinned not to end in an error (it once did)
     held = {}
     for factor in (None, 0.8, 1.25, 1.5):
         h = generate_holder(cfg, POSE_A, HolderRequest(clip=str(stl_path), scale=factor))
@@ -176,9 +176,9 @@ async def _until(check, seconds: float = 30.0) -> None:
     assert check()
 
 
-@pytest.mark.parametrize("stl_path", OWNER_CLIPS, ids=lambda p: p.stem)
-async def test_check_1_the_owners_clips_are_drawn_on_the_hand_in_the_interface(user, stl_path, tmp_path, monkeypatch):
-    _owner_clip(stl_path)
+@pytest.mark.parametrize("stl_path", MAINTAINER_CLIPS, ids=lambda p: p.stem)
+async def test_check_1_the_maintainers_clips_are_drawn_on_the_hand_in_the_interface(user, stl_path, tmp_path, monkeypatch):
+    _maintainer_clip(stl_path)
     monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
     await user.open("/")
     (upload,) = user.find(kind=ui.upload, marker="clip-upload").elements
@@ -199,7 +199,7 @@ async def test_check_1_the_owners_clips_are_drawn_on_the_hand_in_the_interface(u
 
 # --- check 2 (and the pose the checks that follow use) -------------------------------------------------------
 
-POST_CHANGE_SEARCH_A = ROOT / "results" / "owner-checkpoint" / "new-pose-A" / "result.json"
+POST_CHANGE_SEARCH_A = ROOT / "results" / "maintainer-checkpoint" / "new-pose-A" / "result.json"
 
 
 def _fallback_poses() -> list[tuple[str, Pose]]:

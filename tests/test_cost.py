@@ -44,7 +44,7 @@ def test_spoon_jerk_counts_only_when_switched_on():
     assert movement_cost(sim, t, Qs, Z, Z, D, wp).spoon_jerk == 0 and movement_cost(sim, t, Qs, Z, Z, DJ, wp).spoon_jerk > 0
 
 
-# --- beyond the brief ---------------------------------------------------------------------------
+# --- further checks -----------------------------------------------------------------------------
 
 def test_shoulder_lift_costs_nothing_at_its_neutral_on_the_lower_limit():
     """Neutral shoulder_lift (0°) is also its lower limit; the limit zone never reaches past neutral."""

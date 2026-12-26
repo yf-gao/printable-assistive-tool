@@ -100,7 +100,7 @@ def test_setup_shows_each_licence_asks_once_for_each_and_fetches_every_file(fold
 
 
 def test_each_file_is_asked_for_under_the_licence_its_source_holds_and_what_is_unconfirmed_is_said(folder):
-    """I2: the body model under the SAM License, the design's Apache-2.0 belief named as unconfirmed; the detector
+    """The body model under the SAM License, the earlier Apache-2.0 belief named as unconfirmed; the detector
     under Apache-2.0 with its own flag."""
     body, detector = setup.SOURCES["body_model_dinov3"], setup.SOURCES["yolox"]
     assert body.licence == "SAM License" and detector.licence == "Apache-2.0"
@@ -111,9 +111,9 @@ def test_each_file_is_asked_for_under_the_licence_its_source_holds_and_what_is_u
     body_at = text.index(f"  covers {body.what} ({body.repository})\n    {setup.BODY_MODEL_NOTE}\n")
     detector_at = text.index(f"  covers {detector.what} ({detector.repository})\n    {setup.DETECTOR_NOTE}\n")
     assert sam < body_at < text.index("\nDINOv3 License: ") < apache < detector_at
-    assert setup.BODY_MODEL_NOTE.startswith("easybite's design believed the MHR body model to be under Apache-2.0; "
+    assert setup.BODY_MODEL_NOTE.startswith("The MHR body model was first taken to be under Apache-2.0; "
                                             "that is not confirmed")
-    assert setup.DETECTOR_NOTE == "Apache-2.0 as its source states; not yet confirmed by easybite's owner."
+    assert setup.DETECTOR_NOTE == "Apache-2.0 as its source states; not yet confirmed by easybite's maintainer."
     assert [q for q in ask.asked if "Apache" in q] == ["Do you accept the Apache-2.0? [y/N] "]
 
 
@@ -419,7 +419,7 @@ def test_many_problems_are_counted_after_the_first_three():
     assert ", and 2 more): run 'easybite track-setup' again." in str(e.value)
 
 
-# --- the developer's tool that lays out a models folder from the spike's files (M5) -----------------------------
+# --- the developer's tool that lays out a models folder from the spike's files ----------------------------------
 
 def _spike_tool():
     path = Path(__file__).resolve().parent.parent / "tools" / "video_models_from_spike.py"

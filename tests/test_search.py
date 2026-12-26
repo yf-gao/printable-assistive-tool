@@ -82,7 +82,7 @@ def test_samples_are_repeatable_and_in_bounds():
 
 def test_no_searched_pose_points_the_utensil_back_toward_the_wrist():
     # The handle's direction in the palm frame is the first column; its x part is positive toward the fingers.
-    back = Pose(1.8, 37.3, -22.6, -50.3, -28.5, 13.0)              # the owner checkpoint's pose B
+    back = Pose(1.8, 37.3, -22.6, -50.3, -28.5, 13.0)              # the maintainer checkpoint's pose B
     assert pose_matrix(back)[0, 0] < -0.5
     edge = fake(30, 3, pose=Pose(0, 15, 20, 0, 0, 0))              # round 2 moves this one either way
     for p in sample_poses(300, D) + _round2_poses([edge], 200, 100, D):
@@ -209,7 +209,7 @@ def test_cancel_returns_what_was_solved():
     assert r.caveat == f"{r.tried} poses were tried. A better pose outside those tried may exist. " \
                        f"The search was cancelled before it finished."
     assert len(r.robustness) == len(r.shortlist) and all(not rb.holds for rb in r.robustness)
-    # Cancelled before the checks began: each is "not checked", never a failed check (final review I7).
+    # Cancelled before the checks began: each is "not checked", never a failed check.
     assert all(rb.n_tried == 0 and rb.n_expected == 12 for rb in r.robustness)
     assert {check_words(rb) for rb in r.robustness} <= {"not checked"}
 
@@ -256,8 +256,8 @@ def test_a_worker_that_stops_or_raises_gives_an_error():
 
 
 def test_a_result_that_arrives_during_a_slow_progress_callback_is_not_a_timeout():
-    # FIRST_POSE takes NEAR_LIMIT_S (0.5 s) of a 2 s limit, so a loaded machine has 1.5 s to spare (deferred
-    # [192]: it had 0.2 s). While it runs, the other worker's results come in and each slow callback runs past
+    # FIRST_POSE takes NEAR_LIMIT_S (0.5 s) of a 2 s limit, so a loaded machine has 1.5 s to spare (it
+    # once had 0.2 s). While it runs, the other worker's results come in and each slow callback runs past
     # the limit, after FIRST_POSE's result has reached the pipe.
     def slow(s):
         if s.done < 4:
@@ -313,7 +313,7 @@ def test_a_configuration_mistake_is_raised_before_any_pose_is_tried():
                                       ("search.thin_unit_mm", 0), ("search.thin_unit_deg", -90),
                                       ("search.hand_overlap_mm", -1), ("search.n_round2", 2.5)])
 def test_every_search_number_is_checked_before_any_pose_is_scored(monkeypatch, tmp_path, key, bad):
-    # Final review I5: shift_mm was read only after rounds 1 and 2, round2_spread after round 1.
+    # Regression: shift_mm was read only after rounds 1 and 2, round2_spread after round 1.
     log = tmp_path / "calls.txt"
     monkeypatch.setenv(CALL_LOG, str(log))
     with pytest.raises(ConfigError, match=key.replace(".", r"\.")):

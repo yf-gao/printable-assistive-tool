@@ -38,7 +38,7 @@ def test_finger_angles_are_the_models(sim, clip):           # the stand-in hand 
     np.testing.assert_allclose(np.nanmedian(got["thumb"], axis=0), [14.1, 27.4, -3.8, 7.2], atol=0.5)
 
 
-def test_undetected_ends_are_trimmed_and_reported(sim, clip, defaults):       # Review Focus 3
+def test_undetected_ends_are_trimmed_and_reported(sim, clip, defaults):
     clip.detected[:6] = False; clip.detected[-3:] = False
     got = retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
     assert got.trimmed_s == pytest.approx((0.2, 0.1), abs=1e-6)
@@ -99,14 +99,14 @@ def test_a_clip_without_jumps_is_retargeted_as_with_jump_detection_off(sim, clip
 
 
 def test_a_gap_just_over_the_limit_is_never_shown_as_the_limit(sim, clip, defaults):
-    """M2: 16 frames lost (0.533 s) against the 0.5 s limit read as 0.54 s, not 0.5 s."""
+    """16 frames lost (0.533 s) against the 0.5 s limit read as 0.54 s, not 0.5 s."""
     clip.detected[60:76] = False
     with pytest.raises(ConfigError, match=r"^The person is lost for 0\.54 s at 2\.00 s; trim the clip"):
         retarget(clip, world_rotation(clip)[0], sim, 1.70, defaults)
 
 
 def test_a_hand_that_jumps_throughout_is_refused(sim, clip, defaults):
-    """I9: when every run between jumps is short, the jump rule does not switch itself off: the clip is refused."""
+    """When every run between jumps is short, the jump rule does not switch itself off: the clip is refused."""
     for start in range(0, len(clip.times_s), 8):                # 4 frames moved, 4 frames back, again and again
         clip = _hand_moved(clip, slice(start, start + 4), 0.2)
     jumps = len(range(0, len(clip.times_s), 8)) * 2 - 1

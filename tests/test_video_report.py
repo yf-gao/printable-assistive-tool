@@ -231,10 +231,10 @@ def test_a_rejected_pose_gets_no_replay(prepared):
     assert result.status == "rejected" and run is None
 
 
-# --- the final review's findings --------------------------------------------------------------------------------
+# --- regressions ------------------------------------------------------------------------------------------------
 
 def test_the_pose_is_given_to_a_tenth_in_words_and_exactly_in_its_option(prepared):
-    """M3."""
+    """A pose's numbers are given to a tenth in sentences and exactly in the ``--pose`` option."""
     pose = Pose(-26.09639866339373, 19.260329121978664, 48.592434245352116, 0.0, -19.024496582783684, 26.77711458471054)
     text = terminal_table([("A", score_pose(prepared, pose))])
     assert ("A: toward fingers -26.1 mm, out of palm 19.3 mm, toward thumb 48.6 mm, swing toward fingers 0.0°, "
@@ -244,7 +244,7 @@ def test_the_pose_is_given_to_a_tenth_in_words_and_exactly_in_its_option(prepare
 
 
 def test_clearances_are_shown_to_two_decimals_rounded_down(prepared, track_file, tmp_path):
-    """I7: a clearance just under the 2 mm margin never reads as 2.0 in the table, the pose lines, the page or the file."""
+    """A clearance just under the 2 mm margin never reads as 2.0 in the table, the pose lines, the page or the file."""
     r = score_pose(prepared, KNOWN_POSE)
     near = {**r.recorded.clearance_mm, "trunk": 1.9999, "hand": 4.567}
     r = dataclasses.replace(r, recorded=dataclasses.replace(r.recorded, clearance_mm=near))

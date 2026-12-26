@@ -1,6 +1,6 @@
-"""Compare a clip tracked at 30 frames a second with the same clip tracked at fewer (spec 7.2.3).
+"""Compare a clip tracked at 30 frames a second with the same clip tracked at fewer.
 
-The design's rule: the default ``[video] sample_fps`` may drop from 30 to 12
+The rule: the default ``[video] sample_fps`` may drop from 30 to 12
 only if, at every instant of the time both tracks cover, the palm's
 orientation differs by under 2 degrees and the wrist-to-mouth vector by under
 5 mm. Both tracks' movements are on a 30 Hz grid, but the two grids can start

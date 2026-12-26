@@ -1,6 +1,6 @@
 """Geometry of a spoon grip in the model's relaxed hand: landmarks, per-shape clearances, stills.
 
-Used in Task 18 to place the ordinary (pen, or dynamic tripod) grip from the hand's
+Used to place the ordinary (pen, or dynamic tripod) grip from the hand's
 shape alone, without solving any bite. Everything is at the neutral posture of the
 default person (1.70 m) and the example spoon, in the palm frame (``docs/palm-frame.md``),
 in millimetres.

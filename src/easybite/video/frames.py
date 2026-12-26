@@ -1,6 +1,6 @@
 """Reading a clip's frames as a viewer sees them, and how much the camera moved.
 
-Spec 5.3 and 5.5. ``read_frames`` gives the frames of a clip with OpenCV,
+``read_frames`` gives the frames of a clip with OpenCV,
 turned by the file's rotation tag as a phone or a video player shows them,
 each with its time from the clip's start: frame ``i`` is at ``i / fps``,
 the clip's own frame rate. It reads every frame when the rate asked for is

@@ -55,7 +55,7 @@ def _box(lo, hi) -> m3.Manifold:
     return m3.Manifold.cube((hi - lo).tolist()).translate(lo.tolist())
 
 
-# --- Core (H5, H6, H7) ----------------------------------------------------------------------------------
+# --- Core -----------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("key", [
     "spoon_level_tolerance_deg",
@@ -127,7 +127,7 @@ def test_h7_hand_shape_validation(overrides):
         hand_shape(0.18, "relaxed", d)
 
 
-# --- Holder (C1, C2, C3, H13, H14, H15, H16) ------------------------------------------------------------
+# --- Holder ---------------------------------------------------------------------------------------------
 
 def test_c1_stored_utensil_rejects_path_traversal_and_missing_description(tmp_path, monkeypatch):
     monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path / "cfg"))
@@ -290,7 +290,7 @@ def test_h16_output_guards_and_bridge_narrowest():
                             np.array([5.0, 0, 0]), np.array([30.0, 0, 0])) == pytest.approx(12.0, rel=1e-5)
 
 
-# --- Video (H8, H9, H10, H11, H12) ----------------------------------------------------------------------
+# --- Video ----------------------------------------------------------------------------------------------
 
 def test_h8_verify_models_detects_tampering(tmp_path, monkeypatch):
     sources = dict(setup.SOURCES)
@@ -434,7 +434,7 @@ def test_h12_streaming_drift_matches_batch_and_precancel(tmp_path, monkeypatch):
     assert called == []
 
 
-# --- GUI (H1, H2, H3, H4) -------------------------------------------------------------------------------
+# --- GUI ------------------------------------------------------------------------------------------------
 
 async def test_h1_editing_holder_settings_after_ticking_condition(user):
     await user.open("/")

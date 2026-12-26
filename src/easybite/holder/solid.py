@@ -191,7 +191,7 @@ def closed_solid(mesh: trimesh.Trimesh) -> m3.Manifold:
 def part_contacts(solid: m3.Manifold) -> m3.Manifold:
     """``solid`` with the places where it touches itself parted: each touching vertex moved at most 0.001 mm.
 
-    Where two bodies of a mesh meet only along an edge or at a point (as in the owner's clips, whose files hold
+    Where two bodies of a mesh meet only along an edge or at a point (as in some third-party clip files, which hold
     such contacts), ``manifold3d`` keeps a closed solid by giving each body its own vertices there, at the same
     coordinates. An STL keeps no vertex indices, so a reader that joins vertices at equal coordinates (as
     ``trimesh`` does; slicers may join within a tolerance) would find edges shared by four faces: not one closed
@@ -207,7 +207,7 @@ def part_contacts(solid: m3.Manifold) -> m3.Manifold:
     coordinates), they still touch: the mesh then fails ``reads_back_closed``, and so nothing is written rather
     than an open mesh. Only equal coordinates count: moving vertices that are merely near would move both ends of
     short edges. ``closed_solid`` does this, and so is every mesh that is written out, since a later step can make
-    a new contact (placing the owner's clip in the palm frame rounds two of its vertices 1e-6 mm apart to one
+    a new contact (placing such a clip in the palm frame rounds two of its vertices 1e-6 mm apart to one
     point).
     """
     mesh = solid.to_mesh()

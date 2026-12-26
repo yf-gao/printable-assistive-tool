@@ -44,7 +44,7 @@ def test_the_command_pins_one_thread_before_numpy_is_loaded():
 
 
 def test_the_tests_run_with_one_numerical_thread():
-    # Deferred [288]: tests/conftest.py pins the variables before it loads NumPy, so every test runs as a
+    # tests/conftest.py pins the variables before it loads NumPy, so every test runs as a
     # command does, whichever test file is run alone.
     import ctypes
     assert all(os.environ[name] == "1" for name in THREAD_VARIABLES)

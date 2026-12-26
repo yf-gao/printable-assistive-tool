@@ -66,7 +66,7 @@ SCOOP_FORWARD_M, SCOOP_SIDEWAYS_M, SCOOP_HEIGHT_M = 0.25, -0.12, 0.80
 POSITION_WEIGHT, UP_WEIGHT, STAY_WEIGHT = 100.0, 5.0, 0.05
 # The trunk is prescribed, not solved (left free, the solve parks it at its bounds): each of these joints
 # follows a raised-cosine bump, 0 until TRUNK_RISE_S, its peak (degrees) at MOUTH_S, 0 again from TRUNK_FALL_S.
-# The frames outside the bump are exactly upright, more than a quarter of the clip, as spec 5.5 needs.
+# The frames outside the bump are exactly upright, more than a quarter of the clip, as ``camera.world_rotation`` needs.
 TRUNK_PEAK_DEG = {"trunk_lean_forward": 10.0, "trunk_lean_side": 0.0, "trunk_twist": 5.0}
 TRUNK_RISE_S, TRUNK_FALL_S = 1.8, 4.2
 TRUNK_JOINTS = tuple(TRUNK_PEAK_DEG)

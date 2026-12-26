@@ -22,8 +22,8 @@ from easybite.values import ConfigError, load_defaults
 S = holder_settings(load_defaults())
 MODELS = Path(__file__).resolve().parent.parent / "models"
 PLAIN_CLIP = MODELS / "hand-support-for-fork-and-spoon.stl"
-OWNER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
-                                 reason="the owner's clip files are not in this checkout")
+MAINTAINER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
+                                 reason="the maintainer's clip files are not in this checkout")
 
 
 @pytest.fixture(scope="module")
@@ -153,7 +153,7 @@ def test_too_narrow(sim):
 def side_walls(part: m3.Manifold, opening: m3.Manifold) -> list[float]:
     """The band beside an opening (mm), each side, at the opening's two ends and its centre along the band.
 
-    As the final review measured it: the part, less the opening, cut across at each z; the material each side of the
+    The part, less the opening, cut across at each z; the material each side of the
     slot is the width in x of the piece of the cross-section on that side.
     """
     lo, hi = opening.bounding_box()[2], opening.bounding_box()[5]
@@ -165,7 +165,7 @@ def side_walls(part: m3.Manifold, opening: m3.Manifold) -> list[float]:
     return walls
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 @pytest.mark.parametrize("side", ["thumb", "little_finger"])
 def test_walls_beside_the_openings_on_the_plain_clip(sim, side):
     """The plain clip's free ends are rounded: the openings sit where the part is wide enough, centred on it."""

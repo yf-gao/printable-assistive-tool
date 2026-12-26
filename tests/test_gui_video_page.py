@@ -123,7 +123,7 @@ def _refusal(path) -> str:
     return str(e.value).replace(str(path), path.name)
 
 
-# --- the brief's cases ----------------------------------------------------------------------------------
+# --- the basic cases ------------------------------------------------------------------------------------
 
 async def test_the_video_group_is_under_conditions_and_the_page_starts_in_level_1_mode(user):
     await user.open("/")
@@ -275,7 +275,7 @@ async def test_a_second_track_replaces_the_first(user, pages, synthetic_track_fi
     assert page.cfg.person.arm == "left"
 
 
-# --- scoring and searching a track (Task 5) ----------------------------------------------------------------
+# --- scoring and searching a track -------------------------------------------------------------------------
 
 THROUGH_THE_HAND = Pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
 HAND_BUILT_STEP = "A hand-built step."
@@ -532,7 +532,6 @@ async def test_a_second_start_is_refused_while_a_video_run_is_in_progress(user, 
 async def test_video_results_stay_watchable_after_clear_video_and_level_1_columns_return(user, pages,
                                                                                          synthetic_track_file,
                                                                                          stand_ins):
-    # Review Focus 5.
     await user.open("/"); set_number(user, "Height", 150); set_number(user, "Variation radius", 0)
     await open_track_file(user, synthetic_track_file)
     click(user, "Score this pose")
@@ -604,7 +603,7 @@ async def test_a_level_1_run_shown_in_video_mode_plays_level_1s_way(user, pages,
     assert len(_named(user, MARKER_NAME)) == 1 and not page.playback.variant.visible
 
 
-# --- carried over from the reviews of Tasks 4 and 5 -----------------------------------------------------
+# --- further cases --------------------------------------------------------------------------------------
 
 async def test_a_track_that_cannot_be_prepared_is_not_loaded(user, pages, synthetic_track_file, left_track_file,
                                                              monkeypatch):
@@ -664,7 +663,7 @@ async def test_a_missing_utensil_in_video_mode_is_shown_beside_the_utensil(user,
     await user.should_see(BADGE)
 
 
-# --- the time line (Task 6) ------------------------------------------------------------------------------
+# --- the time line ---------------------------------------------------------------------------------------
 
 def _timeline(user) -> ui.range:
     (found,) = user.find(kind=ui.range, marker=TIMELINE).elements
@@ -767,7 +766,6 @@ async def test_moving_a_marker_does_not_start_a_run_when_no_video_results_are_sh
 
 
 async def test_a_refused_marker_says_why_and_nothing_is_redrawn(user, pages, synthetic_track_file):
-    # Review Focus 3.
     await user.open("/"); await open_track_file(user, synthetic_track_file)
     (page,) = pages
     prepared = page.video.prepared
@@ -826,7 +824,7 @@ async def test_saved_results_keep_the_typed_instants(user, pages, synthetic_trac
     assert saved["instants"] == {"mouth_time_s": typed, "load_time_s": None}      # exactly, every digit
 
 
-# --- carried over from the review of Task 6 ---------------------------------------------------------------
+# --- further time-line cases ------------------------------------------------------------------------------
 
 async def test_a_hand_posture_change_after_a_video_score_starts_no_run(user, pages, synthetic_track_file):
     await _run_track(user, synthetic_track_file, pose=KNOWN_POSE)
@@ -857,7 +855,7 @@ async def test_a_rerun_is_not_followed_by_another(user, pages, synthetic_track_f
     assert runs().state is rerun and not rerun.running and runs().version == version
 
 
-# --- a holder for a video pose (Task 7) ---------------------------------------------------------------------
+# --- a holder for a video pose ------------------------------------------------------------------------------
 
 def _holder_lines(page) -> list[str]:
     """The lines shown under the buttons, in order."""
@@ -932,7 +930,7 @@ async def test_the_downloaded_video_holder_is_the_command_lines(user, pages, syn
 
 
 async def test_a_rejected_poses_holder_is_refused_and_says_there_was_no_replay(user, pages, synthetic_track_file):
-    # Review Focus 4. A rejected row is never watched, so the page offers no button for it: the holder is built as the
+    # A rejected row is never watched, so the page offers no button for it: the holder is built as the
     # page's thread builds it (video_generate on the run), and the page is shown it as it would keep it. The pose is
     # rejected for the hand, which the holder also refuses (the same check), so it is not built and nothing is offered
     # to download; a built holder's download is the next test's.
@@ -1063,7 +1061,7 @@ async def test_tracking_warnings_are_on_the_page_once_with_a_holder_shown(user, 
     assert jumped in archive.read("README.txt").decode("utf-8")      # the files still name it, as the command line's do
 
 
-# --- after the final review ------------------------------------------------------------------------------
+# --- regressions -----------------------------------------------------------------------------------------
 
 async def test_the_idle_caption_reads_as_a_title_before_the_phase_and_the_time(user, pages, synthetic_track_file):
     assert IDLE_VIDEO_CAPTION == "Recorded movement, utensil at the typed pose (not a result)"
@@ -1132,7 +1130,7 @@ async def test_the_dish_numbers_are_hidden_in_video_mode_and_come_back_on_clear(
     assert _element(user, "checkbox", "plate").value is True
 
 
-# --- the test clip's landmarks (Task 9) ------------------------------------------------------------------
+# --- the test clip's landmarks ---------------------------------------------------------------------------
 
 
 @pytest.mark.slow

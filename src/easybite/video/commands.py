@@ -1,6 +1,6 @@
 """The video commands of ``easybite``: ``track``, ``track-setup``, and ``--track`` on ``score``, ``search``, ``holder``.
 
-Spec 5.11. ``cli`` reads the command line and imports this module only for
+``cli`` reads the command line and imports this module only for
 these commands, so that level 1's commands start without the video modules.
 Each function takes the parsed arguments and returns the exit code; a
 mistake in what was given is a ``ConfigError``, as in ``cli``.
@@ -210,7 +210,7 @@ def track_setup(args: argparse.Namespace) -> int:
 # --- score, search and holder with --track --------------------------------------------------------------------
 
 def _run(args: argparse.Namespace, overrides: tuple) -> tuple[Prepared, dict]:
-    """The run of ``--track`` and what ``write_result`` keeps of it, after the refusals of spec 5.11."""
+    """The run of ``--track`` and what ``write_result`` keeps of it, after its refusals."""
     if given := _given(args, _CLIP_SAYS):
         raise ConfigError(CLIP_SAYS.format(options=given))
     if given := _given(args, _NOT_USED):

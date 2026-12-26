@@ -1,4 +1,4 @@
-"""How much one more degree at each joint adds to the posture cost, at a saved posture (Task 18).
+"""How much one more degree at each joint adds to the posture cost, at a saved posture.
 
 Reads a result file written by ``easybite`` (``write_result_json``), takes a pose's
 first point and the stored instant where shoulder lift is largest, and prints for

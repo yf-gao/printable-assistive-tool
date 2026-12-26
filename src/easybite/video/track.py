@@ -1,6 +1,6 @@
 """A complete track from the tracker's landmarks, the same track with other bite instants, and what it says.
 
-Spec 5.4 to 5.7 joined, and the first bullet of 5.11. ``make_track`` takes a
+``make_track`` takes a
 ``RawTrack``, the person's typed height and eating arm: a left-arm clip is
 mirrored (``retarget.mirrored``) so the eating arm is a right one, then which
 way is up (``camera.world_rotation``), the body's proportions
@@ -193,7 +193,7 @@ def tracking_warnings(track: Track, defaults: dict) -> list[str]:
 
 
 def track_lines(track: Track) -> list[str]:
-    """What ``easybite track`` prints for ``track`` (spec 5.11): one fact a line, the tracking's warnings, the bite's."""
+    """What ``easybite track`` prints for ``track``: one fact a line, the tracking's warnings, the bite's."""
     raw, moved, bite = track.raw, track.retarget, track.bite
     detected = np.asarray(raw.detected, dtype=bool)
     lines = [f"The person was found in {100 * float(np.mean(detected)):.0f}% of the {len(detected)} frames."]

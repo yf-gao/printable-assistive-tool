@@ -82,7 +82,7 @@ def test_left_arm_view_is_mirrored():
     p, R = view_transform("left", np.array([0.3, -0.2, 0.9]), np.eye(3)); assert p == [0.3, 0.2, 0.9]
 
 
-# --- beyond the brief's cases -----------------------------------------------------------------------
+# --- further cases ----------------------------------------------------------------------------------
 
 def test_the_config_is_the_command_lines():
     s = GuiState(height_cm=180, weight_kg=80, arm="left", utensil="fork", dishes=["bowl"], from_edge_cm=25,
@@ -156,7 +156,7 @@ def test_editable_values_list_condition_fields_bite_values_and_cost_balances():
     assert by_key["bite.food_mass_g"].unit == "g" and by_key["bite.fork_press_force_n"].unit == "N"
     assert {r.key for r in rows if r.group == "cost"} == {"cost.balance_posture", "cost.balance_effort",
                                                          "cost.balance_smoothness"}
-    # Final review M5 and M10: the scoop's numbers, the phase durations and the search's sizes, each sourced.
+    # The scoop's numbers, the phase durations and the search's sizes, each sourced.
     assert {"bite.scoop_entry_tilt_deg", "bite.scoop_stroke_cm", "bite.scoop_depth_cm"} <= bite
     assert (by_key["bite.scoop_stroke_cm"].label, by_key["bite.scoop_stroke_cm"].unit) == ("scoop stroke length", "cm")
     assert {r.key for r in rows if r.group == "phases"} == {f"bite.{k}_s" for k in
@@ -276,7 +276,7 @@ def test_the_request_carries_what_was_typed():
 
 
 @pytest.mark.parametrize("scale", [0.0, -1.0, 2.5, float("nan"), 0.49])
-def test_bad_scale_is_a_field_error(scale):                  # Review Focus 2
+def test_bad_scale_is_a_field_error(scale):
     with pytest.raises(FieldError) as e:
         to_holder_request(GuiState(holder_scale=scale))
     assert e.value.field == "holder_scale" and "from 0.5 to 2" in str(e.value)

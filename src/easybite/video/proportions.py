@@ -1,7 +1,7 @@
 """The person's body proportions, and their trunk and head frames, from the tracker's landmarks.
 
 ``body_fractions`` turns the tracked skeleton into ``[body]`` fractions of
-stature (spec 5.4): each the median over detected frames of a length from
+stature: each the median over detected frames of a length from
 the landmarks, divided by ``RawTrack.stature_m``, so the typed height sets
 the size and the clip sets the shape. The eating arm is the right one (a
 left arm is mirrored elsewhere):

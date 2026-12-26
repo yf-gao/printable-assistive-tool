@@ -1,6 +1,6 @@
 """The tracker that turns a clip into landmarks: what one is, where its files are, and getting one.
 
-Spec 5.3. A tracker (``TrackerBackend``) follows the person in a clip and
+A tracker (``TrackerBackend``) follows the person in a clip and
 returns a ``RawTrack``. It needs the optional ``video`` extra (PyTorch, OpenCV
 and ``rtmlib``) and the files ``easybite track-setup`` downloads into
 ``models_dir()``. Nothing here imports the extra: ``extra_installed`` only

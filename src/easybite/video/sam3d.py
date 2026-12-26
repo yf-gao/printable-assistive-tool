@@ -1,7 +1,7 @@
 """The SAM 3D Body tracker: a clip in, the person's landmarks out.
 
-Spec 5.3. ``Sam3dBackend`` is the ``TrackerBackend`` named ``sam3d_body``.
-It runs Meta's SAM 3D Body on the GPU as the motion spike did, without
+``Sam3dBackend`` is the ``TrackerBackend`` named ``sam3d_body``.
+It runs Meta's SAM 3D Body on the GPU, without
 rendering:
 
 - every frame kept by ``frames.read_frames`` goes to YOLOX (``rtmlib``, ONNX

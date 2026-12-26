@@ -1,6 +1,6 @@
 """The track file: one JSON file that holds everything tracking a clip gave.
 
-The layout is spec section 5.10. Lengths are written in the unit the key
+The layout is described in ``docs/files.md``. Lengths are written in the unit the key
 names (``_mm``, ``_cm``) and angles in degrees; in memory they are metres
 and radians as in ``types.py``. Arrays are nested lists with ``null`` for
 NaN, and every number is rounded to 6 decimals, so writing a track read from
@@ -142,7 +142,7 @@ def _maybe(x: float) -> float | None:
 
 
 def _errors(series: dict[str, np.ndarray], times: np.ndarray, mouth_time_s: float) -> dict:
-    """Each error's median and 95th percentile, and the wrist-to-mouth error at the mouth instant (spec 5.6).
+    """Each error's median and 95th percentile, and the wrist-to-mouth error at the mouth instant.
 
     Worked out from the rounded values written, so a track read back gives the same numbers.
     """
@@ -283,7 +283,7 @@ def kept_bite(bite: Bite) -> Bite:
 
 
 def write_track(path: Path, track: Track) -> None:
-    """Write ``track`` to ``path`` as a track file (spec 5.10)."""
+    """Write ``track`` to ``path`` as a track file."""
     _write(path, _track_dict(track))
 
 

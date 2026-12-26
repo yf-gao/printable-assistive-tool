@@ -45,7 +45,7 @@ def test_missing_description(tmp_path):
     with pytest.raises(ConfigError, match="description file"): load_utensil(tmp_path / "x.stl")
 
 
-# --- the working end's own axes (Task 11a) --------------------------------------------------------
+# --- the working end's own axes -------------------------------------------------------------------
 
 def write_spoon(tmp_path, up):
     """The example spoon's STL and its description with ``up`` replaced, written into ``tmp_path``."""
@@ -69,10 +69,10 @@ def test_example_spoon_has_a_raised_handle():
     assert u.mesh.is_watertight and len(u.mesh.split()) == 1
 
 
-# --- checks added in the final fix wave --------------------------------------------------------------------
+# --- regressions -------------------------------------------------------------------------------------------
 
 def test_working_end_far_from_mesh(tmp_path):
-    # Final review M3: a typo in working_end was reported later as "target out of reach".
+    # Regression: a typo in working_end was reported later as "target out of reach".
     with pytest.raises(ConfigError, match=r"working_end is \d+\.\d mm from the mesh; it must lie within 15 mm"):
         load_utensil(*variant(tmp_path, working_end=[1523, 0, 5.562]))
 
@@ -84,7 +84,7 @@ def test_the_examples_working_ends_lie_close_to_their_surfaces(tmp_path):
 
 
 def test_a_missing_description_says_only_what_can_be_done(tmp_path):
-    # Final review M7: "or give its path" could not be acted on; neither the command line nor the page takes one.
+    # Regression: "or give its path" could not be acted on; neither the command line nor the page takes one.
     with pytest.raises(ConfigError) as e:
         load_utensil(tmp_path / "x.stl")
     assert "give its path" not in str(e.value) and "x.toml" in str(e.value)
@@ -92,7 +92,7 @@ def test_a_missing_description_says_only_what_can_be_done(tmp_path):
 
 @pytest.mark.parametrize("base", ["spoon", "fork"])
 def test_a_rotated_and_moved_utensil_loads_the_same(tmp_path, base):
-    # Deferred [85]: the STL and every description vector moved by one rigid motion give the same utensil.
+    # The STL and every description vector moved by one rigid motion give the same utensil.
     from scipy.spatial.transform import Rotation
     R = Rotation.from_euler("zyx", [37.0, -21.0, 64.0], degrees=True).as_matrix()
     t = np.array([12.5, -40.0, 7.25])

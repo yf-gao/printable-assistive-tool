@@ -126,9 +126,9 @@ their free ends, for a hook-and-loop strap. The size and place are four
 holder settings (`holder.*`, in millimetres, each with a row in
 [sources.md](sources.md)): `strap_opening_length_mm` (18, across the band's
 width) and `strap_opening_width_mm` (3, along the band), for a 16 mm strap
-(the owner's choice; the toast clip's own openings are about 20.4 × 3 mm);
+(the maintainer's choice; one of the maintainer's own clips has openings of about 20.4 × 3 mm);
 `strap_opening_inset_mm` (10.5, from the part's free end to the opening's
-centre, where the toast clip has the opening in its plate) and
+centre, where that clip has the opening in its plate) and
 `strap_room_mm` (4, the room kept clear on each side of the part at an
 opening, where the strap comes in and out). Across the band, an opening is
 centred on its part where it is cut. The strap's path on the part's outer
@@ -188,7 +188,7 @@ several, around the holder, in the STL's own coordinates. For example,
 `cut = [{ min = [31, -10, -1], max = [50, 100, 30] }]` removes everything of
 the STL inside that box (the box is not placed relative to `palm_point`).
 The cut is made before the band is moved into the clip frame, and the
-`[parts]` boxes are then applied to what is left. The owner's own clips,
+`[parts]` boxes are then applied to what is left. The maintainer's own clips,
 which have a holder of this kind, are not shipped with easybite (see the
 README).
 

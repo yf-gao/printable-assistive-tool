@@ -93,10 +93,10 @@ def test_movements_from_file_interpolate_and_take_the_earlier_phase():
 
 @pytest.fixture(scope="module")
 def found_bite():
-    """One solved bite (radius 0: one dish position) and its holder, at level 1's pose A (the owner's checkpoint).
+    """One solved bite (radius 0: one dish position) and its holder, at level 1's pose A (the maintainer's checkpoint).
 
     Pose A was chosen when the earlier BUILDS, (40, 14, 0, 70, 0, 0), was found to be rejected by level 1 (the spoon
-    passes 4.5 mm through the hand); since Task 8b BUILDS is accepted and level 1 finds a movement there too, but the
+    passes 4.5 mm through the hand); today's BUILDS is accepted and level 1 finds a movement there too, but the
     measurements below (the dish's place while loading) are pose A's.
     """
     cfg = RunConfig(scene=SceneSetup(radius_cm=0))

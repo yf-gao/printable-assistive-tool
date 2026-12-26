@@ -1,4 +1,4 @@
-"""The model against published eating data and the acceptance checks, run for real (Task 18).
+"""The model against published eating data and the acceptance checks, run for real.
 
 These tests solve real bites and run three full searches: about five and a
 half hours on 24 cores (measured 2026-12-17: the default search 2 h, the
@@ -242,7 +242,7 @@ def test_impossible_bite_is_reported_honestly():                           # acc
     assert r.status == "infeasible" and r.points[0].bite.blocker.kind == "strength", r.points[0].bite.blocker
 
 
-def test_a_healthy_person_can_eat_from_the_bowl():                         # added by the Task 18 rulings
+def test_a_healthy_person_can_eat_from_the_bowl():
     cfg = RunConfig(scene=SceneSetup(dishes=("bowl",), radius_cm=0))
     r = search(cfg)
     save_search("bowl-search", cfg, r)

@@ -11,7 +11,7 @@ from easybite.video.mhr import MHR_JOINTS, rawtrack_from_mhr
 from easybite.video.types import LANDMARKS
 
 DATA = Path(__file__).resolve().parent / "data" / "video"
-# The tracker's joint names in index order, saved from Task 1's gate run (its npz's joint_names).
+# The tracker's joint names in index order, saved from a run of the tracker (its joint_names).
 MHR_NAMES = (DATA / "mhr_joint_names.txt").read_text(encoding="utf-8").split()
 
 

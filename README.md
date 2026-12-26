@@ -281,10 +281,9 @@ plain **example band** (a plate on the palm, a springy arm on the back of the
 hand, a closed end joining them, no utensil holder of its own). You can use
 a clip of your own: its STL and a short description of where its palm side
 and closed end are and which part to cut away, in the format of
-[docs/files.md](docs/files.md) ("The clip description"). The clip's files
-of the project's owner, a palm clip by another designer, are **not shipped
-with easybite** and are kept out of the repository until the licence of that
-design has been checked.
+[docs/files.md](docs/files.md) ("The clip description"). The maintainer's
+own clips, made from a palm clip by another designer, are **not shipped
+with easybite**: that design's licence has not been checked.
 
 **Your own hand.** Without a hand of your own, the holder is built on the
 model hand: simple rounded pieces sized from the person's height. You can
@@ -342,8 +341,8 @@ and worn on a real hand yet.
 **Strap openings.** So that a hook-and-loop strap can hold the clip on the
 hand, the generator cuts an opening through the plate and one through the
 arm, near each one's free end: 18 mm across the band and 3 mm along it, for
-a 16 mm strap (the owner's choice; the toast clip's own openings are about
-20.4 × 3 mm), centred 10.5 mm from the free end and across the middle of the
+a 16 mm strap (the maintainer's choice; one of the maintainer's own clips has openings of
+about 20.4 × 3 mm), centred 10.5 mm from the free end and across the middle of the
 part there. The strap runs through one opening, across the C's open side,
 round the hand's edge, and through the other. The room the strap needs (4 mm
 on each side of the part at each opening, and its path on the part's outer
@@ -501,7 +500,7 @@ interface, in `README.txt` and in `holder.json`:
 - *The band overlaps the model hand by N mm: a real clip would spring open
   by about that much.* At scale 1.00 the example band overlaps the model
   hand by 3.5 mm (its arm is 3.5 mm too close to the plate for the model's
-  palm), and the owner's clips by about 5.9 mm, so **this warning appears by
+  palm), and the maintainer's clips by about 5.9 mm, so **this warning appears by
   default** until the scale factor is raised or `holder.warn_overlap_mm` is
   changed. The band is taken as it is in the file; a real clip springs open
   by that amount.
@@ -532,7 +531,7 @@ interface, in `README.txt` and in `holder.json`:
 here is checked for strength.", that tightening the screw may need a helper,
 and, for the example spoon and fork, that printed plastic is not food-safe by
 default. The movement was solved without the holder's weight (about 34 g for
-the example band, spoon and pose A of the owner checkpoint): the report says
+the example band, spoon and pose A of the maintainer checkpoint): the report says
 so.
 
 **What this has and has not been through.** The holder generator has been
@@ -543,11 +542,11 @@ check that the replay matches the 3D playback was not made by eye (check 6),
 and the whole flow on screen was not run by hand by a person (check 9); the
 automated interface tests stand in for it. A printed holder has not been tried on a
 person: the print test (does the printed spoon go in and does the screw
-hold it) and the worn test are with the project's owner and are recorded
-there as pending. Holders on the owner's two clips (not shipped) build at
+hold it) and the worn test are with the project's maintainer and are recorded
+there as pending. Holders on the maintainer's two clips (not shipped) build at
 pose A at every scale tried (see that file). Holders on a hand of one's own
 have been built and checked on made-up hand shapes only, not on a scan of a
-real hand; that print test is with the project's owner too.
+real hand; that print test is with the project's maintainer too.
 
 ## A holder from a phone clip (video)
 
@@ -759,5 +758,3 @@ easybite is licensed under the Apache License, Version 2.0: see
 [LICENSE](LICENSE) and [NOTICE](NOTICE). NOTICE also lists the licences of
 the packages easybite installs, including CasADi (LGPL-3.0) and the IPOPT
 solver inside it (EPL-2.0), which are used unmodified.
-
-The project's owner has not yet confirmed the choice of licence.

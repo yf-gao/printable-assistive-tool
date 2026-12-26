@@ -62,7 +62,7 @@ def sim():
     return model
 
 
-# --- the brief's cases ----------------------------------------------------------------------------------
+# --- the basic cases ------------------------------------------------------------------------------------
 
 def test_table_rows_use_the_shared_formatter(feasible):
     rows = table_rows([("A", feasible)]); assert rows[0]["shoulder_lift"] == result_cells("A", feasible)["shoulder_lift"]
@@ -185,7 +185,7 @@ def test_a_point_with_no_movement_has_nothing_to_play(sim, infeasible):
         frames_for(sim, infeasible.points[1])
 
 
-# --- the idle view (ruling R11) -------------------------------------------------------------------------
+# --- the idle view --------------------------------------------------------------------------------------
 
 def _lowest_z(sim: SimModel, frame: dict, group: str) -> float:
     lowest = np.inf
@@ -228,7 +228,7 @@ def test_the_idle_posture_keeps_locked_joints_at_their_locks():
     assert not sim.free[wrist] and np.isclose(np.degrees(q[wrist]), -20.0)
 
 
-# --- a saved result stands on its own (ruling R10) ------------------------------------------------------
+# --- a saved result stands on its own -------------------------------------------------------------------
 
 def test_a_result_keeps_a_user_conditions_contents(tmp_path, monkeypatch, feasible):
     monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
@@ -347,7 +347,7 @@ def test_two_condition_files_of_one_name_are_refused(tmp_path):
         result_dict(RunConfig(conditions=(str(tmp_path / "a" / "mine.toml"), str(tmp_path / "b" / "mine.toml"))), [])
 
 
-# --- uploads (ruling R12) -------------------------------------------------------------------------------
+# --- uploads --------------------------------------------------------------------------------------------
 
 def test_an_over_long_upload_name_is_cut(tmp_path):
     (tmp_path / "src").mkdir()
@@ -365,7 +365,7 @@ def test_a_folder_that_cannot_be_written_is_a_message(tmp_path):
         save_uploaded_utensil("spoon.stl", stl.read_bytes(), toml.read_bytes(), blocked / "utensils")
 
 
-# --- downloads (ruling R6) ------------------------------------------------------------------------------
+# --- downloads ------------------------------------------------------------------------------------------
 
 def test_the_reference_download_is_a_zip_of_the_export(tmp_path, feasible):
     data = reference_zip(RunConfig(), feasible.pose, "A")
@@ -391,7 +391,7 @@ def test_run_in_progress_message_is_the_briefs():
     assert can_start(RunState()) == (True, "")
 
 
-# --- the holder: its words and when it can be generated (Task 12) ---------------------------------------
+# --- the holder: its words and when it can be generated -------------------------------------------------
 
 @pytest.fixture(scope="module")
 def built():
@@ -441,7 +441,7 @@ def test_can_generate():
     assert not can_generate(RunState(rows=[("A", feas)]), HolderState())                     # nothing watched
 
 
-# --- a video run in the results area (video interface, Task 5) ----------------------------------------
+# --- a video run in the results area ------------------------------------------------------------------
 
 def test_a_video_run_has_the_terminal_tables_columns_unsorted_and_a_run_of_the_setup_the_reports():
     from easybite.gui import results

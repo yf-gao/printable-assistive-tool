@@ -60,8 +60,8 @@ def test_healthy_fork_bite_is_found():
     _, r = solve(utensil="fork"); assert r.outcome == "found" and r.scoop_style is None
 @slow
 def test_bowl_is_solved_or_reported():
-    # Task 11a's raised-handle spoon did not make the four starts find the bowl bite (see task-11a-report.md);
-    # the strict test_bowl_is_found waits for a ruling.
+    # The raised-handle spoon did not make the four starts find the bowl bite (docs/solver-benchmark.md),
+    # so either outcome is accepted here.
     r = solve(dish=("bowl", 0.20, 0.05))[1]
     assert r.outcome in {"found", "not_found"}
     if r.outcome == "not_found":
@@ -108,7 +108,7 @@ def test_phase_at():
     _, r = solve(); assert [phase_at(r, t) for t in (0.3, 1.0, 3.0, 4.0, 5.0)] == ["load", "load", "carry", "mouth", "return"]
 @slow
 def test_problems_are_built_once_and_reused_across_poses_and_dishes(monkeypatch):
-    # Ruling R4: a halved-step problem may be built the first time any pose needs it.
+    # A halved-step problem may be built the first time any pose needs it.
     built = []
     for name in ("StageA", "StageB"):
         def record(sim, sym, tl, *args, _cls=getattr(easybite.solver, name), _name=name):
@@ -126,7 +126,7 @@ def test_no_style_allowed_is_an_error_in_the_call():
     with pytest.raises(ConfigError, match="at least one scoop style"): solve(styles=())
 
 
-# --- beyond the brief ---------------------------------------------------------------------------
+# --- further checks -----------------------------------------------------------------------------
 
 def test_a_stroke_that_cannot_fit_the_dish_is_an_error_in_the_call():
     # Plate inner radius 10 cm: 10 − 8 − 4/2 = 0 cm of room for the stroke's centre.
@@ -159,7 +159,7 @@ def test_the_verdict_counts_the_choice_rule():
     assert "in_dish" in names and "start" in names
 
 
-# --- stage A starts clear of the table (Task 17a) ----------------------------------------------
+# --- stage A starts clear of the table ---------------------------------------------------------
 
 ARM_AND_UTENSIL = [(g, "table") for g in ("hand", "forearm", "upper_arm", "utensil")]
 
@@ -321,7 +321,7 @@ def test_the_blocker_is_looked_for_at_the_earliest_failing_instant():
     assert b.phase == "load" and b.detail.endswith("at 1.10 s")
 
 
-# --- a non-finite number is an error, never a verdict (final review I4) --------------------------
+# --- a non-finite number is an error, never a verdict --------------------------------------------
 
 class _FakeStageA:
     """Stage A without IPOPT: its answer is ``answer(Q_key)``."""
@@ -351,7 +351,7 @@ def _fake_stages(monkeypatch, answer):
 
 
 def test_a_nan_posture_from_stage_a_is_an_error_not_a_crash(monkeypatch):
-    # The final review's probe: stage A's answer replaced by NaN made solve_bite die inside MuJoCo.
+    # Regression: stage A's answer replaced by NaN made solve_bite die inside MuJoCo.
     _fake_stages(monkeypatch, lambda Q_key: np.full_like(Q_key, np.nan))
     r = solve_bite(build(utensil="fork"), "fork", D)
     assert r.outcome == "error" and "finite" in r.message, r.message

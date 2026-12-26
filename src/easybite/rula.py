@@ -6,7 +6,7 @@ investigation of work-related upper limb disorders. Applied Ergonomics
 (NC State University), "RULA Quick Reference Tables" (2020), which credits
 that paper; retrieved 2026-12-16 from
 https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/12/RULA-Quick-Reference-Tables-2020.pdf
-(the address the plan gives, under ``sites/18/2020/07/``, now answers 404).
+(the earlier address, under ``sites/18/2020/07/``, now answers 404).
 That document holds the tables but not the angle bands; the bands are
 transcribed from the same centre's RULA worksheet, "TEC-RULA-Calculator-2024.xlsx"
 (sheet "RULA", version 2.0, which also cites the 1993 paper), retrieved the

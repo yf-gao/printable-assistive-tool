@@ -2,7 +2,8 @@
 
 Everything here needs the video extra (OpenCV). The clips are written with ffmpeg. The tracker itself is a
 stand-in in every test but the last, which is marked ``gpu``: it tracks the test clip with SAM 3D Body and needs
-the models (``EASYBITE_MODELS_DIR``) and the clip in ``external/motion-spike/videos``.
+the models (``EASYBITE_MODELS_DIR``) and the clip, which is not in the repository (it is looked for in
+``external/motion-spike/videos``).
 """
 
 from __future__ import annotations
@@ -70,7 +71,7 @@ def rotate(image: np.ndarray, degrees: float) -> np.ndarray:
 # --- frames ------------------------------------------------------------------------------------------------
 
 @needs_ffmpeg
-def test_frames_come_as_displayed(tmp_path):        # Review Focus 5
+def test_frames_come_as_displayed(tmp_path):
     path = write_clip(tmp_path, width=64, height=36, rotate_flag=90)
     _, frame = next(read_frames(path, 30.0, None, None))
     assert frame.shape[:2] == (64, 36) and frame[:8, -8:].mean() > 200   # the corner is now top-right
@@ -279,14 +280,14 @@ def test_get_backend_gives_the_sam3d_backend():
 # --- the test clip, on the GPU -----------------------------------------------------------------------------
 
 @pytest.mark.gpu
-def test_the_test_clip_end_to_end(tmp_path):         # needs the models and external/motion-spike/videos/Eating-test.mp4
+def test_the_test_clip_end_to_end(tmp_path):         # needs the models and the clip
     assert main(["track", str(CLIP), "--height", "115", "--out", str(tmp_path / "t.json")]) == 0
     t = read_track(tmp_path / "t.json")
     assert t.raw.metadata["coverage"] == 1.0 and t.raw.camera_drift_deg is not None
-    # The tracker's landmarks are kept beside the track, written before the fit (the final review's I10).
+    # The tracker's landmarks are kept beside the track, written before the fit.
     kept = read_landmarks(tmp_path / "t.landmarks.json")
     assert np.array_equal(kept.times_s, t.raw.times_s) and np.array_equal(kept.joints["mouth"], t.raw.joints["mouth"])
-    # The package's tracker gives the landmarks that Task 1's gate verified against the motion spike.
+    # The package's tracker gives the committed landmarks back.
     fixture = read_landmarks(FIXTURE)
     assert t.raw.detected.all() and len(t.raw.times_s) == len(fixture.times_s)
     distance = np.concatenate([np.linalg.norm(t.raw.joints[name] - fixture.joints[name], axis=-1)

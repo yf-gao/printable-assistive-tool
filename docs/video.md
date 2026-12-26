@@ -44,8 +44,8 @@ there and in [palm-frame.md](palm-frame.md).
 
 - **An NVIDIA graphics card**, with its driver installed. Tracking the
   test clip on an RTX 5070 Ti peaked at 3.4 GB of allocated tensors; the
-  card's real use is higher (it was not measured), and the design budgets
-  8 GB of graphics memory. Without such a card you cannot track a clip, but
+  card's real use is higher (it was not measured), and 8 GB of graphics
+  memory is the budget to plan for. Without such a card you cannot track a clip, but
   you can still do everything after tracking (search, score, build a holder) with a track file someone else
   made: that part runs on the processor.
 - **Linux**, as for the rest of easybite.
@@ -81,8 +81,8 @@ them, and you accept each licence yourself:
 |---|---|---|
 | the SAM 3D Body weights, and the `sam_3d_body` code | Meta: `facebook/sam-3d-body-dinov3` on Hugging Face, `facebookresearch/sam-3d-body` on GitHub | SAM License (the `LICENSE` files fetched with them) |
 | the DINOv3 backbone's code | Meta: `facebookresearch/dinov3` on GitHub | DINOv3 License (the `LICENSE.md` fetched with it) |
-| the MHR body model (`mhr_model.pt`) | Meta, in the same Hugging Face repository as the weights | SAM License, the only licence file in that repository; `track-setup` asks for it under the SAM License. easybite's design document believed it to be Apache-2.0: that is **not confirmed** |
-| the YOLOX person detector | OpenMMLab (download.openmmlab.com) | Apache-2.0 as its source states, **not yet confirmed** by the project's owner |
+| the MHR body model (`mhr_model.pt`) | Meta, in the same Hugging Face repository as the weights | SAM License, the only licence file in that repository; `track-setup` asks for it under the SAM License. It was first taken to be Apache-2.0: that is **not confirmed** |
+| the YOLOX person detector | OpenMMLab (download.openmmlab.com) | Apache-2.0 as its source states, **not yet confirmed** by the project's maintainer |
 
 `track-setup` says the same under each licence it asks for; read what each
 comes with before you accept.
@@ -105,11 +105,11 @@ The tracker's files are not part of easybite. They come from Meta and OpenMMLab 
 ```
 
 Then, for each licence, it gives its web address and what it covers, with a
-sentence under anything whose licence easybite has not confirmed ("easybite's
-design believed the MHR body model to be under Apache-2.0; that is not
+sentence under anything whose licence easybite has not confirmed ("The MHR
+body model was first taken to be under Apache-2.0; that is not
 confirmed, and its repository's only licence file is the SAM License." and,
 under the detector, "Apache-2.0 as its source states; not yet confirmed by
-easybite's owner."), and asks `Do you accept the SAM License? [y/N]`.
+easybite's maintainer."), and asks `Do you accept the SAM License? [y/N]`.
 Anything but `y` stops it, and
 nothing is downloaded. Everything is fetched at a fixed version and checked
 before it is kept: the two code folders by a fingerprint over all their
@@ -901,7 +901,7 @@ All four are personal data, as "The track file" above says.
 ## Tests with people
 
 None of the video feature has been checked against real people yet. These
-three tests are the project owner's, to be done before the feature is
+three tests are the project maintainer's, to be done before the feature is
 trusted. Each is written so that it can be followed at a table with a tape
 measure and a phone. Write the results into [validation.md](validation.md),
 in the tables under "Video: tests with people", with the date. Ask each
@@ -949,8 +949,8 @@ above are the nearest a tape can reach, so a difference of a few percent may
 come from where you measured. Write down which points you used.
 
 **If it fails:** the clip's proportions cannot be trusted at the size the
-typed height gives them. The next step is the fallback in the design (spec
-5.4), which is not built yet: scale the tracked upper body so that its
+typed height gives them. The next step is a fallback
+that is not built yet: scale the tracked upper body so that its
 total length is the one easybite gives that height, then measure again. Until
 then, measured lengths can be typed: `uv run easybite track tape-test.json
 --set body.forearm=0.152 --out tape-test-2.json` (the length divided by the
@@ -1009,7 +1009,7 @@ which rule the real, working holder broke in the model (a gap at the mouth,
 a hit on the trunk, a change too large), and that rule or the tracking
 behind it is what to look at next. If it is feasible but pose A is more than
 20 mm away, the search prefers poses the person did not use, and its cost
-is what to look at. Either way the result goes to the project's owner before
+is what to look at. Either way the result goes to the project's maintainer before
 the feature is used for anyone else.
 
 ### Test 3: the worn test
@@ -1050,7 +1050,7 @@ holds the utensil, and lets them take a bite.
 **If it fails:** write down where: no holder built (the refusals), a holder
 that does not fit the hand, a utensil that does not reach the mouth or the
 food, or one that spills. Each points to a different part (the holder
-generator, the proportions, the search, the tracking of up). The owner
+generator, the proportions, the search, the tracking of up). The maintainer
 decides what is changed before the feature is released. On the project's
 test clip no holder that fits the movement was built at all, so the first
 step may already stop there.

@@ -15,8 +15,8 @@ from easybite.holder.clip import PARTS, example_clip, load_clip
 from easybite.values import ConfigError
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
-OWNER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
-                                 reason="the owner's clip files are not in this checkout")
+MAINTAINER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
+                                 reason="the maintainer's clip files are not in this checkout")
 
 
 def _toml(value) -> str:
@@ -47,9 +47,9 @@ def test_example_band():
     assert lo[1] < -20 and hi[1] > 0 and hi[2] > 0          # arm behind the palm, plate in front, closed end at +z
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 @pytest.mark.parametrize("name", ["hand-support-for-fork-and-spoon", "hand-support-for-fork-and-spoon-toast"])
-def test_owner_clips_load(name):
+def test_maintainer_clips_load(name):
     c = load_clip(MODELS / f"{name}.stl")
     assert len(c.band.decompose()) == 1 and c.band.status() == m3.Error.NoError
     assert set(c.parts) == set(PARTS)

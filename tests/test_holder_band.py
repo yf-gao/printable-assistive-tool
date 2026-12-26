@@ -20,8 +20,8 @@ from easybite.values import ConfigError, load_defaults
 D = load_defaults()
 S = holder_settings(D)
 MODELS = Path(__file__).resolve().parent.parent / "models"
-OWNER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
-                                 reason="the owner's clip files are not in this checkout")
+MAINTAINER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
+                                 reason="the maintainer's clip files are not in this checkout")
 
 
 @pytest.fixture(scope="module")
@@ -105,9 +105,9 @@ def test_keep_out_is_bigger_when_grown_and_reaches_the_forearm(sim):
     assert small.bounding_box()[0] < -150           # the forearm runs back from the wrist
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 @pytest.mark.parametrize("name", ["hand-support-for-fork-and-spoon", "hand-support-for-fork-and-spoon-toast"])
-def test_owner_clips_place(sim, name):
+def test_maintainer_clips_place(sim, name):
     clip = load_clip(MODELS / f"{name}.stl")
     b = place_band(clip, BandPlacement(1.0), sim, S)
     assert b.fit.gap_mm > 0 and b.fit.inner_length_mm > 0 and b.fit.thinnest_mm > 0

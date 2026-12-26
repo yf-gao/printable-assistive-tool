@@ -1,4 +1,4 @@
-"""Checks at the pose: measuring a built holder, and the refusals and warnings that follow (design section 5.7).
+"""Checks at the pose: measuring a built holder, and the refusals and warnings that follow.
 
 Every sentence here is used exactly as written. Shapes are in the right-arm palm frame, in millimetres.
 
@@ -8,8 +8,7 @@ How the checks measure:
   distance to that solid's surface over the surface of their common part, sampled.
 - **Band.** Where the way in, the knob room or the threaded hole cut the band: the faces the cut leaves on the band
   (found by the cut's original id in ``manifold3d``) are sampled, and the band's material is measured inward from
-  each with ``thickness``. The figure is the 5th percentile, because single rays at sharp edges read too thin
-  (plan decision 8).
+  each with ``thickness``. The figure is the 5th percentile, because single rays at sharp edges read too thin.
 - **Pocket wall.** Up to 600 points on the way in's surface within the pocket's length, leaving out those within
   1 mm of the mouth plane and within ``screw_diameter_mm / 2 + 1`` of the screw's axis. The holder's material is
   measured along each point's outward normal; a point with no material just outside it has a wall of 0. A wall is

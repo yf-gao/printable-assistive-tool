@@ -1,4 +1,4 @@
-"""A complete track: the synthetic clip's track and its level 1 run, a left arm, refusals, and the test clip's gate."""
+"""A complete track: the synthetic clip's track and its level 1 run, a left arm, refusals, and the test clip's checks."""
 
 from __future__ import annotations
 
@@ -155,7 +155,7 @@ def test_a_turning_camera_is_a_warning_after_the_facts(synthetic_track):
     assert "Camera drift: roll 1.0, tilt 6.4, pan 20.0 degrees." in lines
 
 
-def test_the_test_clip_meets_the_retargeting_gate(defaults):                  # spec 7.2.2
+def test_the_test_clip_meets_the_retargeting_gate(defaults):
     raw = read_landmarks(DATA / "eating_test_landmarks.json")
     t = make_track(raw, 115.0, "right", defaults)
     e, i = t.retarget.error_series, int(np.argmin(np.abs(t.retarget.times_s - t.bite.mouth_time_s)))
@@ -215,10 +215,10 @@ def test_the_test_clips_table_is_under_the_hand_and_the_food(test_clip_track):
     assert b.edge_distance_m == pytest.approx(load_defaults()["scene"]["edge_distance_cm"].value / 100)
 
 
-# --- the final review's findings --------------------------------------------------------------------------------
+# --- regressions ------------------------------------------------------------------------------------------------
 
 def test_the_tracking_warnings_are_one_sentence_each_and_track_prints_them(synthetic_track):
-    """I6: every weakness of the tracking is worked out from the track alone, in the words track itself prints."""
+    """Every weakness of the tracking is worked out from the track alone, in the words track itself prints."""
     detected = synthetic_track.raw.detected.copy()
     detected[[10, 11]] = False
     raw = dataclasses.replace(synthetic_track.raw, detected=detected,
@@ -241,7 +241,7 @@ def test_the_tracking_warnings_are_one_sentence_each_and_track_prints_them(synth
 
 @pytest.mark.parametrize("which", ["synthetic", "test clip"])
 def test_the_bite_found_again_at_the_defaults_is_the_kept_one(tmp_path, synthetic_track, test_clip_track, which):
-    """I5: a run finds the bite again with its own settings; at the packaged defaults it is the track's own, exactly,
+    """A run finds the bite again with its own settings; at the packaged defaults it is the track's own, exactly,
     whether the track is the one just made or the one read back from its file."""
     t = synthetic_track if which == "synthetic" else test_clip_track
     write_track(tmp_path / "t.json", t)
@@ -256,7 +256,7 @@ def test_the_bite_found_again_at_the_defaults_is_the_kept_one(tmp_path, syntheti
 
 
 def test_a_made_track_is_what_its_file_gives_back(tmp_path, synthetic_track):
-    """The movement, body and bite of a new track are kept as the file keeps them (so I5 holds in memory too)."""
+    """The movement, body and bite of a new track are kept as the file keeps them (so a run finds the same bite in memory too)."""
     write_track(tmp_path / "t.json", synthetic_track)
     back = read_track(tmp_path / "t.json")
     assert back.body == synthetic_track.body and back.height_cm == synthetic_track.height_cm
@@ -273,7 +273,7 @@ def test_a_bite_setting_takes_effect_when_the_bite_is_found_again(synthetic_trac
 
 
 def test_frames_between_two_times_keep_the_clips_times(clip):
-    """I10: --start and --end on a landmarks or track file keep the frames in the range, in clip time."""
+    """--start and --end on a landmarks or track file keep the frames in the range, in clip time."""
     got = frames_between(clip, 1.0, 2.0)
     assert got.times_s[0] == pytest.approx(1.0) and got.times_s[-1] == pytest.approx(2.0) and len(got.times_s) == 31
     assert got.joints["mouth"].shape == (31, 3) and got.detected.shape == (31,)

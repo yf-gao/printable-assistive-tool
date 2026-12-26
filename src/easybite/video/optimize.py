@@ -1,6 +1,6 @@
 """A utensil pose scored along a recorded movement: stage 1's cost, stage 2's smallest change, the status.
 
-Spec 5.8. The recorded movement is ``track.retarget.Q`` (radians, ``JOINTS``
+The recorded movement is ``track.retarget.Q`` (radians, ``JOINTS``
 order) on the even grid ``track.retarget.times_s`` (seconds from the clip's
 start), played on the model of ``tracked_config(track, ...)``: a table at
 the bite's table plane and no dish. Positions are metres in the world frame
@@ -10,8 +10,8 @@ and degrees, as their names say.
 - **Kinematics** (``prepare``): the palm's position and orientation and the
   mouth's position and the face's forward direction at every instant, once
   per track. A pose then places the working end by matrix products alone.
-- **Stage 1's cost** (``path_cost``): the motion spike's ``geometry_score``
-  with the dish replaced by the bite's scoop point and table plane, weighted
+- **Stage 1's cost** (``path_cost``): a geometric score against
+  the bite's scoop point and table plane, weighted
   by ``[video.cost]``; a sort order, never a verdict.
 - **Stage 2** (``_adjusted``): at key instants in the load window, the carry
   and the mouth window, a bounded least-squares fit stays as close to the

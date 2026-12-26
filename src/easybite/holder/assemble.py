@@ -2,7 +2,7 @@
 
 Everything is built in the right-arm palm frame, in millimetres (``docs/palm-frame.md``), at exactly the pose
 given; the holder is never moved to make it buildable. A left arm's holder is the right arm's mirrored in z, with
-its threaded hole cut afterwards from a right-handed thread (plan decision 4); the screw is never mirrored.
+its threaded hole cut afterwards from a right-handed thread; the screw is never mirrored.
 
 The order of work:
 
@@ -23,12 +23,12 @@ The order of work:
    pocket's walls are never cut for the strap. The openings are cut in step 7.
 4. **Bridge.** ``hull(block ∪ footprint ∪ boss) − (keep_out − ball) − way_in − knob_room``, where ``ball`` is
    the footprint's ball. Within the ball the keep-out is not removed, so the bridge reaches the band even where the
-   band lies inside the model hand (the design takes the band as it is in the file; a real clip springs open by
+   band lies inside the model hand (the band is taken as it is in the file; a real clip springs open by
    that overlap). Bridge material within the footprint may therefore lie inside the model hand by up to the
    band's overlap (``fit.overlap_mm``); everywhere else the bridge keeps the skin clearance.
 5. **Solid.** ``(band ∪ ((block ∪ boss) − keep_out) ∪ bridge) − way_in − knob_room``: the right arm's holder
    before its thread is cut.
-6. **Checks** (``checks.py``, design section 5.7), in order, the first that applies being the reason: the way in
+6. **Checks** (``checks.py``), in order, the first that applies being the reason: the way in
    cuts the band in two; it leaves the band thinner than the wall; a pocket wall thinner than the wall ends near
    the hand; the solid is more than one piece; the bridge is too narrow; the holder less the band goes deeper into
    the model hand than the band's own overlap (``fit.overlap_mm``, with ``WALL_TOLERANCE_MM``), which within the

@@ -56,13 +56,13 @@ def test_fingers_are_taken_over_the_carry_only(sim, times, Q, defaults):
     np.testing.assert_allclose(b.hand_posture["ring"], [25.9, 67.9, 23.9], atol=1.0)
 
 
-def test_a_clip_without_a_bite_is_refused(sim, defaults):                     # Review Focus 1
+def test_a_clip_without_a_bite_is_refused(sim, defaults):
     parts = parts_of_resting_arm(sim)                                         # every posture the all-zero one
     with pytest.raises(ConfigError, match="No bite was found"):
         find_bite(sim, *parts, defaults)
 
 
-@pytest.mark.parametrize("kw, words", [                                       # Review Focus 2
+@pytest.mark.parametrize("kw, words", [
     ({"mouth_time_s": 99.0}, "must be between"),
     ({"load_time_s": 4.0}, "before the mouth window"),
 ])
@@ -72,7 +72,7 @@ def test_bad_instants_are_refused(sim, track_parts, defaults, kw, words):
 
 
 def test_a_clip_that_starts_at_the_mouth_is_refused(sim, track_parts, defaults):
-    # The mouth window starts before the clip's first instant: no time before the clip's start is named (M2).
+    # The mouth window starts before the clip's first instant: no time before the clip's start is named.
     with pytest.raises(ConfigError, match=r"^The clip starts at the mouth: the mouth instant \(0\.07 s\) is within "
                                           r"0\.15 s of the clip's first tracked instant \(0\.00 s\), so there is no "
                                           r"time before it to pick up the food\.$"):

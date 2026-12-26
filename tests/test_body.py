@@ -76,7 +76,7 @@ def test_locked_joint_has_equal_bounds():
     assert s.lo[i] == s.hi[i] == 0.0 and not s.free[i]
 
 
-# --- checks added in review ---------------------------------------------------
+# --- further checks -----------------------------------------------------------
 
 def test_trunk_tops_out_at_the_shoulder_line():
     frame = sim.frame(Q())

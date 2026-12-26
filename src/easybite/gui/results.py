@@ -58,7 +58,7 @@ _HEADER = r"""
 </q-tr>
 """
 # Each row: a watch button (disabled for a row with nothing to play), the cells, and a button that opens the
-# tested points below it. A click on a row's cells watches it, as the watch button does (spec 5.13). The opened
+# tested points below it. A click on a row's cells watches it, as the watch button does. The opened
 # part gives the pose's six numbers with "use this pose", which copies them into the POSE fields, then the
 # tested points; a click on a point watches that point. A video row lists its lines there instead, one per line.
 _BODY = r"""

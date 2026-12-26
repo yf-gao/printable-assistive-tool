@@ -77,7 +77,7 @@ def test_save_round_trip(tmp_path):
     assert load_condition(tmp_path / "mine.toml") == c
 
 
-# Further checks beyond the brief.
+# Further checks.
 
 def test_joints_are_the_defaults_joints_in_order():
     assert JOINTS == tuple(D["joints"])
@@ -225,7 +225,7 @@ def test_a_user_condition_may_not_take_a_packaged_name(tmp_path, monkeypatch):
     assert list_presets() == PACKAGED and load_condition("stiff-elbow").name == "Stiff elbow"
 
 
-# --- final review M2: a lock or range far outside the body is a typing mistake ---------------------------
+# --- a lock or range far outside the body is a typing mistake --------------------------------------------
 
 @pytest.mark.parametrize("key, value, words", [
     ("joint.wrist_bend.locked_at", 500, r"joint\.wrist_bend\.locked_at must be between -100° and 110° \(the healthy "

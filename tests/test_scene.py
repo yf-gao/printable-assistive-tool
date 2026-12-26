@@ -43,7 +43,7 @@ def test_negative_radius():
     with pytest.raises(ConfigError, match="radius_cm"): validate_scene(SceneSetup(radius_cm=-1), D)
 
 
-# --- beyond the brief ---
+# --- further checks -----
 
 def test_ring_point_count_comes_from_defaults():
     d = with_overrides(D, {"scene.ring_points": 4})

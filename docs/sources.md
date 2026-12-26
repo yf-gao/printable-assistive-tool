@@ -93,7 +93,7 @@ secondary source named here.
   Assistive Robots. Extended abstract, IROS 2018 workshop,
   <https://www.idiap.ch/workshop/iros2018/files/03f-extended-abstract.pdf/@@download/file/03f-extended-abstract.pdf>,
   §II.A–B, equation 7. This is the constant-forward-velocity scooping
-  abstract the design names. Its scoop was "chosen empirically ... based
+  abstract. Its scoop was "chosen empirically ... based
   on our observations of a normal-looking scooping motion" for a robot
   arm; it is not a measurement of people.
   Its numbers are recorded beside the scoop rows but not adopted.
@@ -143,7 +143,7 @@ out.
 The weights are marked as estimates (`"estimate (ranks from Kee and
 Karwowski 2003)"`, status estimate), not as verified numbers: the ranks
 are read from the paper, but turning them into the model's eleven weights
-is a judgement (below), and the design calls for the weights to stay
+is a judgement (below), and the weights are to stay
 estimates for people with arthritis and the other conditions, whatever
 their citation.
 
@@ -183,7 +183,7 @@ Reference Tables" (2020),
 and the angle bands from the same centre's worksheet
 "TEC-RULA-Calculator-2024.xlsx",
 <https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/11/TEC-RULA-Calculator-2024.xlsx>
-(both retrieved 2026-12-16 in Task 13; see the module docstring). The
+(both retrieved 2026-12-16; see the module docstring). The
 thresholds in `[rula]` that decide how the model's angles are read as
 RULA's inputs are this project's estimates; they are in the table below.
 
@@ -219,8 +219,8 @@ RULA's inputs are this project's estimates; they are in the table below.
 - **Cruse et al. 1990** (Biological Cybernetics 62: 519–528), the
   U-shaped cost: the publisher's page redirects to a sign-in; not read.
   The model uses the shape only; no number is taken from it.
-- **The Lincoln workshop paper on scooping trajectories** (named in spec
-  section 6 without an address): searches did not identify it; not read.
+- **The Lincoln workshop paper on scooping trajectories** (named in the project's
+  early notes without an address): searches did not identify it; not read.
 
 ## The numbers
 
@@ -449,7 +449,7 @@ Pose search (`[search]`).
 | `search.toward_fingers_mm` | [-40, 60] | estimate | Not checked. | estimate |
 | `search.out_of_palm_mm` | [5, 50] | estimate | Not checked. | estimate |
 | `search.toward_thumb_mm` | [-40, 60] | estimate | Not checked. | estimate |
-| `search.swing_toward_fingers_deg` | [0, 90] | estimate | Not checked. Below 0 the utensil points back toward the wrist, which the project's owner judged not a natural hold (`docs/validation.md`, "Owner checkpoint"). | estimate |
+| `search.swing_toward_fingers_deg` | [0, 90] | estimate | Not checked. Below 0 the utensil points back toward the wrist, which the project's maintainer judged not a natural hold (`docs/validation.md`, "Maintainer checkpoint"). | estimate |
 | `search.tilt_up_deg` | [-60, 60] | estimate | Not checked. | estimate |
 | `search.roll_deg` | [-90, 90] | estimate | Not checked. | estimate |
 | `search.hand_overlap_mm` | 2 | estimate | Not checked. | estimate |
@@ -508,9 +508,9 @@ Palm-clip holder generator (`[holder]`).
 | `holder.warn_overlap_mm` | 3 | definition | Chosen for the method; nothing to look up. | definition |
 | `holder.warn_bridge_mm` | 40 | definition | Chosen for the method; nothing to look up. | definition |
 | `holder.density_g_cm3` | 1.24 | estimate | Solid PLA, a typical datasheet figure; not checked against one. | estimate |
-| `holder.strap_opening_length_mm` | 18 | estimate | Not checked. The owner's choice, 2026-12-19, for a 16 mm strap; the toast clip's own openings are about 20.4 × 3 mm. | estimate |
-| `holder.strap_opening_width_mm` | 3 | estimate | Not checked. The owner's choice, 2026-12-19, for a 16 mm strap; the toast clip's own openings are about 20.4 × 3 mm. | estimate |
-| `holder.strap_opening_inset_mm` | 10.5 | estimate | Not checked. Where the owner's toast clip has the opening in its plate (centred about 10.5 mm from the plate's free end, measured 2026-12-19). On the plain clip, whose free ends are rounded, it leaves 3.0 mm of band each side of an 18 mm opening; 6 mm left 0.6 mm. | estimate |
+| `holder.strap_opening_length_mm` | 18 | estimate | Not checked. The maintainer's choice, 2026-12-19, for a 16 mm strap; the toast clip's own openings are about 20.4 × 3 mm. | estimate |
+| `holder.strap_opening_width_mm` | 3 | estimate | Not checked. The maintainer's choice, 2026-12-19, for a 16 mm strap; the toast clip's own openings are about 20.4 × 3 mm. | estimate |
+| `holder.strap_opening_inset_mm` | 10.5 | estimate | Not checked. Where the maintainer's toast clip has the opening in its plate (centred about 10.5 mm from the plate's free end, measured 2026-12-19). On the plain clip, whose free ends are rounded, it leaves 3.0 mm of band each side of an 18 mm opening; 6 mm left 0.6 mm. | estimate |
 | `holder.strap_room_mm` | 4 | estimate | Not checked. | estimate |
 | `holder.band_width_mm` | 25 | estimate | Not checked. The example band's width: an 18 mm strap opening leaves 3.5 mm of band each side. | estimate |
 | `holder.band_thickness_mm` | 3.5 | estimate | Not checked. The example band's plate thickness. | estimate |
@@ -534,7 +534,7 @@ Reading the model's angles as RULA inputs (`[rula]`). The RULA tables themselves
 ### video
 
 Video-tracked motion (`[video]`). The motion spike is the exploratory code
-that preceded this feature (`external/motion-spike`, kept locally and not in
+that preceded this feature (it is not in
 the repository); its values were tried there on the test clip
 `Eating-test.mp4` only.
 
@@ -576,8 +576,8 @@ the repository); its values were tried there on the test clip
 
 ### video.fit
 
-The retargeting fit's weights (`[video.fit]`), in the order of importance
-of spec 5.6. The motion spike fitted limb directions first; these put the
+The retargeting fit's weights (`[video.fit]`), in their order of importance.
+The motion spike fitted limb directions first; these put the
 palm and the wrist's position relative to the mouth first instead.
 
 | key | value | source | where in the source | status |
@@ -708,7 +708,7 @@ The wrist lock of 20° is toward the palm (flexion, positive `wrist_bend`),
 a chosen angle with no source. Splints and fused wrists are usually set
 with the wrist bent back: the orthosis study in
 [validation.md](validation.md) held about 30° of extension. The direction
-is for the project's owner to confirm; the preset has not been changed.
+is for the project's maintainer to confirm; the preset has not been changed.
 
 ### conditions.wrist-fixed-straight
 

@@ -75,7 +75,7 @@ async def finished(timeout: float = 60.0) -> None:
     await asyncio.sleep(2 * gui_app.POLL_S)         # the page draws it at its next look
 
 
-# --- the brief's cases ----------------------------------------------------------------------------------
+# --- the basic cases ------------------------------------------------------------------------------------
 
 async def test_score_then_rows_appear(user, stand_ins):
     await user.open("/"); set_number(user, "Variation radius", 0); click(user, "Score this pose")
@@ -114,7 +114,7 @@ async def test_second_start_refused_and_cancel_keeps_results(user, stand_ins):
     assert multiprocessing.active_children() == []
     kept = labels(user)
     assert kept and kept[0] in ("A", YOUR_POSE) and not any(label.startswith("tried") for label in kept)
-    if "A" in kept:                     # cancelled in round 1, so no pose-error check ran (final review I7)
+    if "A" in kept:                     # cancelled in round 1, so no pose-error check ran
         await user.should_see("A not checked")
 
 
@@ -125,7 +125,7 @@ async def test_export_is_offered_only_for_feasible_rows(user, stand_ins):
     assert button(user, "Export reference file").enabled is False
 
 
-# --- the rulings' cases ---------------------------------------------------------------------------------
+# --- further cases --------------------------------------------------------------------------------------
 
 async def test_a_reload_during_a_run_shows_the_run(user, stand_ins):
     stand_ins.evaluator = standins.slow_played_evaluate
@@ -193,7 +193,7 @@ async def test_a_setup_with_a_mistake_is_not_run(user, stand_ins):
 
 
 def test_two_condition_files_of_one_name_are_refused_when_the_run_starts(tmp_path):
-    # Final review I5: the page refused them only when the report was saved, after the run.
+    # Regression: the page refused them only when the report was saved, after the run.
     files = []
     for folder, name in (("a", "stiff-elbow"), ("b", "weak-shoulder")):
         (tmp_path / folder).mkdir()
@@ -347,7 +347,7 @@ async def test_stopping_the_server_cancels_a_search(stand_ins, request):
     assert gui_app._runs is not None and gui_app._runs._idle.is_set()
 
 
-# --- one real bite (ruling R2) --------------------------------------------------------------------------
+# --- one real bite --------------------------------------------------------------------------------------
 
 @pytest.mark.slow
 async def test_a_real_score_from_the_page(user):
@@ -363,14 +363,14 @@ async def test_a_real_score_from_the_page(user):
     assert {key: row[key] for key in expected} == expected
 
 
-# --- the final review's page items ----------------------------------------------------------------------
+# --- further page items ---------------------------------------------------------------------------------
 
 def _pose_fields(user) -> Pose:
     return Pose(*(_element(user, "number", pose_label(name)[0]).value for name in POSE_FIELDS))
 
 
 async def test_an_opened_row_shows_the_pose_numbers_and_use_this_pose_copies_them(user, stand_ins):
-    # Final review I2: the six numbers of a short-listed pose were never shown on the page.
+    # Regression: the six numbers of a short-listed pose were never shown on the page.
     await user.open("/"); click(user, "Search for best poses")
     await finished(120)
     rows = dict(runs().state.rows)
@@ -391,14 +391,14 @@ async def test_an_opened_row_shows_the_pose_numbers_and_use_this_pose_copies_the
 
 
 async def test_a_click_on_a_row_watches_it():
-    # Spec 5.13 (deferred [271]): the row itself, not only its watch button, emits "watch" for a playable row.
+    # The row itself, not only its watch button, emits "watch" for a playable row.
     from easybite.gui import results
     cells = results._BODY.split("<q-td v-for=")[1]
     assert "@click=\"props.row.playable && $parent.$emit('watch', props.row.label)\"" in cells
 
 
 async def test_a_failure_while_the_results_are_taken_still_ends_the_run(user, stand_ins, monkeypatch):
-    # Deferred [271]: _finish ran outside the try, so a failure there left the run "running" for ever.
+    # Regression: _finish ran outside the try, so a failure there left the run "running" for ever.
     def broken(rows):
         raise RuntimeError("a hand-built failure")
     monkeypatch.setattr(gui_app, "first_to_watch", broken)
@@ -410,7 +410,7 @@ async def test_a_failure_while_the_results_are_taken_still_ends_the_run(user, st
 
 
 async def test_the_palm_axes_are_drawn_at_the_palm_and_can_be_hidden(user):
-    # Final review I3: three labelled arrows at the model's own palm frame, mirrored for a left arm.
+    # Three labelled arrows at the model's own palm frame, mirrored for a left arm.
     await user.open("/")
     names = {o.name for o in _scene(user).objects.values()}
     for label in ("toward fingers", "out of palm", "toward thumb"):
@@ -445,7 +445,7 @@ async def test_the_palm_axes_are_mirrored_for_a_left_arm(user):
 
 
 async def test_search_sizes_edited_on_the_page_reach_the_search(user, stand_ins, monkeypatch):
-    # Final review M5/M10: the search's sizes can be overridden on the page, through --set's path.
+    # The search's sizes can be overridden on the page, through --set's path.
     seen = []
     def search_stand_in(cfg, settings=None, **kwargs):
         seen.append(cfg)
@@ -465,7 +465,7 @@ async def test_search_sizes_edited_on_the_page_reach_the_search(user, stand_ins,
     assert gui_app.run_defaults(cfg)["bite"]["scoop_depth_cm"].source == "user"
 
 
-# --- the holder: generate, show, download (Task 12) ---------------------------------------------------------
+# --- the holder: generate, show, download -------------------------------------------------------------------
 
 _GENERATED: list = []                           # every holder the page generated in this test, oldest first
 
@@ -548,7 +548,7 @@ def test_the_page_replays_the_stored_samples_as_the_command_line_does(tmp_path, 
         assert archive.read("holder.json") == (tmp_path / "out" / "holder.json").read_bytes()
 
 
-async def test_generate_uses_the_runs_setup(user, scored_page):      # Review Focus 4
+async def test_generate_uses_the_runs_setup(user, scored_page):
     user.find("Height").type("190").trigger("change")                 # changed after scoring
     user.find("Generate holder for your pose").click()
     await user.should_see("The holder was built.", retries=100)
@@ -556,7 +556,7 @@ async def test_generate_uses_the_runs_setup(user, scored_page):      # Review Fo
     assert last_holder(user).cfg is runs().state.cfg
 
 
-async def test_unticking_strap_openings_generates_without_them(user, scored_page):    # Review Focus 5
+async def test_unticking_strap_openings_generates_without_them(user, scored_page):
     user.find("strap openings").click()
     user.find("Generate holder for your pose").click()
     await user.should_see("The holder was built.", retries=50)

@@ -1,6 +1,6 @@
 """Retargeting: the tracked landmarks turned into the model's 11 joint angles over time, and each finger's angles.
 
-Spec 5.6. The eating arm is the right one: a left-arm clip is first
+The eating arm is the right one: a left-arm clip is first
 ``mirrored`` (camera x negated, the sides swapped). Landmarks are in the
 camera's frame (x right, y down, z away from the camera) at the tracker's
 scale; through ``R`` of ``camera.world_rotation`` they are turned into the

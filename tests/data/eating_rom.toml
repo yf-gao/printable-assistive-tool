@@ -1,4 +1,4 @@
-# Published joint angles of healthy adults eating with a spoon, for Task 18's validation.
+# Published joint angles of healthy adults eating with a spoon, for the validation tests.
 #
 # Every number was read in a source retrieved on 2026-12-17; docs/validation.md says
 # how each study's joint definitions map onto the model and why some do not.
@@ -32,7 +32,7 @@ used = true
 [studies.nakatake2017]
 citation = "Nakatake J, Totoribe K, Chosa E, Yamako G, Miyazaki S. Influence of gender differences on range of motion and joint angles during eating in young, healthy Japanese adults. Prog Rehabil Med 2017;2:20170011. doi:10.2490/prm.20170011 (PMC7365217)"
 read_from = "publisher PDF (www.jstage.jst.go.jp/article/prm/2/0/2_20170011/_pdf/-char/en)"
-task = "12 men and 13 women (20-39 y) eat yogurt with the same spoon and dish setup as nakatake2021, spoon held in a pen grasp; Xsens MVN; shoulder angles between scapula and upper arm. The task brief names PMC7365217 as the wrist-orthosis study; it is not one."
+task = "12 men and 13 women (20-39 y) eat yogurt with the same spoon and dish setup as nakatake2021, spoon held in a pen grasp; Xsens MVN; shoulder angles between scapula and upper arm. PMC7365217 was first taken for the wrist-orthosis study; it is not one."
 used = false   # same laboratory, setup and recruitment years as nakatake2021: recorded, not compared twice
 
 [studies.gates2016]

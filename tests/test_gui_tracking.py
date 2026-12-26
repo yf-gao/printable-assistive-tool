@@ -11,8 +11,8 @@ A clip is uploaded as ``tests/test_gui_scene.py`` uploads a file.
 
 The last test, marked ``gpu`` (left out unless ``-m gpu`` names it), tracks
 the real test clip through the page with the real tracker: it needs the
-video extra, the models (``EASYBITE_MODELS_DIR``) and the clip in
-``external/motion-spike/videos``, as ``tests/test_video_backend.py``'s last
+video extra, the models (``EASYBITE_MODELS_DIR``) and the clip, which is
+not in the repository (it is looked for in ``external/motion-spike/videos``), as ``tests/test_video_backend.py``'s last
 test does.
 """
 
@@ -180,7 +180,7 @@ def files_in(folder: Path) -> list[Path]:
     return sorted(p for p in folder.rglob("*") if p.is_file())
 
 
-# --- the brief's cases ----------------------------------------------------------------------------------
+# --- the basic cases ------------------------------------------------------------------------------------
 
 async def test_without_the_extra_the_notice_gives_the_two_commands_and_a_track_file_still_opens(
         user, monkeypatch, synthetic_track_file):
@@ -457,7 +457,7 @@ def test_the_interface_imports_no_tracker():
     assert out.strip() == "[]"
 
 
-# --- after the final review ------------------------------------------------------------------------------
+# --- regressions -----------------------------------------------------------------------------------------
 
 async def test_a_clip_left_in_the_dialog_is_deleted_with_its_page(user, tracker):
     await user.open("/"); await upload_clip(user)

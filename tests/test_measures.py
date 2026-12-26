@@ -25,7 +25,7 @@ def test_headline_shoulder_and_trunk():
 
 
 def test_margin_names_the_joint_and_skips_locked():
-    # The brief's posture was Q(s, forearm_rotation=78); with every other joint at zero, elbow_bend sat on its
+    # At Q(s, forearm_rotation=78) with every other joint at zero, elbow_bend sits on its
     # lower limit (margin 0), so the elbow and shoulder are moved off their limits here.
     s = build(conditions=["wrist-fixed-straight"])
     Qs = np.stack([Q(s, forearm_rotation=78, shoulder_lift=30, elbow_bend=80)])

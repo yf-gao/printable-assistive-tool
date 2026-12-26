@@ -2,7 +2,7 @@
 
 The camera's frame is x right, y down, z away from the camera; the world
 frame is x forward, y to the person's left, z up. ``world_rotation`` finds
-one rotation ``R`` per clip, with ``p_world = R @ p_camera`` (spec 5.5):
+one rotation ``R`` per clip, with ``p_world = R @ p_camera``:
 
 1. The phone is held upright, so the camera's x axis is horizontal.
 2. Take the quarter of detected frames whose spine (``spine_base`` to
@@ -28,7 +28,7 @@ import numpy as np
 from easybite.values import ConfigError
 from easybite.video.types import RawTrack
 
-# Spec 5.5's definition: world z comes from this share of the detected frames, those whose spine is most upright.
+# World z comes from this share of the detected frames, those whose spine is most upright.
 UPRIGHT_SHARE = 0.25
 _CAMERA_UP = np.array([0.0, -1.0, 0.0])
 

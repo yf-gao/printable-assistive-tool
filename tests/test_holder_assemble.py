@@ -190,7 +190,7 @@ def test_band_position_must_be_a_finite_number(bad):
         generate_holder(RunConfig(), BUILDS, HolderRequest(toward_fingers_mm=bad))
 
 
-# --- Refusals, warnings, left arm and repeatability (design section 5.7) -------------------------------------------
+# --- Refusals, warnings, left arm and repeatability ----------------------------------------------------------------
 
 
 def stl(mesh: trimesh.Trimesh) -> bytes:
@@ -218,7 +218,7 @@ def filled(h) -> m3.Manifold:
 
 
 def thread_handedness(h) -> str:
-    """The helix direction of the threaded hole's crest, measured in the thread frame as in Task 5."""
+    """The helix direction of the threaded hole's crest, measured in the thread frame."""
     void = _on_axis(h, _hole_radius() + 0.01, 1.0, S.boss_length_mm - 1.0) - to_manifold(h.holder)
     local = void.transform(np.linalg.inv(np.asarray(h.thread_placement))[:3])
     # The hole's thread starts one pitch outside the boss's face, with 48 rings of points a pitch: slice on rings.
@@ -228,7 +228,7 @@ def thread_handedness(h) -> str:
     return "right" if turn > 0 else "left"
 
 
-# BUILDS before Task 8b: level 1 rejects it (the spoon passes 4.5 mm through the curled fingers of the model hand).
+# The earlier BUILDS: level 1 rejects it (the spoon passes 4.5 mm through the curled fingers of the model hand).
 LEVEL_1_REJECTS = Pose(40.0, 14.0, 0.0, 70.0, 0.0, 0.0)
 SHARED_POSES = sorted(name for name, value in vars(holder_poses).items() if isinstance(value, Pose))
 
@@ -314,7 +314,7 @@ def test_no_overlap_warning_when_raised(built):
     assert not any(w.startswith("The band overlaps the model hand by ") for w in h.warnings)
 
 
-def test_left_arm_is_the_mirror_with_a_right_handed_thread():     # Review Focus 5 and acceptance check 7
+def test_left_arm_is_the_mirror_with_a_right_handed_thread():     # acceptance check 7
     for closed_end in ("thumb", "little_finger"):
         r = generate_holder(RunConfig(), BUILDS, HolderRequest(closed_end=closed_end))
         l = generate_holder(RunConfig(person=Person(arm="left")), BUILDS, HolderRequest(closed_end=closed_end))
@@ -414,7 +414,7 @@ def test_a_mistake_found_while_placing_the_band_still_raises(monkeypatch):
 
 
 def test_pose_a_at_scale_1_25_is_refused_for_its_bridge_in_the_hand():
-    # A real case, found when the check was added (final review, 2026-12-19): at scale 1.25 the example band barely
+    # A real case, found when the check was added (2026-12-19): at scale 1.25 the example band barely
     # overlaps the model hand (0.05 mm), but at pose A the bridge's hull within the footprint goes about 1.1 mm into
     # it. At scale 1.00 (overlap 3.5 mm) and 1.5 (2.5 mm) the same pose builds.
     h = generate_holder(RunConfig(), POSE_A, HolderRequest(scale=1.25))
@@ -457,18 +457,18 @@ def test_config_error_inside_the_geometry_still_raises():
         generate_holder(RunConfig(), BUILDS, HolderRequest(overrides=(("holder.screw_diameter_mm", 5.0),)))
 
 
-# --- The owner's clips (Task 13b) ----------------------------------------------------------------------------------
+# --- The maintainer's clips ---------------------------------------------------------------------------------------------
 
 MODELS = Path(__file__).resolve().parent.parent / "models"
-OWNER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
-                                 reason="the owner's clip files are not in this checkout")
+MAINTAINER_CLIPS = pytest.mark.skipif(not (MODELS / "hand-support-for-fork-and-spoon.toml").exists(),
+                                 reason="the maintainer's clip files are not in this checkout")
 _REFUSALS = (REJECTED_REASON, assemble.SCREW_UNREACHABLE, BAND_CUT_IN_TWO, assemble.BAND_TOO_THIN,
              assemble.NO_ROOM_FOR_POCKET, NOT_ONE_PIECE, assemble.BRIDGE_TOO_NARROW, assemble.BRIDGE_IN_HAND)
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 @pytest.mark.parametrize("name", ["hand-support-for-fork-and-spoon.stl", "hand-support-for-fork-and-spoon-toast.stl"])
-def test_a_holder_on_the_owners_clip_is_built_or_refused_never_an_error(name):
+def test_a_holder_on_the_maintainers_clip_is_built_or_refused_never_an_error(name):
     """Their repaired bands have bodies that touch themselves; the holder is still one closed solid that reads back."""
     request = HolderRequest(clip=str(MODELS / name))
     h = generate_holder(RunConfig(), POSE_A, request)
@@ -507,7 +507,7 @@ def test_written_meshes_part_a_solid_that_touches_itself():
         assert mesh.volume == pytest.approx(solid.volume(), rel=1e-4)
 
 
-# --- Strap openings (Task 2) ---------------------------------------------------------------------------------------
+# --- Strap openings ------------------------------------------------------------------------------------------------
 
 def strap_space_filled(h) -> float:
     """The volume (mm³) of a right arm's holder in its strap room outside the band, and in the openings themselves."""
@@ -515,18 +515,18 @@ def strap_space_filled(h) -> float:
     return (holder ^ (straps.room - h.band.solid)).volume() + (holder ^ straps.openings).volume()
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 def test_plain_clip_holder_has_two_strap_openings():
     request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"))
     h = generate_holder(RunConfig(), POSE_A, request)
     assert h.outcome == "built" and h.strap_openings == 2 and STRAP_IN_THE_WAY not in h.warnings
     straps = strap_openings(h.band, h.settings, True)
-    # Review Focus 2: nothing but the band in the strap space (the strap's path lies over the part's own material)
+    # Nothing but the band in the strap space (the strap's path lies over the part's own material)
     assert strap_space_filled(h) < 1e-3
     assert stl(h.holder) == stl(generate_holder(RunConfig(), POSE_A, h.request).holder)
 
 
-def test_a_clip_with_its_own_openings_gets_none_and_ignores_the_request():     # Review Focus 4
+def test_a_clip_with_its_own_openings_gets_none_and_ignores_the_request():
     on = generate_holder(RunConfig(), BUILDS)
     off = generate_holder(RunConfig(), BUILDS, HolderRequest(strap_openings=False))
     assert on.strap_openings == off.strap_openings == 0 and stl(on.holder) == stl(off.holder)
@@ -539,7 +539,7 @@ def test_forced_openings_on_the_example_band(tmp_path):
     assert strap_space_filled(h) < 1e-3
 
 
-def test_left_arm_mirrors_the_openings(tmp_path):                              # Review Focus 3
+def test_left_arm_mirrors_the_openings(tmp_path):
     req = HolderRequest(clip=str(strap_clip(tmp_path, plain=True, strap_openings=True)))
     r = generate_holder(RunConfig(), BUILDS, req)
     l = generate_holder(RunConfig(person=Person(arm="left")), BUILDS, req)
@@ -566,11 +566,11 @@ def test_the_request_can_turn_openings_off(tmp_path):
 WORN_B = Pose(-20.20123, 49.7312, 46.530498, 22.057501, -30.519362, 5.410551)
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 @pytest.mark.parametrize("arm", ["right", "left"])
 def test_plain_clip_little_finger_side_builds_with_openings(arm):
     """The little-finger side end to end, with openings, for either arm. Pose B at scale 1.1 there was an error when
-    the openings were 6 mm in and cut from the part's own material (final review); at 10.5 mm that cut no longer
+    the openings were 6 mm in and cut from the part's own material; at 10.5 mm that cut no longer
     fails here, so this guards the path rather than the sliver itself. Pose A there, the other such case, now gets no
     openings: its pocket is in the strap's way (tested below)."""
     request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"), closed_end="little_finger",
@@ -581,11 +581,11 @@ def test_plain_clip_little_finger_side_builds_with_openings(arm):
 
 
 # A pose on the plain clip (thumb side) whose bridge, before the strap's path was kept clear, filled 80-87% of the
-# plate opening's footprint 4-10 mm beyond the plate's outer face, just outside the opening's 4 mm room (final review).
+# plate opening's footprint 4-10 mm beyond the plate's outer face, just outside the opening's 4 mm room.
 STRAP_PATH_BLOCKED = Pose(45.0, 14.0, -15.0, 30.0, 0.0, 0.0)
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 def test_the_strap_path_past_the_free_end_is_kept_clear():
     h = generate_holder(RunConfig(), STRAP_PATH_BLOCKED, HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl")))
     if h.outcome == "refused":           # keeping the path clear may cut the bridge off or thin it: an existing refusal
@@ -620,11 +620,11 @@ def thinnest_pocket_wall(monkeypatch, cfg: RunConfig, pose: Pose, request: Holde
     return generate_holder(cfg, pose, request), found.get("t")
 
 
-@OWNER_CLIPS
+@MAINTAINER_CLIPS
 @pytest.mark.parametrize("arm", ["right", "left"])
 def test_a_pocket_in_the_strap_way_gets_no_openings_and_keeps_its_walls(monkeypatch, arm):
     """Plain clip, pose A, little-finger side: the pocket lies in the strap's path. Its walls are never cut for the
-    strap; no openings are cut and a warning says so (re-review, 2026-12-19)."""
+    strap; no openings are cut and a warning says so (2026-12-19)."""
     request = HolderRequest(clip=str(MODELS / "hand-support-for-fork-and-spoon.stl"), closed_end="little_finger")
     h, wall = thinnest_pocket_wall(monkeypatch, RunConfig(person=Person(arm=arm)), POSE_A, request)
     assert (h.outcome, h.strap_openings) == ("built", 0)

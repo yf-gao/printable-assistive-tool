@@ -1,12 +1,14 @@
 .venv/
 __pycache__/
 *.pyc
-results/
-.superpowers/
 .pytest_cache/
-# Palm-clip files derived from another designer's work: not published until their licence is checked
-models/
+.ruff_cache/
+# Written by the tests and tools
+results/
 # Written by MuJoCo when it draws off-screen
 MUJOCO_LOG.TXT
-# Local third-party repos, model checkpoints, and benchmark spikes
+# Local files that are not part of the repository: third-party clip models,
+# other repositories and model checkpoints, and editor or assistant state
+models/
 external/
+.superpowers/

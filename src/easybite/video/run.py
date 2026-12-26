@@ -1,6 +1,6 @@
 """A track as an ordinary level 1 run: the ``RunConfig`` a clip's model is fitted on, and the one it is searched on.
 
-Spec 5.9. ``kinematic_config`` is the model the retargeting fits the clip to
+``kinematic_config`` is the model the retargeting fits the clip to
 and the bite is read from: the typed height, the right arm (a left-arm clip
 is mirrored before fitting), the healthy condition, the clip's ``[body]``
 fractions and a table without a dish. ``tracked_config`` is the run a track
@@ -14,7 +14,7 @@ takes effect), at the instants typed if any. The settings that shaped what
 ``easybite track`` worked out before the bite cannot take effect then, and
 are refused (``TRACK_SHAPED``). ``tracked_holder`` builds level 1's holder
 for a pose on that run and replays it on the adjusted movement of the
-recorded bite (spec 5.9).
+recorded bite.
 """
 
 from __future__ import annotations

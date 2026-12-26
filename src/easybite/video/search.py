@@ -1,6 +1,6 @@
 """The video search: many utensil poses tried along one recorded movement, and a short list of the best.
 
-Spec 5.8, stage 1 steps 2 to 5. The recorded movement stays fixed; only the
+The recorded movement stays fixed; only the
 pose changes. A pose is the six numbers of ``POSE_FIELDS``, millimetres and
 degrees; distances are measured in metres by MuJoCo and compared in
 millimetres, as the settings' names say.

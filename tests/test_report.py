@@ -29,7 +29,7 @@ from easybite.values import NOTICE, TABLE_REST_NOTE, load_defaults
 
 D = load_defaults()
 CFG = RunConfig(scene=SceneSetup(radius_cm=0.0))
-# The worst headline of the hand-built feasible pose: the cells the brief expects.
+# The worst headline of the hand-built feasible pose: the cells expected.
 HEADLINE = Headline(shoulder_lift_deg=31.2, trunk_lean_deg=7.6, neck_bend_deg=14.5, margin_deg=18.0,
                     margin_joint="elbow_bend", effort_share=0.34, effort_joint="shoulder_lift")
 
@@ -148,7 +148,7 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"), parse_constant=no_constants)
 
 
-# --- the brief's tests ---------------------------------------------------------------------------
+# --- the basic tests -----------------------------------------------------------------------------
 
 def test_cells_for_a_feasible_pose(feasible):
     c = result_cells("A", feasible)
@@ -403,7 +403,7 @@ def test_sources_of_the_person(feasible):
         {"height_cm": "user", "weight_kg": "estimate", "arm": "user"}
 
 
-# --- the pose-error check in words (final review I7) ------------------------------------------------------
+# --- the pose-error check in words ------------------------------------------------------------------------
 
 @pytest.mark.parametrize("n_feasible, n_tried, holds, words", [
     (12, 12, True, "held 12/12"), (9, 12, False, "did not hold: 9/12"), (0, 0, False, "not checked"),
@@ -425,7 +425,7 @@ def test_a_searchs_check_words_reach_the_result_file_and_the_report(tmp_path, cf
     assert "not checked" in page and "checked 4 of 12, cancelled" in page and "did not hold" not in page
 
 
-# --- every tested point in the report and on the terminal (final review I1) --------------------------------
+# --- every tested point in the report and on the terminal --------------------------------------------------
 
 @pytest.fixture(scope="module")
 def three_of_four_failing(bite, sim):
@@ -467,7 +467,7 @@ def test_the_report_has_a_table_of_every_tested_point_under_each_pose(tmp_path, 
     assert_no_network_references(h)
 
 
-# --- the six pose numbers (final review I2) ----------------------------------------------------------------
+# --- the six pose numbers ----------------------------------------------------------------------------------
 
 def test_pose_words_are_the_exact_numbers_of_the_pose_option():
     pose = Pose(2.150101438164711, 31.373960077762604, -11.644508466124535, 57.298151291906834, -0.0, 60.0)

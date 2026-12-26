@@ -1,4 +1,4 @@
-"""Why no movement was found for a pose: the solver's first stage, rule by rule (a diagnostic, Task 18).
+"""Why no movement was found for a pose: the solver's first stage, rule by rule (a diagnostic).
 
 When ``solve_bite`` finds no movement it names one blocker. This repeats its
 first stage (stage A: the key instants only, from the same starting postures,

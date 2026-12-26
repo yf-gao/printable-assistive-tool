@@ -181,7 +181,7 @@ def test_the_mouths_zone_is_a_cylinder_along_the_face(ahead_mm, off_mm, inside):
     assert in_mouth_zone(offset, forward, (0.040, 0.040, 0.080))[0] == inside
 
 
-# --- the final review's findings --------------------------------------------------------------------------------
+# --- regressions ------------------------------------------------------------------------------------------------
 
 def test_the_feasible_sentence_gives_the_change_and_never_says_the_recorded_movement_works(prepared):
     """C1: feasible is judged on the adjusted movement, so its sentence says how much the movement changed."""
@@ -205,7 +205,7 @@ def _shifted_in_time(track, by_s):
 
 
 def test_the_replays_movement_is_in_the_clips_time(synthetic_track):
-    """I3: the movement a holder is replayed on starts at the first tracked instant, not at 0."""
+    """The movement a holder is replayed on starts at the first tracked instant, not at 0."""
     track = _shifted_in_time(synthetic_track, 0.5)
     r = score_pose(prepare(track, tracked_config(track)), KNOWN_POSE)
     for variant in ("recorded", "adjusted"):
@@ -222,7 +222,7 @@ def test_the_replays_movement_is_in_the_clips_time(synthetic_track):
 
 @pytest.fixture(scope="module")
 def starts_in_the_food():
-    """The standard clip cut just after the scoop (1.0 s): the load is its first instant (spec 5.7)."""
+    """The standard clip cut just after the scoop (1.0 s): the load is its first instant."""
     raw = standard_raw()
     keep = raw.times_s >= 1.1 - 1e-9
     cut = dataclasses.replace(raw, times_s=raw.times_s[keep], detected=raw.detected[keep],
@@ -233,7 +233,7 @@ def starts_in_the_food():
 
 
 def test_a_load_at_the_first_instant_is_adjusted(starts_in_the_food):
-    """I4: an end instant that is the load is adjusted like any other, so the working end reaches the scoop."""
+    """An end instant that is the load is adjusted like any other, so the working end reaches the scoop."""
     reach = load_defaults()["video"]["tube_max_reach_mm"].value
     r = score_pose(starts_in_the_food, shifted(KNOWN_POSE, "toward_thumb_mm", 15.0))
     assert r.recorded.scoop_gap_mm > 10.0
@@ -242,7 +242,7 @@ def test_a_load_at_the_first_instant_is_adjusted(starts_in_the_food):
 
 
 def test_an_end_instant_outside_the_bite_keeps_no_change(prepared):
-    """I4: the standard clip starts before the load window and ends in the return: both ends stay as recorded."""
+    """The standard clip starts before the load window and ends in the return: both ends stay as recorded."""
     r = score_pose(prepared, shifted(KNOWN_POSE, "toward_thumb_mm", 25.0))
     assert r.phases[0] == "load" and not prepared.plan.load_window[0] and r.phases[-1] == "return"
     assert np.array_equal(r.Q_adjusted[0], r.Q_recorded[0]) and np.array_equal(r.Q_adjusted[-1], r.Q_recorded[-1])
@@ -256,7 +256,7 @@ def test_an_end_instant_outside_the_bite_keeps_no_change(prepared):
     (-3.456, 2.5, "The utensil goes 3.46 mm into the trunk at 2.50 s."),
 ])
 def test_a_hit_says_how_near_or_how_deep(d, t, words):
-    """I7: a shortfall of a hundredth reads as one, never as a deep hit, and never as the margin itself."""
+    """A shortfall of a hundredth reads as one, never as a deep hit, and never as the margin itself."""
     assert _hit("trunk", d, t, 2.0) == words
 
 
@@ -266,13 +266,13 @@ def test_shown_clearances_never_contradict_the_verdict():
 
 
 def test_the_gap_that_stays_is_given_to_a_tenth():
-    """M2: a gap just over the 5 mm reach never reads as "stays 5 mm"."""
+    """A gap just over the 5 mm reach never reads as "stays 5 mm"."""
     assert STAYS_AWAY.format(g=5.04, what="scoop") == ("The working end stays 5.0 mm from the scoop however the "
                                                        "movement is adjusted.")
 
 
 def test_limits_the_adjustment_leaves_broken_are_warnings(synthetic_track):
-    """I8: an adjusted movement still tilted beyond the tolerance, or off the mouth's axis, is warned about."""
+    """An adjusted movement still tilted beyond the tolerance, or off the mouth's axis, is warned about."""
     settings = (("bite.spoon_level_tolerance_deg", 0.0), ("bite.mouth_cone_half_angle_deg", 0.0))
     p = prepare(synthetic_track, tracked_config(synthetic_track, overrides=settings))
     r = score_pose(p, KNOWN_POSE)

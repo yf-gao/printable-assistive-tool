@@ -76,7 +76,7 @@ def test_dish_parameters_follow_the_dish():
     assert p.dish_centre == pytest.approx(sim.dish_centre()) and p.rim_z == pytest.approx(sim.rim_height_z())
     assert p.inner_radius == pytest.approx(0.065) and p.collision_margin_m == pytest.approx(0.002)
 PAIRS = [("hand", "table"), ("forearm", "table"), ("hand", "trunk"), ("hand", "head"), ("utensil", "dish_floor"), ("utensil", "rim"), ("utensil", "head")]
-# Below this MuJoCo distance the brief's bounds are not asked for: for overlapping shapes MuJoCo
+# Below this MuJoCo distance the bounds are not asked for: for overlapping shapes MuJoCo
 # reports the shortest move that separates them (up to 16 cm for an arm through the 3 cm table
 # top), the spheres the depth of the deepest sphere. Both must still report overlap.
 DEEP_OVERLAP_M = -0.005
@@ -97,7 +97,7 @@ def test_hand_under_the_table_top_is_negative():
     assert num(sym.clearance(sym_q, sym_p, ("hand", "table")), q, params_of(sim, D).vector()) < 0
 
 
-# --- checks beyond the brief: each pins something the tests above leave open ----------------
+# --- further checks: each pins something the tests above leave open -------------------------
 
 def test_params_vector_round_trips_through_unpack():
     sim.set_pose(Pose(10, 25, -5, 60, -20, 40)); sim.set_dish("bowl", 0.30, 0.02)
@@ -171,7 +171,7 @@ def test_clearance_refuses_an_unknown_pair():
 
 
 
-# --- Task 11a: the working end's axes and the solid table ---------------------------------------
+# --- the working end's axes and the solid table -------------------------------------------------
 
 def test_symbolic_working_axes_match_mujoco():
     p = params_of(sim, D).vector()

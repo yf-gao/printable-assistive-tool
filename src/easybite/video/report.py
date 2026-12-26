@@ -1,6 +1,6 @@
 """What a person reads about a video run: a terminal table, ``result.json``, ``report.html`` and the track's copy.
 
-Spec 5.11 and 6. A video run's rows are its poses, each a
+A video run's rows are its poses, each a
 ``TrackedPoseResult`` with its label: ``YOUR_POSE`` for a baseline, then the
 short list A, B, … (``tracked_rows``). Every pose shows two sets of numbers
 side by side, each labelled: those of the recorded movement and those of the

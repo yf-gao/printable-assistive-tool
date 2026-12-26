@@ -54,7 +54,7 @@ def test_hand_mesh_is_one_closed_body():
     assert m.is_watertight and m.body_count == 1
 
 
-# Beyond the brief: the posture forms condition.apply_conditions produces, bad postures,
+# Further checks: the posture forms condition.apply_conditions produces, bad postures,
 # and the thumb geometry stated in hand.py's docstring.
 
 def _capsule(s, name):

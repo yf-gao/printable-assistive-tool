@@ -1,4 +1,4 @@
-"""The replay check (design 5.8): a solved bite replayed with the holder attached to the hand.
+"""The replay check: a solved bite replayed with the holder attached to the hand.
 
 Level 1 solved its movements with the utensil alone. Here the holder, as a set of convex pieces that contain it
 (``convex_pieces``), is added to the level 1 model (``evaluate.build(cfg, holder_pieces)``) and, at every instant of

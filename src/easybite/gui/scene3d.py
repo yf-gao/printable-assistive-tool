@@ -18,7 +18,7 @@ ghost at the same instant, and names the phase and the scoop style. It can
 start paused at a chosen frame, and can offer a switch between two
 movements of the same bite (``variants``).
 
-The palm reference is drawn too (spec 5.3): three short labelled arrows
+The palm reference is drawn too: three short labelled arrows
 at the palm frame's origin, toward the fingers, out of the palm and toward
 the thumb (``docs/palm-frame.md``), placed from the model's own palm frame
 (``SimModel.palm_pose``) in every frame shown. A tick box under the view

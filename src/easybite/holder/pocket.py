@@ -6,10 +6,10 @@ each slab's convex hull grown by the clearance and swept outward (toward +x)
 by the pocket's length and 10 mm more, all unioned, then shifted by the
 clearance toward the screw. The wall opposite the screw therefore sits on the
 handle's face; the screw side has twice the clearance and the edges have the
-clearance (plan decision 2). It is cut off at the handle's free end, so the
+clearance. It is cut off at the handle's free end, so the
 pocket's closed end is an exact stop that puts the handle seat where the pose
 says. It is removed from the whole holder, so the pocket never narrows toward
-its mouth (plan decision 3).
+its mouth.
 
 **The block** is the way in within the pocket's length (from the handle's free
 end to ``depth_beyond_seat_mm`` past the seat), grown by the wall thickness.
@@ -50,7 +50,7 @@ class Pocket:
     """The pocket in the utensil frame, in millimetres."""
 
     block: m3.Manifold          # the way in, within the pocket's length, grown by wall_mm; closed at the free end
-    way_in: m3.Manifold         # the whole utensil swept outward, grown and shifted (plan decision 2); x >= free_end_x
+    way_in: m3.Manifold         # the whole utensil swept outward, grown and shifted; x >= free_end_x
     axes: np.ndarray            # 3x3 columns: along the handle, across its width, through its thickness
     side: int                   # +1 or -1: the screw presses from +side·axes[:, 2]
     pressed_point: np.ndarray   # (3,) on the handle's face on the screw's side, at the seat's x

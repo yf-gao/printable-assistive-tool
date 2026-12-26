@@ -42,7 +42,7 @@ _POINTS_PER_TURN = 48
 _KNOB_SEGMENTS = 64
 _BOSS_SEGMENTS = 64
 _PAST_FACE_MM = 2.0             # the screw's thread reaches this far past the handle's pressed face
-_MIN_SCREW_DIAMETER_MM = 8.0    # design 5.5: coarse thread, 8 mm or larger
+_MIN_SCREW_DIAMETER_MM = 8.0    # coarse thread, 8 mm or larger
 _EMBED_MM = 1.0                 # the boss starts this far inside the block's outer face, so it fuses with it
 # How far the knob's underside sits outward of the boss's outer face when the screw is tight (the thread's 2 mm
 # past the handle's face) plus the same again for backing it off to let the handle slide.
@@ -65,8 +65,8 @@ class ScrewParts:
     def hole_at(self, placement: np.ndarray) -> m3.Manifold:
         """The hole tool (right-handed thread, clipped at the pressed face) placed by a 4x4 rigid ``placement``.
 
-        ``placement`` maps the thread frame to where the hole goes, for a holder that was mirrored (plan decision
-        4): it must be a proper rotation plus a shift. A reflection would turn the thread left-handed:
+        ``placement`` maps the thread frame to where the hole goes, for a holder that was mirrored:
+        it must be a proper rotation plus a shift. A reflection would turn the thread left-handed:
         ``ValueError``.
         """
         placement = np.asarray(placement, dtype=float)

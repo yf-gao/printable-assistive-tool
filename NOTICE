@@ -75,11 +75,11 @@ accepts themselves when `track-setup` asks:
                                                    licence file in that
                                                    repository; track-setup
                                                    asks for it under the SAM
-                                                   License. easybite's design
-                                                   believed it to be
+                                                   License. It was first
+                                                   taken to be
                                                    Apache-2.0; that is not
                                                    confirmed
   YOLOX-X HumanArt person detector (OpenMMLab,
     download.openmmlab.com)                        Apache-2.0, as its source
                                                    states; not yet confirmed
-                                                   by easybite's owner
+                                                   by easybite's maintainer

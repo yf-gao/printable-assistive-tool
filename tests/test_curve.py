@@ -20,8 +20,8 @@ def test_velocity_matches_finite_differences():
     c = JointCurve(T, rng.uniform(-1, 1, (n, 11))); h = 1e-5; t = np.array([1.234])
     assert np.allclose(c.velocity(t), (c.at(t + h) - c.at(t - h)) / (2 * h), atol=1e-5)
 def test_velocity_is_continuous():
-    # Deviation from the brief, whose bound (step < 0.5 at 400 samples) no cubic B-spline with these knots and
-    # control points in [-1, 1] meets: near the clamped ends the acceleration reaches about 150 rad/s², a step of
+    # A fixed bound on the step (under 0.5 at 400 samples) is not asked for: no cubic B-spline with these knots and
+    # control points in [-1, 1] meets it: near the clamped ends the acceleration reaches about 150 rad/s², a step of
     # about 2 rad/s at 400 samples. Continuity is shown instead by the velocity agreeing on both sides of every
     # knot, and by the largest step between samples shrinking with the sample spacing, which a jump would not do.
     c = JointCurve(T, rng.uniform(-1, 1, (n, 11)))

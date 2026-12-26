@@ -110,7 +110,7 @@ def test_presets(capsys):
 
 
 def test_presets_go_on_past_an_unreadable_condition_of_your_own(capsys, monkeypatch, tmp_path):
-    # Deferred [253]: one broken file of the user's stopped the list part-way with exit 2.
+    # Regression: one broken file of the user's stopped the list part-way with exit 2.
     monkeypatch.setenv("EASYBITE_CONFIG_DIR", str(tmp_path))
     folder = tmp_path / "conditions"
     folder.mkdir()
@@ -400,7 +400,7 @@ def two_files_called_mine(tmp_path) -> list[str]:
 
 @pytest.mark.parametrize("command", [["score", "--pose", POSE], ["search", "--poses", "4,0", "--workers", "1"]])
 def test_two_condition_files_of_one_name_are_refused_before_solving(capsys, scored, searched, tmp_path, command):
-    # Final review I5: the refusal came when the result was written, after the run.
+    # Regression: the refusal came when the result was written, after the run.
     out = tmp_path / "out"
     code, _, err = cli(capsys, *command, "--radius", "0", *two_files_called_mine(tmp_path), "--out", str(out))
     assert code == 2 and "both called mine.toml" in err and len(err.strip().splitlines()) == 1
@@ -410,7 +410,7 @@ def test_two_condition_files_of_one_name_are_refused_before_solving(capsys, scor
 # --- view, gui --------------------------------------------------------------------------------------
 
 def test_view_opens_the_viewer_in_the_interfaces_starting_posture(capsys, monkeypatch):
-    # Final review M6: the neutral posture put the hand under the table; the page draws idle_posture.
+    # Regression: the neutral posture put the hand under the table; the page draws idle_posture.
     shown = []
     monkeypatch.setattr("easybite.model.view", lambda sim, q: shown.append((sim, q)))
     code, _, _ = cli(capsys, "view", "--pose", POSE, "--utensil", "fork", "--radius", "0",

@@ -12,8 +12,7 @@ module picks the joints that easybite's landmarks (``types.LANDMARKS``) are:
 - each finger's ``mcp``, ``pip``, ``dip`` and ``tip`` are its joints 1, 2,
   3 and ``null`` (the tracker calls the little finger ``pinky``);
 - the thumb's ``cmc``, ``mcp``, ``ip`` and ``tip`` are ``thumb1``,
-  ``thumb2``, ``thumb3`` and ``thumb_null``, its second to fifth joints, as
-  the motion spike measured the thumb.
+  ``thumb2``, ``thumb3`` and ``thumb_null``, its second to fifth joints.
 
 Positions stay in the tracker's camera frame and scale (metres of its fitted
 body). The indices are constants here: nothing is read from the tracker or

@@ -32,7 +32,7 @@ speed runs quoted below were kept as `search-speed-200-100/` and
 | 6. the default search within 15 minutes | **fails** | 7358 s; 2813 s even with 24 + 12 poses; cannot fit by lowering the rounds |
 
 All searches in this document were run before the search stopped trying
-holds that point the utensil back toward the wrist (see "Owner checkpoint"),
+holds that point the utensil back toward the wrist (see "Maintainer checkpoint"),
 with a swing range of −90° to 90°. They have not been rerun; their counts,
 times and short lists would differ now.
 
@@ -58,7 +58,7 @@ which were used.
 | Inagaki et al. 2025, *Front. Sports Act. Living*, doi 10.3389/fspor.2025.1646326: 31 adults, simulated eating with a spoon from a bowl held in the other hand | publisher HTML (frontiersin.org) | yes: shoulder elevation, plane of elevation, elbow |
 | Gates et al. 2016, *Am J Occup Ther* 70(1) (PMC4690598) | PMC page, through the web-fetch tool | no: it has no eating task (its nearest is drinking from a cup) |
 | Doğan et al. 2019, *Gait Posture* 70:141–147 (PubMed 30875600) | abstract only: the publisher refused the full text (HTTP 403) and no open copy exists | no |
-| PMC7365217, named in the task as "the spoon-feeding study with a wrist orthosis" | publisher PDF (J-STAGE) | recorded, not compared: it is Nakatake et al. 2017, *Prog Rehabil Med* 2:20170011, gender differences in eating with a spoon, from the same laboratory, set-up and recruitment years as Nakatake 2021, so very likely the same people; it is not an orthosis study |
+| PMC7365217, first taken for "the spoon-feeding study with a wrist orthosis" | publisher PDF (J-STAGE) | recorded, not compared: it is Nakatake et al. 2017, *Prog Rehabil Med* 2:20170011, gender differences in eating with a spoon, from the same laboratory, set-up and recruitment years as Nakatake 2021, so very likely the same people; it is not an orthosis study |
 | Chiba et al. 2026, *J Funct Morphol Kinesiol* 11(2):135, doi 10.3390/jfmk11020135: 17 adults eat yogurt with a spoon, free and with a wrist–forearm orthosis | publisher HTML (mdpi.com) | yes: the orthosis study, found by searching for the one the task describes |
 
 A second orthosis study turned up in the search (Influence of static wrist
@@ -229,7 +229,7 @@ would mean inside):
 | 1.5 | 8.7 | 8.7 | 15.5 | 9.0 | 21.3 | 21.0 | 27.3 | 40.6 | 41.8 | 46.6 or more |
 
 The corrected grip passes the hand check (1.5 mm clear). Check 1 still
-scores it with the hand check off, as the brief says, which makes no
+scores it with the hand check off, which makes no
 difference here. Seen in the stills, the handle comes out of the web
 between the thumb and the index finger and points away from the palm, and
 the bowl sits past the curled index fingertip. Thumb and fingers hover
@@ -313,7 +313,7 @@ tell (a later probe finds that it looks impossible, from a sampled search
 rather than a proof: see "Why the pen grasp has no movement" below). People change the spoon's angle in their fingers while they scoop;
 the model cannot.
 
-As the task asks, the check stops here for the owner. Neither grip was
+The check stops here. Neither grip was
 changed after it was run, and there is no third grip.
 
 ### For context only: palm-fixed poses against the free-grip studies
@@ -645,7 +645,7 @@ and every other plate position tried, do not.
   pairs are dropped (the closest attempt breaks only in-dish); why was not
   looked into.
 
-### What the owner could decide between
+### What could be changed
 
 Three inputs meet in this failure: the rigid grip (where the pose puts the
 hand relative to the bowl), the scoop's definition (level, bowl up, at the
@@ -658,7 +658,7 @@ pen grasp is a judgement these measurements do not make. The choices, none
 preferred here:
 
 - **The grip.** `ORDINARY_GRIP` was fixed from the hand's geometry before
-  check 1 was run, and the task fixes it. In it, the hand hangs 68.9 mm
+  check 1 was run, and was not to be changed after it. In it, the hand hangs 68.9 mm
   below a level working end.
 - **The scoop's attitude and its tolerance.** `scoop_tilt_tolerance_deg`
   (10°, an estimate) and the level exit at the stroke's end. The bound
@@ -815,7 +815,7 @@ makes a bowl search slow (6442 s for one dish position).
 
 The default search (healthy person, spoon, plate, seven tested dish
 positions, `search(RunConfig())`) must finish within 15 minutes (900 s).
-It was measured on this machine (24 cores, 22 worker processes, nothing
+It was measured on one machine (24 cores, 22 worker processes, nothing
 else running):
 
 | `n_round1`, `n_round2` | duration | tried: feasible / infeasible / rejected / error | where the time went |
@@ -855,7 +855,7 @@ The short list of the default search (`results/validation/search-speed-200-100/r
 
 ## Whole flow on screen
 
-Acceptance check 8 asks that the owner, without the command line, can tick
+Acceptance check 8 asks that a person, without the command line, can tick
 a condition, edit one of its values, pick a utensil, move the dish, set the
 radius, run a search, watch the best pose, watch another pose, compare the
 two and export a reference file, and that the numbers on the screen equal
@@ -892,7 +892,7 @@ except where a real solve is named):
 - a page opened during a run shows the run.
 
 The dish's drop handler (dragging) and the dish's position fields are
-covered by Task 19's tests; a real pointer drag is not.
+covered by the interface tests; a real pointer drag is not.
 
 **Seen in headless Firefox** (driven over WebDriver BiDi from a scratch
 script; the screenshots were working files, and the two of the real
@@ -943,7 +943,7 @@ search named below are kept in this repository under `docs/img/`):
   ran now reads "not checked" on the page, on the command line and in the
   saved report. The search was not let run to its end.
 
-**Left for the owner**, in a desktop browser (`uv run easybite gui`):
+**Left for the maintainer**, in a desktop browser (`uv run easybite gui`):
 
 1. Tick "Stiff elbow", open "edit values" and change its range max; the
    source beside it becomes "user".
@@ -968,9 +968,9 @@ search named below are kept in this repository under `docs/img/`):
    check that its row equals the row on the screen.
 9. Judge whether the layout, the playback and the ghost are usable.
 
-## Owner checkpoint
+## Maintainer checkpoint
 
-This is a stand-in check by the project's owner, who does not have the
+This is a stand-in check by the project's maintainer, who does not have the
 condition. It is not evidence for a person with a fixed wrist.
 
 Two short-listed poses from check 3's search (wrist fixed straight, spoon,
@@ -987,23 +987,23 @@ The model ranks A as the easier pose. Over the whole bite the forearm in
 pose B passes in front of the face at 52 mm or more from the head (measured
 on the saved movement; the solver does not check that pair).
 
-The owner's report, 2026-12-17, after the two movements were also rendered
-as animations from the saved results: "A is better then B. The way of
-holding the spoon in B is not natural. I may be better to eliminate that
-option in searching."
+The maintainer's report, 2026-12-17, after the two movements were also rendered
+as animations from the saved results: A is better than B, the way of
+holding the spoon in B is not natural, and such holds might be left out of
+the search.
 
-- The owner's judgement agrees with the model's ranking of the two poses.
-- The owner did not say whether the spoon was held at the two poses with a
+- The maintainer's judgement agrees with the model's ranking of the two poses.
+- It is not recorded whether the spoon was held at the two poses with a
   wrist brace, as the checkpoint asks, or whether the judgement rests on the
-  animations. Until that is stated, this is a judgement of the simulated
+  animations. Until it is, this is a judgement of the simulated
   movements, not a report of eating with the holder.
 - Pose B stayed on the short list because the list keeps every pose that no
   other beats on all five headline measures at once, and B has the smaller
   neck bend and the larger margin. A pose can therefore be short-listed
   while being far worse on shoulder lift.
 
-Asked what is not natural about B, the owner answered: "the direction the
-spoon points in the hand". In B the handle points back toward the wrist
+What is not natural about B, the maintainer said, is the direction the
+spoon points in the hand. In B the handle points back toward the wrist
 (about 68% of its length runs that way). The handle points toward the wrist
 exactly when the swing is below 0°, whatever the tilt and roll, so the
 search's swing range was narrowed from −90° to 90° to 0° to 90°
@@ -1066,7 +1066,7 @@ mouth) cuts off, and says so: here 4 frames, so 0.13 s is trimmed at the
 start. Before this the load instant was found in those frames, at 0.00 s.
 The numbers below are after all three changes.
 
-**The retargeting gate (spec 7.2.2): passes, with no weight changed.**
+**The retargeting gate: passes, with no weight changed.**
 
 | measure | allowed | measured |
 |---|---|---|
@@ -1085,7 +1085,7 @@ retargeted movement (0.13 s to 7.37 s), and at the mouth instant (4.77 s):
 | upper arm direction | 4.7° | 10.0° | 5.3° |
 | forearm direction | 6.4° | 11.5° | 3.4° |
 
-What gives way is what spec 5.6 expects, the limb directions: upper arm and
+What gives way is what the fit's weights intend, the limb directions: upper arm and
 forearm about 5° to 6° (at most 15° and 13°), against 12.9° and 9.8° median
 in the first run, with the default mouth position. The largest errors are
 at 5.87 s (wrist to mouth 35 mm, palm 11°), on the way back down. No joint
@@ -1197,7 +1197,7 @@ bound, the roll near 26° to 28°), so the short lists are shorter than five.
 Level 1's search of one condition takes hours; this takes seconds because a
 pose is scored along a movement that is already known.
 
-**Before the final review's fixes.** The code before them, run again the
+**Before the review's fixes.** The code before them, run again the
 same day on the same landmarks, gave the same statuses and almost the same
 poses: with either hand the one feasible pose was (-26.1, 19.3, 48.6, 0.0,
 -19.0, 26.8), the same for both, and its sentence was "The recorded movement
@@ -1224,7 +1224,7 @@ same run. A holder that is built is replayed on the pose's adjusted
 movement, and its terminal output and `README.txt` say so ("The replay used
 the adjusted movement, which differs from the recorded one by 1.4 degrees
 RMS, at most 8.1 degrees (shoulder lift)."). Each holder took 1.4 to 2.7 s.
-Measured 2026-12-20, after the final review's fixes.
+Measured 2026-12-20, after the review's fixes.
 
 No pose that is feasible for the movement gives a built holder. The
 feasible pose A of each hand posture is refused: its bridge to the band goes
@@ -1232,7 +1232,7 @@ into the model hand. Of the seven short-listed poses, one holder is built,
 for pose C with the default hand posture, and that pose is infeasible (the
 utensil comes within 1.96 mm of the trunk at 0.13 s); its replay hits the
 forearm. The search does not yet check that a holder can be built for the
-poses it lists (the design lists that as later work), and now says so after
+poses it lists (that is later work), and now says so after
 its table.
 
 With the clip's hand posture:
@@ -1252,7 +1252,7 @@ With the default hand posture:
 | B (infeasible) | refused | The bridge goes 2.9 mm into the model hand, deeper than the band's own overlap (2.5 mm). | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The pocket is fused to the clip's springy arm: the clip will open less easily, and a strap is recommended. The utensil may sit up to 2.5 mm from the scored pose, because the arm springs open by that much on the hand. The handle seat is 68 mm from the band: a long bridge twists the clip harder on the hand. | none (not built) |
 | C (infeasible) | built | The holder was built. | The band is 1.4 mm thick in places after scaling; 2.4 mm is the minimum wall. The handle seat is 69 mm from the band: a long bridge twists the clip harder on the hand. | on the adjusted movement (1.4° RMS, at most 8.1°, from the recorded one): The holder hits forearm in 1 of 1 replayed movements; the deepest is 3.1 mm, in the load phase (at 0.53 s in the clip). |
 
-Before the final review's fixes, the same seven holders had the same
+Before the review's fixes, the same seven holders had the same
 outcomes, with the clip hand's A refused at 4.5 mm (now 4.6 mm, its pose
 having moved; see the search above) and the default hand's A at 3.7 mm (now
 3.6 mm). The built holder's hit was reported "at 0.40 s": the replayed
@@ -1270,16 +1270,16 @@ bridge.
 ## Video: numbers from the build
 
 Figures measured while the video feature was built (2026-12-20) that are not
-recorded elsewhere in this document. Each was measured once, on this
-project's machine (RTX 5070 Ti, AMD Ryzen 9 9900X), and is quoted in the
-design's final note.
+recorded elsewhere in this document. Each was measured once, on one
+machine (RTX 5070 Ti, AMD Ryzen 9 9900X).
 
-- **Packaging gate.** A script, `tools/video_gate.py` (removed from the
-  repository in commit 309b297, once the package's own tracker replaced it),
+- **Packaging gate.** A script (`tools/video_gate.py`, since removed: the
+  package's own tracker replaced it)
   ran the tracker inside easybite's
   own environment (the `video` extra, torch 2.11.0+cu128) on
-  `Eating-test.mp4` and compared its joints with the spike's
-  `pred_joint_coords` over all 222 frames (28194 joint positions): median
+  `Eating-test.mp4` and compared its joints with the `pred_joint_coords` of the motion
+  spike (the exploratory code that preceded the video feature; see
+  [sources.md](sources.md), "video") over all 222 frames (28194 joint positions): median
   0.0049 mm, largest 0.71 mm (repeat runs 0.0041 to 0.0049 mm and 0.60 to
   0.71 mm, from the GPU's run-to-run differences). Peak GPU memory 3.39 GiB,
   from `torch.cuda.max_memory_allocated()` over the frame loop: allocated
@@ -1307,28 +1307,29 @@ design's final note.
   (`bite.food_point_in_palm_mm`): 15.6 cm toward the thumb, for a hand
   10.5 cm long. Of all the holders built or refused on this clip (here and
   in the two sections around this one), the handle's seat is 58 to 71 mm
-  from the band (58 to 72 mm before the final review's fixes, whose fresh
+  from the band (58 to 72 mm before the review's fixes, whose fresh
   tracks gave other poses).
 
 ## Video: tracking fewer frames
 
-Spec 7.2.3: the default `[video] sample_fps` may drop from 30 to 12 only if,
+The rule: the default `[video] sample_fps` may drop from 30 to 12 only if,
 at every instant, the palm's orientation differs by under 2° and the
 wrist-to-mouth vector by under 5 mm between the clip tracked at 30 frames a
 second and the same clip tracked at 12. **It fails, by far, and the default
 stays 30.**
 
 Run on 2026-12-20 on the RTX 5070 Ti (PyTorch 2.11.0+cu128), with the models
-folder assembled by `tools/video_models_from_spike.py`:
+folder assembled by `tools/video_models_from_spike.py` (`MODELS` below; the
+clip itself is not in the repository):
 
-    EASYBITE_MODELS_DIR=results/video-models uv run --no-sync easybite track external/motion-spike/videos/Eating-test.mp4 --height 115 --sample-fps 30 --out T30.json
-    EASYBITE_MODELS_DIR=results/video-models uv run --no-sync easybite track external/motion-spike/videos/Eating-test.mp4 --height 115 --sample-fps 12 --out T12.json
+    EASYBITE_MODELS_DIR=MODELS uv run --no-sync easybite track Eating-test.mp4 --height 115 --sample-fps 30 --out T30.json
+    EASYBITE_MODELS_DIR=MODELS uv run --no-sync easybite track Eating-test.mp4 --height 115 --sample-fps 12 --out T12.json
     uv run --no-sync python tools/video_fewer_frames.py T30.json T12.json --skip-start 0.30
 
 The times and the memory below are from what `easybite track` printed (the
 tracker's own line) and from timing the whole command; every other figure in
 this section is printed by `tools/video_fewer_frames.py` with the line above.
-The two tracks were made again the same day, after the final review's fixes
+The two tracks were made again the same day, after the review's fixes
 (the first pair was not kept; the tracker's code did not change), and every
 figure below but the times is from that second pair. The tracker's
 run-to-run differences on the GPU moved the comparison's figures by at most
@@ -1385,7 +1386,7 @@ wrong part of the clip. Tracking every frame stays the default. `--sample-fps
 12` halves the time, but on this clip its instants, its scoop point and its
 short list were wrong, so its results cannot be trusted.
 
-Before the final review's fixes, the 12-frame short list read "The working
+Before the review's fixes, the 12-frame short list read "The working
 end stays 14 mm (19, 23 mm) from the scoop however the movement is
 adjusted." That was not true: stage 2 then never adjusted the movement's
 first and last instants, and the load instant was the first one (0.00 s).
@@ -1399,7 +1400,7 @@ second pair's has two feasible poses (above).
 
 **The fresh 30-frame track against the committed landmarks.** The track above
 was made by the package's tracker; the committed landmarks
-(`tests/data/video/eating_test_landmarks.json`) by the spike, which Task 13's
+(`tests/data/video/eating_test_landmarks.json`) by the motion spike, which the package's
 backend reproduces to 0.027 mm median, 0.59 mm largest. Everything `track`
 prints is the same but the wrist-to-mouth error at the mouth instant (8.1 mm
 here, 8.2 mm there), the camera drift, which the landmarks do not have, and
@@ -1482,7 +1483,7 @@ making the track 1.2 s.
 (`tests/test_gui_tracking.py`). Once, on 2026-12-21, the real clip was
 tracked through the page with the real tracker:
 `test_the_test_clip_tracked_through_the_page`, marked `gpu`, which uploads
-`external/motion-spike/videos/Eating-test.mp4` through the simulated user
+the clip `Eating-test.mp4` (not in the repository) through the simulated user
 (115 cm, right arm), waits for the job, and asserts that the uploaded copy
 is gone, that the opened track's landmarks are within the backend test's
 tolerance of the committed ones (every frame found, the same number of
@@ -1490,7 +1491,7 @@ frames, median joint distance at most 2 mm, stature within 1 mm), that the
 landmarks file it kept is the tracker's, and that a search from the page
 lists the command line's rows for that track file. It passed in 222.74 s
 (tracking, fitting and the search together; the parts were not timed),
-with the owner's models folder (`EASYBITE_MODELS_DIR=results/video-models`)
+with a models folder assembled by `tools/video_models_from_spike.py`,
 on the RTX 5070 Ti, which had only the desktop's use. The project's own
 environment has no video extra, so the test ran in a separate environment
 with the extra installed from uv's cache with the network off (`uv sync
@@ -1516,21 +1517,21 @@ the dialog's layout and the badge's place.
 
 ## Video: tests with people
 
-The owner's three tests (spec 7.2.4 to 7.2.6), as `docs/video.md` ("Tests
+The maintainer's three tests, as `docs/video.md` ("Tests
 with people") describes them. None has been done yet. Fill in a row for each
 person or clip, with the date.
 
-### Test 1: tape measure (spec 7.2.4)
+### Test 1: tape measure
 
 Pass: every one of the four within 5% of the clip's. Otherwise the fallback
-scaling of spec 5.4 (not built) is to be built and the test repeated.
+scaling (not built; see `docs/video.md`) is to be built and the test repeated.
 
 | date | person (no name) | height cm | measured | upper arm cm | forearm cm | shoulder width cm | hand length cm | largest difference | pass? |
 |---|---|---|---|---|---|---|---|---|---|
 | | | | tape | | | | | | |
 | | | | clip | | | | | | |
 
-### Test 2: known pose (spec 7.2.5)
+### Test 2: known pose
 
 Pass: the known pose scores `feasible`, and the search's first pose puts the
 working end within 20 mm of the known pose's.
@@ -1539,7 +1540,7 @@ working end within 20 mm of the known pose's.
 |---|---|---|---|---|---|---|---|---|
 | | | | | | | | | |
 
-### Test 3: worn test (spec 7.2.6)
+### Test 3: worn test
 
 Pass, for each person: the printed holder of the first pose that builds goes
 on, holds the utensil, and the person takes a bite with it.

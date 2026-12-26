@@ -27,7 +27,7 @@ spoon no start reached a feasible key-instant solution for any variant, at
 300, 600 or 3000 iterations; from 18 seeded random starts per variant
 (1500 iterations) pitch became feasible once and roll_left never, and
 from that pitch attempt stages B and C found a verified bite in 14 s.
-Task 11a's spoon, its bowl tilted 12° from the handle, did not change the
+The realistic spoon, its bowl tilted 12° from the handle, did not change the
 verdict. With the four starts no variant is feasible at 300 iterations.
 At 3000 iterations two roll_left starts converge, but only with the
 stroke's centre 4.9 cm from the bowl's centre where 3.5 cm is allowed
@@ -39,7 +39,7 @@ food. These figures come from separate runs, not from this tool.
 
 ## Before and after the realistic spoon
 
-Task 11a gave the working end its own axes, replaced the straight example
+A later change gave the working end its own axes, replaced the straight example
 spoon with one whose bowl is tilted 12° tip-up from its handle, made the
 table solid from the floor to its top, and checks the utensil against the
 table in every segment. "pitch", "roll_left" and "roll_right" count the
@@ -63,14 +63,14 @@ it carried the food under the table (z = 0.66 m at mid-carry, the
 forearm under the table's near edge).
 
 The "after" rows are this run, so they include every later change to the
-solver, such as Task 17a's starts below.
+solver, such as the cleared starts below.
 
 ## Starts that begin clear of the table
 
-Since Task 11a the table is solid below its top, and at the test pose three
+Since that change the table is solid below its top, and at the test pose three
 of stage A's four starting postures began inside it: MuJoCo's hand–table
 distance was −29 mm for `arm_forward`, −140 mm for `lean_in` and −126 mm
-for `neutral`; `elbow_out` was 55 mm clear. Task 17a moves each start clear
+for `neutral`; `elbow_out` was 55 mm clear. Each start is now moved clear
 of the table before stage A uses it: while the hand, forearm, upper arm or
 utensil is closer than `start_table_clearance_mm` to the table, the elbow
 bend or the shoulder lift, whichever leaves the most room, is raised by 5°
@@ -178,7 +178,7 @@ constraint violation and complementarity 10⁻², objective change 10⁻³)
 hold for 5 iterations in a row, instead of at `ipopt_tol`. Every result is
 still checked on the fine grid, so this costs nothing in correctness. It
 costs in optimality. On the healthy pitch bite (measured with the straight
-spoon, before Task 11a), stage B stopped after 156 iterations at a total
+spoon, before the realistic spoon), stage B stopped after 156 iterations at a total
 cost of 0.5375. Run to full convergence (Solve_Succeeded, 480–600
 iterations) it reached 0.5222, so the stopped answer is about 3%
 dearer than the local optimum. Without the stop, IPOPT spent hundreds of
@@ -215,6 +215,6 @@ iterations chasing dual infeasibility while the objective moved 0.2%.
 - **Other IPOPT options in stage A** (`mu_strategy adaptive`, `mu_init`,
   `nlp_scaling_method none`, `limited_memory_max_history`): no help.
 - Collisions are not the bottleneck: all 12 collision functions together
-  (13 since Task 11a added utensil–table) cost about 250 µs per posture,
+  (13 since utensil–table was added) cost about 250 µs per posture,
   their Jacobians about 400 µs. The time goes into the number of IPOPT
   iterations.

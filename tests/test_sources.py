@@ -85,8 +85,8 @@ def _status(source: str) -> str:
 
     That form is an estimate informed by a retrieved source (the joint
     weights: ranks from Kee and Karwowski 2003 mapped by judgement onto the
-    model's joints, and for people with these conditions still an estimate,
-    spec section 6). It is counted with the estimates, not as a citation.
+    model's joints, and for people with these conditions still an estimate).
+    It is counted with the estimates, not as a citation.
     """
     if source == "estimate" or (source.startswith("estimate (") and source.endswith(")")):
         return "estimate"
@@ -103,7 +103,7 @@ def _same(a, b) -> bool:
 def test_every_cited_number_is_listed_as_verified():
     rows = parse_sources_md()
     cited = [(k, s) for k, s in all_sourced_numbers() if _status(s.source) == "verified"]
-    assert cited                                                   # Task 18 verified some
+    assert cited                                                   # some are verified
     for key, s in cited:
         assert rows[key].status == "verified", key
         assert _same(rows[key].value, s.value), key

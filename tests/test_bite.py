@@ -85,7 +85,7 @@ def vals(t, q, style="pitch"): return {v.name: v for v in rule_values(sim, timel
 # Heading 0 is not used here: with TEST_POSE and the default plate, ik cannot reach the pitch
 # target at heading 0 (the best posture is 5.6° off, several joints at their limits). The heading
 # is a free unknown for the solver, so nothing requires it. +40° is the reachable heading closest
-# to 0 whose neighbours in a 10° scan (+30°, +50°) are reachable too (scan in task-9-report.md).
+# to 0 whose neighbours in a 10° scan (+30°, +50°) are reachable too.
 REACHABLE = ScoopChoice(heading=math.radians(40))
 def test_stroke_rules_are_met_on_the_target_and_broken_off_it():
     tl = timeline("spoon", "pitch", D)
@@ -124,7 +124,7 @@ def test_stroke_must_stay_in_the_dish():
     assert choice_values(sim, ScoopChoice(offset_x=0.09), D)[0].value > 0
 
 
-# --- checks beyond the brief: each pins something the tests above leave open ----------------
+# --- further checks: each pins something the tests above leave open -------------------------
 
 sym_q = cs.SX.sym("q", len(JOINTS))
 sym_c = cs.SX.sym("choice", 3)

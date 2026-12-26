@@ -1,4 +1,4 @@
-"""Shared test helpers. Each is added by the task that first needs it.
+"""Shared test helpers.
 
 The thread-count variables are set to one before anything else here, so
 NumPy, SciPy, CasADi and MuJoCo are loaded with one numerical thread in

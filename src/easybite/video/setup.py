@@ -1,6 +1,6 @@
 """``easybite track-setup``: the tracker's files, their licences, where they go, and fetching them once.
 
-Spec 3 and 5.3. The tracker is Meta's SAM 3D Body. None of its files is
+The tracker is Meta's SAM 3D Body. None of its files is
 part of easybite or of its repository: ``run_setup`` shows each licence,
 asks the user to accept it, checks the Hugging Face login (the weights are
 gated) and fetches every file at a pinned revision into ``models_dir()``
@@ -73,9 +73,9 @@ YOLOX_MEMBER = "end2end.onnx"
 TRUST = ("'easybite track' runs the downloaded tracker code and loads a checkpoint that can contain code, with your "
          "own user's permissions, so fetch them only if you trust their source.")
 
-BODY_MODEL_NOTE = ("easybite's design believed the MHR body model to be under Apache-2.0; that is not confirmed, and its "
+BODY_MODEL_NOTE = ("The MHR body model was first taken to be under Apache-2.0; that is not confirmed, and its "
                    "repository's only licence file is the SAM License.")
-DETECTOR_NOTE = "Apache-2.0 as its source states; not yet confirmed by easybite's owner."
+DETECTOR_NOTE = "Apache-2.0 as its source states; not yet confirmed by easybite's maintainer."
 
 _SAM_LICENSE = ("SAM License", f"https://github.com/facebookresearch/sam-3d-body/blob/{SAM3D_COMMIT}/LICENSE")
 _DINOV3_LICENSE = ("DINOv3 License", f"https://github.com/facebookresearch/dinov3/blob/{DINOV3_COMMIT}/LICENSE.md")
@@ -113,7 +113,7 @@ SOURCES: dict[str, Source] = {
     "dinov3_code": Source("the DINOv3 backbone's code", "github", "facebookresearch/dinov3", DINOV3_COMMIT,
                           *_DINOV3_LICENSE, "code/dinov3", ("LICENSE.md", "hubconf.py"),
                           digest="0389aafef4614add2090f2907f210698df48f16d3f2b845b6002c4ebb6aea0f8"),
-    # The SHA-256 of each file at the pinned revision, read from the files the owner downloaded at it.
+    # The SHA-256 of each file at the pinned revision, read from the files downloaded at it.
     "weights_dinov3": Source(
         "the SAM 3D Body weights (dinov3)", "huggingface", _WEIGHTS_REPOSITORY, _WEIGHTS_REVISION, *_SAM_LICENSE,
         _WEIGHTS_FOLDER, ("model.ckpt", "model_config.yaml", "LICENSE"),
@@ -367,7 +367,7 @@ def run_setup(backbone: str, *, ask: Callable[[str], bool] = _ask, out: TextIO =
     Under each licence it names what the licence covers and, where easybite
     has not confirmed a licence, says so (``Source.note``): the body model is
     asked for under the SAM License, which its repository holds, not the
-    Apache-2.0 the design believed; the detector under Apache-2.0, as its
+    Apache-2.0 it was first taken to be under; the detector under Apache-2.0, as its
     source states, not yet confirmed.
 
     A backbone not supported, a licence refused or the login missing is a

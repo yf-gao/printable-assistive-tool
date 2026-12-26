@@ -1,6 +1,6 @@
 """The bite in a retargeted movement: its two instants, the food point, the scoop point, the table, the fingers.
 
-Spec 5.7 and the carry's finger posture (5.6 step 3). Everything comes from
+Everything comes from
 the retargeted movement alone (``Retarget``), played on a model built with
 the clip's proportions: the wrist, palm and mouth sites at each instant of
 the even grid. Positions are metres in the world frame (x forward, y to the
@@ -66,8 +66,8 @@ _CM_PER_M = 100.0
 def _stature_m(sim: SimModel) -> float:
     """The person's stature: the model's trunk length over the packaged ``[body] trunk_length`` fraction.
 
-    ``find_bite`` takes no height. The trunk length is never taken from a clip
-    (spec 5.4): the model's is the typed height times that fraction, so
+    ``find_bite`` takes no height. The trunk length is never taken from a clip:
+    the model's is the typed height times that fraction, so
     dividing by the fraction gives the height back.
     """
     return sim.dims.trunk_length / load_defaults()["body"]["trunk_length"].value
