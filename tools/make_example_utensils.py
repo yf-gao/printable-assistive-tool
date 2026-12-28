@@ -36,7 +36,6 @@ BOWL_WALL = 1.5
 BOWL_TILT_DEG = 12.0
 
 # Fork head (mm): a flat base and four tines bent down toward their tips.
-HEAD_LENGTH = OVERALL_LENGTH - HANDLE_LENGTH  # 60
 BASE_LENGTH = 26.0
 BASE_WIDTH = 22.0
 TINE_WIDTH = 2.5

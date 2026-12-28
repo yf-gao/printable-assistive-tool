@@ -187,15 +187,7 @@ def deg2rad(x):
     return x * (math.pi / 180.0)
 
 
-def rad2deg(x):
-    return x * (180.0 / math.pi)
-
-
 def mm(x_m) -> float:
     """Metres to millimetres."""
     return float(x_m) * 1000.0
 
-
-def from_mm(x_mm) -> float:
-    """Millimetres to metres."""
-    return float(x_mm) / 1000.0

@@ -38,7 +38,7 @@ import manifold3d as m3
 import numpy as np
 import trimesh
 from easybite.holder.band import BandFit, _Body
-from easybite.holder.solid import surface_points, thickness, to_trimesh
+from easybite.holder.solid import thickness, to_trimesh
 
 # Refusals, in the order they are checked.
 SCREW_UNREACHABLE = ("The screw cannot be reached: on both sides of the handle the knob's room meets {what} "
@@ -88,7 +88,6 @@ _PIECE_MM3 = 1e-3                   # pieces smaller than this are numerical dus
 _INSIDE_MM = 0.01                   # how far past a surface point material is looked for
 _PERCENTILE = 5.0
 _SLICE_MM = 1.0
-_DEPTH_SAMPLES = 20_000
 DEPTH_POINTS = 2000
 
 

@@ -8,7 +8,7 @@ is the same for the same input.
 A holder of a video run is given ``video``, what its run says beyond a level 1 holder (``video.report.holder_notes``):
 ``holder.json`` keeps it under ``"video"``, and ``README.txt`` says which movement the replay used and how far it is
 from the recorded one, gives the command that scores the pose again on the track, names what was weak in the tracking
-and ends with the video run's claims. Without ``video`` (every level 1 holder) the files are exactly as they were.
+and ends with the video run's claims. Without ``video`` (every level 1 holder) the files have none of this.
 
 A holder on an uploaded hand (``Holder.hand_info``) says which: ``holder.json`` has the hand's file name, never its
 folder, in ``"request"`` and what was measured on it under ``"custom_hand"``, and lists the settings only such a holder
@@ -277,7 +277,7 @@ def holder_zip(holder: Holder, replay: Replay | None, video: Mapping | None = No
     """The files of ``write_holder`` as one zip archive (``HOLDER_ZIP``), or ``b""`` for a holder that was not built.
 
     Every entry has the fixed date 1980-01-01, so the same holder gives the same bytes. ``video`` is a video run's
-    (see the module); a level 1 holder has none, and its zip is exactly as it was.
+    (see the module); a level 1 holder has none.
     """
     files = _files(holder, replay, video)
     if not files:

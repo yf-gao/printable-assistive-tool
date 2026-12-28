@@ -781,7 +781,6 @@ All meshes are in millimetres, in the palm frame: the origin is the centre of th
 The handle seat (where a holder grips the utensil) is at x = 0, y = 15, z = 20 mm.
 Pose: toward fingers 0 mm, out of palm 15 mm, toward thumb 20 mm, swing toward fingers 20 deg, tilt up 0 deg, roll 0 deg.
 
-(the notice: see limits.md)
 ```
 
 ```json

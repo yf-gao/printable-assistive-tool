@@ -11,7 +11,6 @@ import os
 import sys
 import threading
 import time
-from pathlib import Path
 
 import manifold3d as m3
 import numpy as np
@@ -20,23 +19,20 @@ import trimesh
 from nicegui import ui
 from scipy.spatial.transform import Rotation
 
-import standins
 from conftest import (SMALL, button, click, edit, open_expansion, runs, stand_ins, table, tick)  # noqa: F401
 from easybite.bite import ANGLE_SCALE_RAD, ScoopChoice, _angle_form, rule_values, timeline
 from easybite.evaluate import RunConfig, build
 from easybite.gui import app as gui_app
-from easybite.gui.results import ResultsTable
 from easybite.gui.state import GuiState, save_uploaded_utensil
-from easybite.hand import hand_mesh, hand_shape, palm_mesh
+from easybite.hand import hand_shape, palm_mesh
 from easybite.holder.assemble import Holder, HolderRequest, generate_holder
-from easybite.holder.band import BandFit, BandPlacement, _Body, model_hand, place_band
+from easybite.holder.band import BandPlacement, _Body, model_hand, place_band
 from easybite.holder.checks import bridge_narrowest, depth_into, pocket_wall
-from easybite.holder.clip import example_clip, load_clip
+from easybite.holder.clip import example_clip
 from easybite.holder.output import _readme, _stored_utensil, holder_report
 from easybite.holder.pocket import build_pocket
 from easybite.holder.screw import check_screw_settings, screw_parts
 from easybite.holder.settings import holder_settings
-from easybite.holder.solid import to_manifold
 from easybite.holder.strap import STRAP_IN_THE_WAY
 from easybite.person import Person, body_dims
 from easybite.pose import Pose
@@ -44,7 +40,7 @@ from easybite.problems import SLOT_OFF_M, SLOT_PAIRS, StageB
 from easybite.solver import _settings as solver_settings
 from easybite.symbolic import sym_of
 from easybite.utensil import Utensil
-from easybite.values import ConfigError, Sourced, load_defaults, with_overrides
+from easybite.values import ConfigError, load_defaults, with_overrides
 from easybite.video import backend, frames, retarget, sam3d, setup
 from easybite.video.report import MODE, TRACK_COPY, video_result_run
 from easybite.video.types import RawTrack

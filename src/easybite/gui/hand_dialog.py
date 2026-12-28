@@ -21,7 +21,6 @@ for a hand that is no longer the one shown is dropped.
 
 from __future__ import annotations
 
-import math
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace

@@ -43,7 +43,6 @@ _KNOB_SEGMENTS = 64
 _BOSS_SEGMENTS = 64
 _PAST_FACE_MM = 2.0             # the screw's thread reaches this far past the handle's pressed face
 _MIN_SCREW_DIAMETER_MM = 8.0    # coarse thread, 8 mm or larger
-_EMBED_MM = 1.0                 # the boss starts this far inside the block's outer face, so it fuses with it
 # How far the knob's underside sits outward of the boss's outer face when the screw is tight (the thread's 2 mm
 # past the handle's face) plus the same again for backing it off to let the handle slide.
 KNOB_TRAVEL_MM = 2 * _PAST_FACE_MM

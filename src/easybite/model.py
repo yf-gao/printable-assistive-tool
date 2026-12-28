@@ -107,7 +107,6 @@ class SimModel:
         self.neutral = np.array([j.neutral for j in joints])
 
         self._site = {name: model.site(name).id for name in SITES}
-        self._trunk = model.body("trunk").id
         self._utensil_body = model.body("utensil").id
         self._dish_body = {kind: model.body(kind).id for kind in DISHES}
         self._dishes = {kind: dish(kind, defaults) for kind in DISHES}
@@ -175,18 +174,6 @@ class SimModel:
         """World position of the mouth and the face's unit forward direction."""
         self.set_q(q)
         return self.site_pos("mouth"), self.site_mat("mouth")[:, 0]
-
-    def shoulder_lift_angle(self, q) -> float:
-        """Angle between the upper arm and the trunk's downward axis, radians."""
-        self.set_q(q)
-        arm = self.site_pos("elbow") - self.site_pos("shoulder")
-        down = -self.data.xmat[self._trunk].reshape(3, 3)[:, 2]
-        return float(np.arccos(np.clip(arm @ down / np.linalg.norm(arm), -1.0, 1.0)))
-
-    def trunk_lean_angle(self, q) -> float:
-        """Angle between the trunk's axis and vertical, radians."""
-        self.set_q(q)
-        return float(np.arccos(np.clip(self.data.xmat[self._trunk].reshape(3, 3)[2, 2], -1.0, 1.0)))
 
     # --- utensil pose and dishes --------------------------------------------------
 

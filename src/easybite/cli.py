@@ -17,8 +17,7 @@ own hand, with the band shaped to it unless ``--clip`` names another.
 ``easybite track`` turns a phone clip of the person eating, or a track
 file, into a track file; ``--track FILE`` on ``score``, ``search`` and
 ``holder`` judges poses against the movement it recorded. These video
-commands are in ``video.commands``, imported only when one is run; without
-``--track`` the other commands are as they were.
+commands are in ``video.commands``, imported only when one is run.
 
 Exit codes: 0 when the run finished (a pose with no movement found is a
 result); 2 for a mistake in what was asked (a ``ConfigError``: the message

@@ -342,13 +342,10 @@ def as_dict(result) -> dict:
     return _plain(result)
 
 
-_CONFIG_FIELDS = tuple(f.name for f in fields(RunConfig))
-
-
 def config_to_dict(cfg: RunConfig) -> dict:
     """``cfg`` as plain data: lists for tuples, the overrides as a table ``{dotted key: value}``.
 
-    The scene's ``no_dish`` is written only when it is true, so a level 1 config keeps the keys it always had.
+    The scene's ``no_dish`` is written only when it is true, so a run with a dish has no such key.
     """
     _check(cfg)
     d = _plain(cfg)
